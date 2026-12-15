@@ -78,6 +78,23 @@ def _measure_single_launch(exe_path: Path, db_path: Path, run_smoke: bool) -> tu
                 r_rem = client.get(f"{base}/api/reminders/upcoming?within_minutes=14400")
                 smoke_checks["reminders_api"] = r_rem.status_code == 200 and isinstance(r_rem.json(), list)
 
+                r_stats = client.get(f"{base}/api/calendar/stats")
+                smoke_checks["calendar_stats_api"] = (
+                    r_stats.status_code == 200 and r_stats.json()["total_events"] >= 3
+                )
+
+                r_int = client.get(f"{base}/api/storage/integrity")
+                smoke_checks["storage_integrity_v5"] = (
+                    r_int.status_code == 200
+                    and r_int.json()["healthy"] is True
+                    and r_int.json()["schema_version"] >= 5
+                )
+
+                r_csv = client.get(f"{base}/api/calendar/export-copy?fmt=csv")
+                smoke_checks["csv_export_bom"] = (
+                    r_csv.status_code == 200 and r_csv.json()["content"].startswith("\ufeff")
+                )
+
                 # Prove cryptography AES-256-GCM + PBKDF2-600k works inside the frozen exe!
                 r_bak = client.post(f"{base}/api/backup/export", json={"passphrase": "FrozenExePassword#2026"})
                 bak_bytes = r_bak.content

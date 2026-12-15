@@ -66,8 +66,10 @@
     - Nâng ma trận 3 nhà cung cấp (`CalDAV` + `Google` + `Outlook`) từ `18/18` lên **`21/21 (100%)`**, chỉ đẩy đúng trường được chọn (giữ nguyên trường chưa chọn trên lịch gốc), thêm nút `Chạy thử (Dry-Run)` & `Hoàn tác lần đẩy gần nhất (If-Match)` được kiểm chứng E2E trên Chrome thật.
 32. **[ĐÃ XONG] Gắn nhãn đa lịch (`source_calendar`, schema `v5`) & ma trận xung đột `RRULE` phức tạp / DST Bắc–Nam bán cầu (`14/14`) (`4076636`):**
     - Hỗ trợ gắn nhãn nguồn lịch khi nhập (`?source_calendar=work`), lọc & thống kê xung đột liên lịch (`is_cross_calendar`), kiểm chứng `BYDAY=-1FR`, `BYDAY=2TU`, `BYSETPOS=-1`, `INTERVAL=2`, DST `Australia/Sydney` + `Europe/London` + `America/New_York` + `EXDATE`/`RECURRENCE-ID` và bảo toàn 100% qua `.smbak`.
-33. **[ĐÃ XONG] Bộ kiểm thử tính chất & fuzz đột biến 1,500 ca (seed `20261216`) + vá lỗi thực tế thứ tự LIFO cùng microsecond trên Windows:**
+33. **[ĐÃ XONG] Bộ kiểm thử tính chất & fuzz đột biến 1,500 ca (seed `20261216`) + vá lỗi thực tế thứ tự LIFO cùng microsecond trên Windows (`ff70da6`):**
     - Quét 1,500 ca trong `1.36s` trên NLP (400), `.ics` (300), CSV/JSON/vCard (300), `RRULE`/DST (200) và SQLite 3-way merge/Undo (300); phát hiện & vá lỗi thật khi 2 bản ghi trùng `created_at` trên Windows bằng `ORDER BY created_at DESC, rowid DESC`, đạt **`1,500/1,500 (100%)`**.
+34. **[ĐÃ XONG] Kiểm định sâu WCAG 2.1 AA + Screen-Reader (`18/18`) & tái đóng gói kiểm chứng thực bản Windows portable `v1.1.0` (`11/11` smoke `.exe`):**
+    - Mở rộng kiểm định trình duyệt thật từ `14/14 → 18/18` (`aria-pressed` bàn phím, ngăn thống kê `360px` `0px` overflow, không nhảy cấp tiêu đề/trùng ID/thiếu nhãn); tái build gói Windows portable `v1.1.0` (`21.65 MB`, khởi động lạnh trung vị **`1,610.8 ms`**, **`11/11`** smoke test trên `slotmend.exe` gồm `schema v5` + `.smbak` + CSV BOM PASS) & xác minh `SHA256SUMS.txt`.
 
 ## Còn mở cho giai đoạn tiếp theo
 

@@ -393,6 +393,97 @@ def _audit_page(page: Page, base_url: str) -> list[A11yCheck]:
         )
     )
 
+    # Check 15: Filter chips keyboard Enter/Space toggle aria-pressed mutually exclusively + live status update
+    rec_chip = page.locator(".filter-chip[data-filter='recurring']")
+    rec_chip.focus()
+    page.keyboard.press("Enter")
+    chip_state = page.evaluate(
+        """() => {
+            const chips = Array.from(document.querySelectorAll('.filter-chip'));
+            const pressed = chips.filter((c) => c.getAttribute('aria-pressed') === 'true').map((c) => c.dataset.filter);
+            const liveText = (document.getElementById('event-count-status')?.textContent || '').trim();
+            return { pressed, liveText };
+        }"""
+    )
+    page.locator(".filter-chip[data-filter='all']").click()
+    checks.append(
+        A11yCheck(
+            "a11y_15_filter_chips_aria_pressed_and_keyboard",
+            chip_state["pressed"] == ["recurring"] and "khớp bộ lọc" in chip_state["liveText"],
+            f"pressed={chip_state['pressed']} live={chip_state['liveText']!r}",
+        )
+    )
+
+    # Check 16: Local stats drawer WCAG AA contrast + 0px horizontal overflow at 360px
+    page.locator("#stats-details summary").click()
+    c_stats = page.evaluate(CONTRAST_JS)
+    page.set_viewport_size({"width": 360, "height": 800})
+    page.wait_for_timeout(80)
+    stats_overflow = int(page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth"))
+    page.set_viewport_size({"width": 1280, "height": 860})
+    checks.append(
+        A11yCheck(
+            "a11y_16_stats_drawer_contrast_and_360px",
+            len(c_stats["issues"]) == 0 and stats_overflow <= 0,
+            f"checked={c_stats['checked']} low_contrast={len(c_stats['issues'])} overflow_360px={stats_overflow}px",
+        )
+    )
+
+    # Check 17: Heading hierarchy (no skipped levels), unique DOM IDs, and explicit labels on all visible form inputs
+    dom_sem = page.evaluate(
+        """() => {
+            const ids = Array.from(document.querySelectorAll('[id]')).map((e) => e.id);
+            const dupIds = ids.filter((id, idx) => ids.indexOf(id) !== idx);
+            const headings = Array.from(document.querySelectorAll('h1, h2, h3, h4, h5, h6'))
+              .filter((h) => h.offsetParent !== null)
+              .map((h) => Number(h.tagName.slice(1)));
+            let skipped = false;
+            for (let i = 1; i < headings.length; i++) {
+                if (headings[i] > headings[i - 1] + 1) skipped = true;
+            }
+            const unlabeledInputs = [];
+            for (const el of document.querySelectorAll('input, select, textarea')) {
+                if (el.type === 'hidden' || el.offsetParent === null) continue;
+                const hasAria = Boolean(el.getAttribute('aria-label') || el.getAttribute('aria-labelledby'));
+                const hasFor = Boolean(el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`));
+                const hasWrap = Boolean(el.closest('label'));
+                if (!hasAria && !hasFor && !hasWrap) unlabeledInputs.push(el.id || el.tagName);
+            }
+            return { dupIds, skipped, headings, unlabeledInputs };
+        }"""
+    )
+    checks.append(
+        A11yCheck(
+            "a11y_17_heading_hierarchy_unique_ids_labels",
+            len(dom_sem["dupIds"]) == 0 and not dom_sem["skipped"] and len(dom_sem["unlabeledInputs"]) == 0,
+            f"dupIds={dom_sem['dupIds']} skipped={dom_sem['skipped']} unlabeled={dom_sem['unlabeledInputs']}",
+        )
+    )
+
+    # Check 18: Export format selector accessible & >=36px + remote rollback button starts properly disabled
+    ctrl_check = page.evaluate(
+        """() => {
+            const expSel = document.getElementById('export-format-select');
+            const rbBtn = document.getElementById('btn-remote-rollback-last');
+            return {
+                expHeight: expSel ? Math.round(expSel.getBoundingClientRect().height) : 0,
+                expLabel: expSel ? (expSel.getAttribute('aria-label') || '') : '',
+                rbDisabled: rbBtn ? rbBtn.disabled : false,
+                rbAriaDisabled: rbBtn ? rbBtn.getAttribute('aria-disabled') : '',
+            };
+        }"""
+    )
+    checks.append(
+        A11yCheck(
+            "a11y_18_export_selector_and_remote_rollback_state",
+            ctrl_check["expHeight"] >= 36
+            and bool(ctrl_check["expLabel"])
+            and ctrl_check["rbDisabled"] is True
+            and ctrl_check["rbAriaDisabled"] == "true",
+            str(ctrl_check),
+        )
+    )
+
     return checks
 
 
