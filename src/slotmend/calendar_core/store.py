@@ -127,6 +127,14 @@ class CalendarStore:
                 conn.execute("ALTER TABLE events ADD COLUMN parent_uid TEXT")
             if "recurrence_id" not in cols:
                 conn.execute("ALTER TABLE events ADD COLUMN recurrence_id TEXT")
+            link_cols = {
+                str(r["name"])
+                for r in conn.execute("PRAGMA table_info(caldav_links)").fetchall()
+            }
+            if "provider" not in link_cols:
+                conn.execute("ALTER TABLE caldav_links ADD COLUMN provider TEXT NOT NULL DEFAULT 'caldav'")
+            if "remote_snapshot_json" not in link_cols:
+                conn.execute("ALTER TABLE caldav_links ADD COLUMN remote_snapshot_json TEXT NOT NULL DEFAULT '{}'")
 
     def _get_thread_conn(self) -> sqlite3.Connection:
         conn: sqlite3.Connection | None = getattr(self._local, "conn", None)
@@ -881,19 +889,32 @@ class CalendarStore:
         remote_href: str,
         remote_etag: str,
         read_only: bool = True,
+        provider: str = "caldav",
+        remote_snapshot: dict[str, SnapshotValue] | None = None,
     ) -> None:
+        snap_json = json.dumps(remote_snapshot or {}, ensure_ascii=False)
         with self._connect() as conn:
             conn.execute(
                 """
                 INSERT OR REPLACE INTO caldav_links (
-                    event_uid, calendar_url, remote_href, remote_etag, read_only, synced_at
-                ) VALUES (?, ?, ?, ?, ?, ?)
+                    event_uid, calendar_url, remote_href, remote_etag, read_only,
+                    provider, remote_snapshot_json, synced_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (event_uid, calendar_url, remote_href, remote_etag, int(read_only), _utc_now_iso()),
+                (
+                    event_uid,
+                    calendar_url,
+                    remote_href,
+                    remote_etag,
+                    int(read_only),
+                    provider,
+                    snap_json,
+                    _utc_now_iso(),
+                ),
             )
 
-    def get_caldav_link(self, event_uid: str) -> dict[str, str | bool] | None:
-        with self._connect() as conn:
+    def get_caldav_link(self, event_uid: str) -> dict[str, object] | None:
+        with self._connect(write=False) as conn:
             row = conn.execute(
                 "SELECT * FROM caldav_links WHERE event_uid = ?", (event_uid,)
             ).fetchone()
@@ -905,6 +926,8 @@ class CalendarStore:
                 "remote_href": str(row["remote_href"]),
                 "remote_etag": str(row["remote_etag"]),
                 "read_only": bool(row["read_only"]),
+                "provider": str(row["provider"] or "caldav"),
+                "remote_snapshot": json.loads(row["remote_snapshot_json"] or "{}"),
             }
 
     def wipe_all(self) -> None:

@@ -35,7 +35,13 @@ from slotmend.contracts import (
     ImportResult,
     OcrExtractResult,
     Proposal,
+    RemoteDiffField,
+    RemotePullRequest,
+    RemotePushPreview,
+    RemotePushPreviewRequest,
+    RemotePushRequest,
     RevisionRecord,
+    SnapshotValue,
     UndoRequest,
     UndoResult,
 )
@@ -43,6 +49,11 @@ from slotmend.demo_data import DEMO_CHAT_PRESETS, load_demo_ics_bytes
 from slotmend.detection.llm_provider import is_ollama_available
 from slotmend.detection.pipeline import analyze_chat_against_calendar
 from slotmend.integrations.caldav_client import pull_caldav_calendar, push_event_to_caldav
+from slotmend.integrations.providers import (
+    compute_outbound_diff,
+    pull_remote_calendar,
+    push_remote_event,
+)
 from slotmend.ocr.vision_ocr import extract_chat_from_image, is_vision_ocr_available
 
 logger = logging.getLogger("slotmend.api")
@@ -311,6 +322,138 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 read_only=False,
             )
         logger.info("caldav_push status=%s", out.status)
+        return CalDavPushResult(
+            status=ApplyStatus(out.status),
+            event_id=req.event_id,
+            new_etag=out.new_etag,
+            message=out.message,
+        )
+
+    @app.post("/api/integrations/pull", response_model=CalDavPullResult)
+    def remote_pull(req: RemotePullRequest) -> CalDavPullResult:
+        try:
+            pulled = pull_remote_calendar(
+                provider=req.provider,
+                endpoint_url=req.endpoint_url,
+                username=req.username,
+                password=req.password,
+                bearer_token=req.bearer_token,
+                default_timezone=req.default_timezone,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Không thể đọc lịch từ nhà cung cấp {req.provider} ({type(exc).__name__}).",
+            ) from exc
+
+        import_res = store.import_events([item.event for item in pulled.items], pulled.issues)
+        for item in pulled.items:
+            store.save_caldav_link(
+                event_uid=item.event.uid,
+                calendar_url=req.endpoint_url,
+                remote_href=item.remote_href,
+                remote_etag=item.remote_etag,
+                read_only=pulled.is_read_only_feed,
+                provider=item.provider,
+                remote_snapshot=item.event.mutable_snapshot(),
+            )
+        logger.info(
+            "remote_pull provider=%s imported=%d linked=%d read_only=%s",
+            req.provider,
+            import_res.imported_count,
+            len(pulled.items),
+            pulled.is_read_only_feed,
+        )
+        return CalDavPullResult(
+            import_result=import_res,
+            linked_count=len(pulled.items),
+            read_only_feed=pulled.is_read_only_feed,
+            message=f"Đã tải {len(pulled.items)} sự kiện từ {req.provider} ở chế độ đọc trước.",
+        )
+
+    @app.post("/api/integrations/push/preview", response_model=RemotePushPreview)
+    def remote_push_preview(req: RemotePushPreviewRequest) -> RemotePushPreview:
+        ev = store.get_event(req.event_id)
+        if ev is None:
+            raise HTTPException(status_code=404, detail="Không tìm thấy cuộc hẹn trong bản lịch.")
+        link = store.get_caldav_link(ev.uid)
+        if link is None:
+            raise HTTPException(status_code=404, detail="Cuộc hẹn này chưa liên kết với lịch ngoài.")
+
+        raw_snap = link.get("remote_snapshot")
+        remote_snap: dict[str, SnapshotValue] = raw_snap if isinstance(raw_snap, dict) else {}
+        diffs = compute_outbound_diff(ev, remote_snap)
+        read_only = bool(link["read_only"])
+        can_push = (not read_only) and (not ev.is_recurring) and len(diffs) > 0
+        return RemotePushPreview(
+            event_id=ev.id,
+            provider=str(link["provider"]),
+            etag=str(link["remote_etag"]),
+            read_only=read_only,
+            is_recurring=ev.is_recurring,
+            changed_fields=[
+                RemoteDiffField(
+                    field=str(d["field"]),
+                    remote_before=d["remote_before"],
+                    local_after=d["local_after"],
+                )
+                for d in diffs
+            ],
+            can_push=can_push,
+            message=(
+                f"Có {len(diffs)} trường thay đổi sẵn sàng xem duyệt trước khi đẩy lên {link['provider']}."
+                if can_push
+                else "Không có thay đổi hợp lệ để đẩy (hoặc sự kiện ở chế độ chỉ đọc/lặp lại)."
+            ),
+        )
+
+    @app.post("/api/integrations/push", response_model=CalDavPushResult)
+    def remote_push(req: RemotePushRequest) -> CalDavPushResult:
+        ev = store.get_event(req.event_id)
+        if ev is None:
+            return CalDavPushResult(
+                status=ApplyStatus.REJECTED,
+                event_id=req.event_id,
+                message="Không tìm thấy cuộc hẹn trong bản lịch làm việc.",
+            )
+        link = store.get_caldav_link(ev.uid)
+        if link is None:
+            return CalDavPushResult(
+                status=ApplyStatus.REJECTED,
+                event_id=req.event_id,
+                message="Cuộc hẹn này không liên kết với nguồn lịch ngoài.",
+            )
+        if bool(link["read_only"]):
+            return CalDavPushResult(
+                status=ApplyStatus.REJECTED,
+                event_id=req.event_id,
+                message="Nguồn lịch chỉ đọc, không hỗ trợ ghi ngược.",
+            )
+        provider = str(link["provider"])
+        out = push_remote_event(
+            provider=provider,
+            event=ev,
+            remote_href=str(link["remote_href"]),
+            remote_etag=str(link["remote_etag"]),
+            allow_write=req.allow_write,
+            confirm_push=req.confirm_push,
+            username=req.username,
+            password=req.password,
+            bearer_token=req.bearer_token,
+        )
+        if out.status == "APPLIED" and out.new_etag is not None:
+            store.save_caldav_link(
+                event_uid=ev.uid,
+                calendar_url=str(link["calendar_url"]),
+                remote_href=str(link["remote_href"]),
+                remote_etag=out.new_etag,
+                read_only=False,
+                provider=provider,
+                remote_snapshot=ev.mutable_snapshot(),
+            )
+        logger.info("remote_push provider=%s status=%s", provider, out.status)
         return CalDavPushResult(
             status=ApplyStatus(out.status),
             event_id=req.event_id,

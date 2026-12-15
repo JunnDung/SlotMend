@@ -323,6 +323,55 @@ class CalDavPushResult(BaseModel):
     message: str = ""
 
 
+class RemotePullRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    provider: Literal["caldav", "google_calendar"] = "caldav"
+    endpoint_url: str = Field(min_length=8)
+    username: str | None = None
+    password: str | None = None
+    bearer_token: str | None = None
+    default_timezone: str = "Asia/Ho_Chi_Minh"
+
+
+class RemotePushPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: str
+
+
+class RemoteDiffField(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    field: str
+    remote_before: SnapshotValue = None
+    local_after: SnapshotValue = None
+
+
+class RemotePushPreview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: str
+    provider: str
+    etag: str
+    read_only: bool
+    is_recurring: bool
+    changed_fields: list[RemoteDiffField] = Field(default_factory=list)
+    can_push: bool = False
+    message: str = ""
+
+
+class RemotePushRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: str
+    allow_write: bool = False
+    confirm_push: bool = False
+    username: str | None = None
+    password: str | None = None
+    bearer_token: str | None = None
+
+
 class HealthResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
