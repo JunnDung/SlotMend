@@ -733,44 +733,64 @@ def _extract_duration(
     return None
 
 
+_REMINDER_ADDITIVE_RE = re.compile(
+    r"\b(?:thêm\s+(?:lịch\s*)?nhắc|them\s+(?:lich\s*)?nhac|nhắc\s+thêm|nhac\s+them|"
+    r"báo\s+thêm|bao\s+them|add\s+(?:a\s+|an\s+)?(?:extra\s+)?remind|extra\s+remind)\b",
+    re.IGNORECASE,
+)
+
+
 def _extract_reminder(text: str, evidence: ChatEvidence, confirmed: bool) -> ExtractedReminder | None:
     m_clear = REMINDER_CLEAR_RE.search(text)
-    m = REMINDER_RE.search(text)
-    m_bi = REMINDER_BILINGUAL_RE.search(text)
-    first_rem = m or m_bi
-    if m_clear and (first_rem is None or m_clear.start() >= first_rem.start()):
+    found: list[tuple[int, int, str]] = []  # (start_pos, minutes, raw_phrase)
+
+    for m in REMINDER_RE.finditer(text):
+        if m.group(1):  # "nửa tiếng" / "nửa giờ"
+            mins = 30
+        elif m.group(3):  # "1 tiếng rưỡi"
+            mins = int(m.group(3)) * 60 + 30
+        elif m.group(5) and m.group(6):  # "1h15" / "1 giờ 15"
+            mins = int(m.group(5)) * 60 + int(m.group(6))
+        elif m.group(7) and m.group(8):  # standard "30 phút" / "2 tiếng"
+            val = int(m.group(7))
+            unit = m.group(8).lower()
+            mins = val * 60 if unit in ("tiếng", "tieng", "giờ", "gio", "h") else val
+        else:
+            continue
+        if 0 < mins <= 1440:
+            found.append((m.start(), mins, m.group(0).strip()))
+
+    for m_bi in REMINDER_BILINGUAL_RE.finditer(text):
+        # Skip spans already covered by REMINDER_RE
+        if any(abs(m_bi.start() - sp) < 4 for sp, _, _ in found):
+            continue
+        val = int(m_bi.group(1))
+        unit = m_bi.group(2).lower()
+        mins = val * 60 if unit in ("tiếng", "tieng", "giờ", "gio", "h", "hr", "hrs", "hour", "hours") else val
+        if 0 < mins <= 1440:
+            found.append((m_bi.start(), mins, m_bi.group(0).strip()))
+
+    found.sort(key=lambda item: item[0])
+    if m_clear and (not found or m_clear.start() >= found[-1][0]):
         return ExtractedReminder(
             minutes_before=None,
+            extra_minutes_before=[],
             raw_phrase=m_clear.group(0).strip(),
             confirmed=confirmed,
             evidence=evidence,
         )
-    if m is not None:
-        if m.group(1):  # "nửa tiếng" / "nửa giờ"
-            minutes = 30
-        elif m.group(3):  # "1 tiếng rưỡi"
-            minutes = int(m.group(3)) * 60 + 30
-        elif m.group(5) and m.group(6):  # "1h15" / "1 giờ 15"
-            minutes = int(m.group(5)) * 60 + int(m.group(6))
-        elif m.group(7) and m.group(8):  # standard "30 phút" / "2 tiếng"
-            val = int(m.group(7))
-            unit = m.group(8).lower()
-            minutes = val * 60 if unit in ("tiếng", "tieng", "giờ", "gio", "h") else val
-        else:
-            return None
-        raw_phrase = m.group(0).strip()
-    elif m_bi is not None:
-        val = int(m_bi.group(1))
-        unit = m_bi.group(2).lower()
-        minutes = val * 60 if unit in ("tiếng", "tieng", "giờ", "gio", "h", "hr", "hrs", "hour", "hours") else val
-        raw_phrase = m_bi.group(0).strip()
-    else:
+    if not found:
         return None
-    if minutes <= 0 or minutes > 1440:
-        return None
+
+    unique_mins = sorted({mins for _, mins, _ in found})
+    primary = unique_mins[0]  # nearest lead time stays in primary relative_reminder_minutes
+    extras = sorted([x for x in unique_mins if x != primary], reverse=True)
+    raw_joined = " + ".join(p for _, _, p in found)
     return ExtractedReminder(
-        minutes_before=minutes,
-        raw_phrase=raw_phrase,
+        minutes_before=primary,
+        extra_minutes_before=extras,
+        is_additive=bool(_REMINDER_ADDITIVE_RE.search(text)),
+        raw_phrase=raw_joined,
         confirmed=confirmed,
         evidence=evidence,
     )

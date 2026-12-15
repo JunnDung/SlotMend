@@ -69,6 +69,8 @@ class ExtractedCancel:
 @dataclass(slots=True)
 class ExtractedReminder:
     minutes_before: int | None
+    extra_minutes_before: list[int] = field(default_factory=list)
+    is_additive: bool = False
     raw_phrase: str = ""
     confirmed: bool = False
     evidence: ChatEvidence | None = None

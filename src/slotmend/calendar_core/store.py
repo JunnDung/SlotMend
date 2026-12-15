@@ -124,6 +124,23 @@ CREATE INDEX IF NOT EXISTS idx_revisions_created ON revisions(created_at DESC);
 """
 
 
+def _same_snap_val(field: str, a: SnapshotValue, b: SnapshotValue) -> bool:
+    if field == "extra_relative_reminders_csv":
+        return (a or "") == (b or "")
+    return a == b
+
+
+def _csv_to_extra_reminders_json(val: SnapshotValue) -> str:
+    if not val or not isinstance(val, str):
+        return "[]"
+    nums: list[int] = []
+    for part in val.split(","):
+        p = part.strip()
+        if p.isdigit() and int(p) > 0:
+            nums.append(int(p))
+    return json.dumps(sorted(set(nums), reverse=True))
+
+
 def _utc_now_iso() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -193,6 +210,7 @@ class CalendarStore:
     def _row_to_event(self, row: sqlite3.Row) -> CalendarEvent:
         fixed_raw = json.loads(row["fixed_reminders_json"] or "[]")
         exdates_raw = json.loads(row["exdates_json"] or "[]")
+        extra_rems_raw = json.loads(row["extra_relative_reminders_json"] or "[]")
         return CalendarEvent(
             id=row["id"],
             uid=row["uid"],
@@ -211,6 +229,7 @@ class CalendarStore:
             sequence=int(row["sequence"]),
             version=int(row["version"]),
             relative_reminder_minutes=row["relative_reminder_minutes"],
+            extra_relative_reminders=[int(x) for x in extra_rems_raw if int(x) > 0],
             fixed_reminders=[FixedReminder.model_validate(x) for x in fixed_raw],
             has_explicit_timezone=bool(row["has_explicit_timezone"]),
             source_calendar=str(row["source_calendar"] or "default"),
@@ -249,6 +268,7 @@ class CalendarStore:
                 ).fetchone()
                 fixed_json = json.dumps([f.model_dump() for f in ev.fixed_reminders])
                 exdates_json = json.dumps(ev.exdates)
+                extra_rems_json = json.dumps(sorted({int(x) for x in ev.extra_relative_reminders if int(x) > 0}, reverse=True))
                 if existing_row is None:
                     event_id = str(uuid.uuid4())
                     conn.execute(
@@ -257,9 +277,9 @@ class CalendarStore:
                             id, uid, summary, start_at, end_at, timezone,
                             location, notes, status, is_recurring, rrule, exdates_json,
                             parent_uid, recurrence_id,
-                            sequence, version, relative_reminder_minutes,
+                            sequence, version, relative_reminder_minutes, extra_relative_reminders_json,
                             fixed_reminders_json, has_explicit_timezone, source_calendar, updated_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             event_id,
@@ -278,6 +298,7 @@ class CalendarStore:
                             ev.recurrence_id,
                             ev.sequence,
                             ev.relative_reminder_minutes,
+                            extra_rems_json,
                             fixed_json,
                             int(ev.has_explicit_timezone),
                             ev.source_calendar or "default",
@@ -656,7 +677,7 @@ class CalendarStore:
                 proposed_snap[field] = change_map[field]
 
             # Idempotency check 2: current event already has every requested target value
-            if all(current_snap.get(f) == proposed_snap.get(f) for f in selected_fields):
+            if all(_same_snap_val(f, current_snap.get(f), proposed_snap.get(f)) for f in selected_fields):
                 return ApplyProposalResult(
                     status=ApplyStatus.ALREADY_APPLIED,
                     event=current_ev,
@@ -664,14 +685,14 @@ class CalendarStore:
                 )
 
             # 3-way merge comparison: base vs current vs proposed
-            tracked_fields = list(current_snap.keys())
+            tracked_fields = list(dict.fromkeys([*current_snap.keys(), *base_snap.keys(), *selected_fields]))
             externally_modified = [
-                f for f in tracked_fields if current_snap.get(f) != base_snap.get(f)
+                f for f in tracked_fields if not _same_snap_val(f, current_snap.get(f), base_snap.get(f))
             ]
             conflicting = [
                 f
                 for f in selected_fields
-                if f in externally_modified and current_snap.get(f) != proposed_snap.get(f)
+                if f in externally_modified and not _same_snap_val(f, current_snap.get(f), proposed_snap.get(f))
             ]
 
             merged_snap = dict(current_snap)
@@ -726,6 +747,7 @@ class CalendarStore:
                 UPDATE events SET
                     summary = ?, start_at = ?, end_at = ?, location = ?,
                     notes = ?, status = ?, relative_reminder_minutes = ?,
+                    extra_relative_reminders_json = ?,
                     sequence = ?, version = ?, updated_at = ?
                 WHERE id = ?
                 """,
@@ -737,6 +759,7 @@ class CalendarStore:
                     merged_snap["notes"],
                     merged_snap["status"],
                     merged_snap["relative_reminder_minutes"],
+                    _csv_to_extra_reminders_json(merged_snap.get("extra_relative_reminders_csv")),
                     new_sequence,
                     new_version,
                     now,
@@ -841,7 +864,7 @@ class CalendarStore:
 
             current_snap = current_ev.mutable_snapshot()
             conflicting = [
-                f for f in changed_fields if current_snap.get(f) != after_snap.get(f)
+                f for f in changed_fields if not _same_snap_val(f, current_snap.get(f), after_snap.get(f))
             ]
             if conflicting:
                 return UndoResult(
@@ -866,6 +889,7 @@ class CalendarStore:
                 UPDATE events SET
                     summary = ?, start_at = ?, end_at = ?, location = ?,
                     notes = ?, status = ?, relative_reminder_minutes = ?,
+                    extra_relative_reminders_json = ?,
                     sequence = ?, version = ?, updated_at = ?
                 WHERE id = ?
                 """,
@@ -877,6 +901,7 @@ class CalendarStore:
                     restored_snap["notes"],
                     restored_snap["status"],
                     restored_snap["relative_reminder_minutes"],
+                    _csv_to_extra_reminders_json(restored_snap.get("extra_relative_reminders_csv")),
                     current_ev.sequence + 1,
                     current_ev.version + 1,
                     now,
@@ -1123,9 +1148,9 @@ class CalendarStore:
                         id, uid, summary, start_at, end_at, timezone,
                         location, notes, status, is_recurring, rrule, exdates_json,
                         parent_uid, recurrence_id, sequence, version,
-                        relative_reminder_minutes, fixed_reminders_json,
+                        relative_reminder_minutes, extra_relative_reminders_json, fixed_reminders_json,
                         has_explicit_timezone, source_calendar, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         str(ev["id"]),
@@ -1145,6 +1170,7 @@ class CalendarStore:
                         int(ev.get("sequence", 0)),
                         int(ev.get("version", 1)),
                         ev.get("relative_reminder_minutes"),
+                        str(ev.get("extra_relative_reminders_json", "[]") or "[]"),
                         str(ev.get("fixed_reminders_json", "[]") or "[]"),
                         int(bool(ev.get("has_explicit_timezone", 1))),
                         str(ev.get("source_calendar", "default") or "default"),

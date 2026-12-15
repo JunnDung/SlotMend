@@ -448,6 +448,156 @@ def run_reminder_benchmark() -> dict[str, object]:
             f"rc=({rc_list},{rc_sn},{rc_dm})",
         )
 
+    # 21-26. Multi-tier relative reminders ([-60, -20]), additive merge, per-tier snooze/dismiss, reschedule, clear+undo & schema v8 .smbak
+    with tempfile.TemporaryDirectory() as tmp_mt, TestClient(
+        create_app(db_path=Path(tmp_mt) / "multi_tier.db")
+    ) as cli_mt:
+        cli_mt.post("/api/calendar/load-demo")
+        # 21. Single chat extracts TWO relative tiers (-60m prep & -20m leave) while preserving fixed VALARM
+        p21 = cli_mt.post(
+            "/api/proposals/analyze",
+            json={
+                "chat_text": "Minh: Ăn tối nhóm sản phẩm giữ 19h nhé, nhắc trước 1 tiếng để chuẩn bị và rời nhà trước 20 phút nha.",
+                "reference_date": "2026-12-15",
+                "timezone": "Asia/Ho_Chi_Minh",
+            },
+        ).json()
+        ap21 = cli_mt.post("/api/proposals/apply", json={"proposal_id": p21["proposal_id"]}).json()
+        evs21 = cli_mt.get("/api/events").json()
+        din21 = next(e for e in evs21 if e["uid"] == "demo-dinner-fri@slotmend.local")
+        up21 = cli_mt.get(
+            "/api/reminders/upcoming",
+            params={"within_minutes": 120, "now_iso": "2026-12-18T17:50:00+07:00"},
+        ).json()
+        rel_offsets_21 = sorted(r["offset_minutes"] for r in up21 if r["event_uid"] == din21["uid"] and r["kind"] == "RELATIVE")
+        record(
+            "rem_21_multi_tier_single_chat_60m_and_20m",
+            ap21["status"] == "APPLIED"
+            and din21["relative_reminder_minutes"] == 20
+            and din21["extra_relative_reminders"] == [60]
+            and rel_offsets_21 == [20, 60]
+            and len(din21["fixed_reminders"]) >= 1,
+            f"rel={rel_offsets_21} fixed={len(din21['fixed_reminders'])}",
+        )
+
+        # 22. Additive chat ("thêm nhắc trước 10 phút nữa") appends 3rd tier [60, 20, 10] without dropping 60 or 20
+        p22 = cli_mt.post(
+            "/api/proposals/analyze",
+            json={
+                "chat_text": "Lan: Ăn tối nhóm sản phẩm thêm nhắc trước 10 phút nữa nhé.",
+                "reference_date": "2026-12-15",
+                "timezone": "Asia/Ho_Chi_Minh",
+            },
+        ).json()
+        ap22 = cli_mt.post("/api/proposals/apply", json={"proposal_id": p22["proposal_id"]}).json()
+        din22 = next(e for e in cli_mt.get("/api/events").json() if e["uid"] == "demo-dinner-fri@slotmend.local")
+        record(
+            "rem_22_additive_reminder_preserves_existing_tiers",
+            ap22["status"] == "APPLIED"
+            and din22["relative_reminder_minutes"] == 10
+            and din22["extra_relative_reminders"] == [60, 20],
+            f"primary={din22['relative_reminder_minutes']} extra={din22['extra_relative_reminders']}",
+        )
+
+        # 23. Snoozing/dismissing -60m tier leaves -20m & -10m tiers completely independent
+        up23_before = cli_mt.get(
+            "/api/reminders/upcoming",
+            params={"within_minutes": 120, "now_iso": "2026-12-18T17:50:00+07:00"},
+        ).json()
+        key_60 = next(r["reminder_key"] for r in up23_before if r["kind"] == "RELATIVE" and r["offset_minutes"] == 60)
+        cli_mt.post(
+            "/api/reminders/snooze",
+            json={"reminder_key": key_60, "snooze_minutes": 15, "now_iso": "2026-12-18T18:00:00+07:00"},
+        )
+        up23_sn = cli_mt.get(
+            "/api/reminders/upcoming",
+            params={"within_minutes": 120, "now_iso": "2026-12-18T17:50:00+07:00"},
+        ).json()
+        sn_60 = next(r for r in up23_sn if r["reminder_key"] == key_60)
+        rem_20 = next(r for r in up23_sn if r["kind"] == "RELATIVE" and r["offset_minutes"] == 20)
+        cli_mt.post("/api/reminders/dismiss", json={"reminder_key": key_60})
+        up23_dm = cli_mt.get(
+            "/api/reminders/upcoming",
+            params={"within_minutes": 120, "now_iso": "2026-12-18T17:50:00+07:00"},
+        ).json()
+        dm_offsets = sorted(r["offset_minutes"] for r in up23_dm if r["event_uid"] == din22["uid"] and r["kind"] == "RELATIVE")
+        record(
+            "rem_23_independent_snooze_and_dismiss_per_tier",
+            sn_60["snoozed_until"] is not None
+            and rem_20["snoozed_until"] is None
+            and dm_offsets == [10, 20],
+            f"after_dismiss_offsets={dm_offsets}",
+        )
+
+        # 24. Rescheduling event shifts ALL relative tiers (-60, -20, -10) automatically while preserving fixed VALARM
+        p24 = cli_mt.post(
+            "/api/proposals/analyze",
+            json={
+                "chat_text": "Minh: Ăn tối nhóm sản phẩm chốt dời sang 20h30 nhé.",
+                "reference_date": "2026-12-15",
+                "timezone": "Asia/Ho_Chi_Minh",
+            },
+        ).json()
+        cli_mt.post("/api/proposals/apply", json={"proposal_id": p24["proposal_id"]})
+        up24 = cli_mt.get(
+            "/api/reminders/upcoming",
+            params={"within_minutes": 120, "now_iso": "2026-12-18T19:20:00+07:00"},
+        ).json()
+        fires_24 = {
+            r["offset_minutes"]: r["fire_at"]
+            for r in up24
+            if r["event_uid"] == din22["uid"] and r["kind"] == "RELATIVE"
+        }
+        record(
+            "rem_24_reschedule_shifts_all_relative_tiers",
+            fires_24.get(60, "").startswith("2026-12-18T19:30")
+            and fires_24.get(20, "").startswith("2026-12-18T20:10")
+            and fires_24.get(10, "").startswith("2026-12-18T20:20"),
+            f"fires={fires_24}",
+        )
+
+        # 25. Clearing relative reminders wipes all relative tiers (keeps fixed VALARM) and Undo restores ALL tiers!
+        p25 = cli_mt.post(
+            "/api/proposals/analyze",
+            json={
+                "chat_text": "An: Ăn tối nhóm sản phẩm bỏ nhắc tương đối đi nhé.",
+                "reference_date": "2026-12-15",
+                "timezone": "Asia/Ho_Chi_Minh",
+            },
+        ).json()
+        ap25 = cli_mt.post("/api/proposals/apply", json={"proposal_id": p25["proposal_id"]}).json()
+        din25_cleared = next(e for e in cli_mt.get("/api/events").json() if e["uid"] == "demo-dinner-fri@slotmend.local")
+        und25 = cli_mt.post("/api/revisions/undo", json={"revision_id": ap25["revision_id"]}).json()
+        din25_undone = next(e for e in cli_mt.get("/api/events").json() if e["uid"] == "demo-dinner-fri@slotmend.local")
+        record(
+            "rem_25_clear_all_tiers_and_undo_restores_all",
+            din25_cleared["relative_reminder_minutes"] is None
+            and din25_cleared["extra_relative_reminders"] == []
+            and len(din25_cleared["fixed_reminders"]) >= 1
+            and und25["status"] == "UNDONE"
+            and din25_undone["relative_reminder_minutes"] == 10
+            and din25_undone["extra_relative_reminders"] == [60, 20],
+            f"undone_primary={din25_undone['relative_reminder_minutes']} extra={din25_undone['extra_relative_reminders']}",
+        )
+
+        # 26. Schema v8 & encrypted .smbak backup/restore preserves extra_relative_reminders 100%
+        integ = cli_mt.get("/api/storage/integrity").json()
+        bak = cli_mt.post("/api/backup/export", json={"passphrase": "MultiTierPass#2026"}).content
+        cli_mt.delete("/api/calendar/wipe")
+        cli_mt.post(
+            "/api/backup/restore",
+            files={"file": ("mt.smbak", bak, "application/octet-stream")},
+            data={"passphrase": "MultiTierPass#2026"},
+        )
+        din26 = next(e for e in cli_mt.get("/api/events").json() if e["uid"] == "demo-dinner-fri@slotmend.local")
+        record(
+            "rem_26_schema_v8_and_smbak_preserves_extra_tiers",
+            integ["schema_version"] >= 8
+            and din26["relative_reminder_minutes"] == 10
+            and din26["extra_relative_reminders"] == [60, 20],
+            f"schema_v={integ['schema_version']} extra={din26['extra_relative_reminders']}",
+        )
+
     passed = sum(1 for r in results if r["passed"])
     failures = [r for r in results if not r["passed"]]
     return {

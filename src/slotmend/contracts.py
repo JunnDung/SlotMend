@@ -84,13 +84,24 @@ class CalendarEvent(BaseModel):
     sequence: int = 0
     version: int = 1
     relative_reminder_minutes: int | None = None
+    extra_relative_reminders: list[int] = Field(default_factory=list)
     fixed_reminders: list[FixedReminder] = Field(default_factory=list)
     has_explicit_timezone: bool = True
     source_calendar: str = "default"
 
+    def all_relative_reminders(self) -> list[int]:
+        """Return unique positive relative reminder lead times (minutes), sorted descending."""
+        vals: set[int] = set()
+        if self.relative_reminder_minutes is not None and self.relative_reminder_minutes > 0:
+            vals.add(int(self.relative_reminder_minutes))
+        for m in self.extra_relative_reminders:
+            if int(m) > 0:
+                vals.add(int(m))
+        return sorted(vals, reverse=True)
+
     def mutable_snapshot(self) -> dict[str, SnapshotValue]:
         """Return fields tracked for 3-way merge and safe undo."""
-        return {
+        snap: dict[str, SnapshotValue] = {
             "summary": self.summary,
             "start_at": self.start_at,
             "end_at": self.end_at,
@@ -99,6 +110,13 @@ class CalendarEvent(BaseModel):
             "status": self.status.value,
             "relative_reminder_minutes": self.relative_reminder_minutes,
         }
+        if self.extra_relative_reminders:
+            extra_csv = ",".join(
+                str(m) for m in sorted({int(x) for x in self.extra_relative_reminders if int(x) > 0}, reverse=True)
+            )
+            if extra_csv:
+                snap["extra_relative_reminders_csv"] = extra_csv
+        return snap
 
 
 class ImportIssue(BaseModel):
