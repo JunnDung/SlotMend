@@ -1,5 +1,6 @@
 const state = {
   events: [],
+  revisions: [],
   presets: [],
   currentProposal: null,
   lastAnalyzePayload: null,
@@ -12,7 +13,7 @@ const FIELD_LABELS = {
   status: "Trạng thái",
   notes: "Ghi chú",
   summary: "Tiêu đề",
-  relative_reminder_minutes: "Nhắc việc tương đối",
+  relative_reminder_minutes: "Nhắc việc tương đối (riêng biệt)",
   timezone: "Múi giờ",
   conflict: "Xung đột hội thoại",
   confirmation: "Xác nhận chốt",
@@ -47,6 +48,13 @@ function formatVnDateTime(iso) {
   const hh = String(dt.getHours()).padStart(2, "0");
   const mi = String(dt.getMinutes()).padStart(2, "0");
   return `${wd}, ${dd}/${mm}/${yyyy} ${hh}:${mi}`;
+}
+
+function formatSnapshotValue(field, val) {
+  if (val === null || val === undefined || val === "") return "(Trống)";
+  if (field === "start_at" || field === "end_at") return formatVnDateTime(String(val));
+  if (field === "relative_reminder_minutes") return `Trước ${val} phút`;
+  return String(val);
 }
 
 function showToast(msg) {
@@ -93,13 +101,19 @@ async function refreshHealth() {
   const health = await apiJson("/api/health");
   const badge = $("engine-badge");
   badge.textContent = health.ollama_available
-    ? "Quy tắc + Ollama sẵn sàng"
+    ? "Quy tắc (mặc định) · Ollama sẵn sàng"
     : "Chế độ Quy tắc (cục bộ)";
 }
 
-async function refreshEvents() {
-  state.events = await apiJson("/api/events");
+async function refreshEventsAndRevisions() {
+  const [events, revisions] = await Promise.all([
+    apiJson("/api/events"),
+    apiJson("/api/revisions"),
+  ]);
+  state.events = events;
+  state.revisions = revisions;
   renderEvents();
+  renderRevisions();
 }
 
 function renderEvents() {
@@ -118,11 +132,14 @@ function renderEvents() {
         tags.push(`<span class="tag tag-cancelled">Đã hủy</span>`);
       }
       if (ev.relative_reminder_minutes !== null && ev.relative_reminder_minutes !== undefined) {
-        tags.push(`<span class="tag tag-reminder">Nhắc trước ${ev.relative_reminder_minutes}p</span>`);
+        tags.push(`<span class="tag tag-reminder">Nhắc tương đối: -${ev.relative_reminder_minutes}p</span>`);
+      }
+      if (ev.fixed_reminders && ev.fixed_reminders.length > 0) {
+        tags.push(`<span class="tag tag-fixed-reminder">${ev.fixed_reminders.length} nhắc cố định (giữ nguyên)</span>`);
       }
       const editBtn = ev.is_recurring
         ? ""
-        : `<button type="button" class="btn btn-secondary btn-small btn-edit-ev" data-id="${escapeHtml(ev.id)}">Sửa</button>`;
+        : `<button type="button" class="btn btn-secondary btn-small btn-edit-ev" data-id="${escapeHtml(ev.id)}" aria-label="Sửa cuộc hẹn ${escapeHtml(ev.summary)}">Sửa</button>`;
       return `
         <li class="event-item ${ev.status === "CANCELLED" ? "is-cancelled" : ""}" data-uid="${escapeHtml(ev.uid)}">
           <div class="event-top">
@@ -145,6 +162,24 @@ function renderEvents() {
   }
 }
 
+function renderRevisions() {
+  const active = state.revisions.filter((r) => !r.undone && r.action !== "UNDO");
+  $("revision-count").textContent = String(active.length);
+  const list = $("revision-list");
+  if (!state.revisions.length) {
+    list.innerHTML = `<li class="event-meta">Chưa có bản ghi sửa đổi.</li>`;
+    return;
+  }
+  list.innerHTML = state.revisions
+    .slice(0, 8)
+    .map((r) => {
+      const fields = (r.changed_fields || []).map((f) => FIELD_LABELS[f] || f).join(", ");
+      const statusLabel = r.undone ? " (đã hoàn tác)" : "";
+      return `<li class="event-meta">• [${escapeHtml(r.action)}] ${escapeHtml(fields)}${escapeHtml(statusLabel)}</li>`;
+    })
+    .join("");
+}
+
 function openEditModal(eventId) {
   const ev = state.events.find((e) => e.id === eventId);
   if (!ev) return;
@@ -154,6 +189,7 @@ function openEditModal(eventId) {
   $("edit-location").value = ev.location || "";
   $("edit-notes").value = ev.notes || "";
   $("edit-dialog").showModal();
+  $("edit-notes").focus();
 }
 
 function renderProposal(proposal) {
@@ -231,15 +267,26 @@ function renderProposal(proposal) {
     candWrap.classList.add("hidden");
   }
 
-  // Field changes (Đổi / Giữ / Cần hỏi)
+  // Field changes (Đổi / Giữ / Cần hỏi) with explicit time-changed vs time-kept distinction
   const list = $("field-changes-list");
   if (!proposal.field_changes || !proposal.field_changes.length) {
     list.innerHTML = "";
   } else {
     list.innerHTML = proposal.field_changes
       .map((fc) => {
-        const kindLabel = fc.kind === "CHANGE" ? "ĐỔI" : fc.kind === "KEEP" ? "GIỮ" : "CẦN HỎI";
-        const kindCls = fc.kind === "CHANGE" ? "pill-change" : fc.kind === "KEEP" ? "pill-keep" : "pill-ask";
+        const isTime = fc.field === "start_at" || fc.field === "end_at";
+        const kindLabel =
+          fc.kind === "CHANGE"
+            ? isTime
+              ? "ĐỔI GIỜ/NGÀY"
+              : "ĐỔI"
+            : fc.kind === "KEEP"
+              ? isTime
+                ? "GIỮ GIỜ"
+                : "GIỮ"
+              : "CẦN HỎI";
+        const kindCls =
+          fc.kind === "CHANGE" ? "pill-change" : fc.kind === "KEEP" ? "pill-keep" : "pill-ask";
         const fieldTitle = FIELD_LABELS[fc.field] || fc.field;
         const checkbox =
           fc.kind === "CHANGE"
@@ -248,7 +295,7 @@ function renderProposal(proposal) {
 
         let valHtml = "";
         if (fc.kind === "CHANGE") {
-          valHtml = `<span class="val-before">${escapeHtml(fc.display_before || fc.before || "")}</span> → <span class="val-after-change">${escapeHtml(fc.display_after || fc.after || "")}</span>`;
+          valHtml = `<span class="val-before">${escapeHtml(fc.display_before || fc.before || "")}</span> <span aria-hidden="true">→</span> <span class="val-after-change">${escapeHtml(fc.display_after || fc.after || "")}</span>`;
         } else if (fc.kind === "KEEP") {
           valHtml = `<span class="val-kept">Giữ nguyên: ${escapeHtml(fc.display_after || fc.display_before || "")}</span>`;
         } else {
@@ -256,11 +303,14 @@ function renderProposal(proposal) {
         }
 
         const evHtml = (fc.evidence || [])
-          .map((e) => `<blockquote class="evidence-quote">Căn cứ: "${escapeHtml(e.quote)}"</blockquote>`)
+          .map(
+            (e) =>
+              `<blockquote class="evidence-quote">Căn cứ chat: "${escapeHtml(e.quote)}"</blockquote>`
+          )
           .join("");
 
         return `
-          <div class="change-row kind-${escapeHtml(fc.kind)}">
+          <div class="change-row kind-${escapeHtml(fc.kind)}" data-field="${escapeHtml(fc.field)}" data-kind="${escapeHtml(fc.kind)}">
             <div class="change-head">
               <div><span class="pill ${kindCls}">${kindLabel}</span> <strong>${escapeHtml(fieldTitle)}</strong></div>
               ${checkbox}
@@ -277,6 +327,7 @@ function renderProposal(proposal) {
   const canApply =
     proposal.outcome === "PROPOSE_UPDATE" || proposal.outcome === "PROPOSE_CANCEL";
   $("proposal-actions").classList.toggle("hidden", !canApply);
+  $("proposal-title").focus();
 }
 
 function renderMergePreview(result) {
@@ -291,9 +342,9 @@ function renderMergePreview(result) {
       (f) => `
       <tr>
         <td>${escapeHtml(FIELD_LABELS[f] || f)}</td>
-        <td>${escapeHtml(mp.base_snapshot[f] ?? "")}</td>
-        <td>${escapeHtml(mp.current_snapshot[f] ?? "")}</td>
-        <td><strong>${escapeHtml(mp.merged_snapshot[f] ?? "")}</strong></td>
+        <td>${escapeHtml(formatSnapshotValue(f, mp.base_snapshot[f]))}</td>
+        <td>${escapeHtml(formatSnapshotValue(f, mp.current_snapshot[f]))}</td>
+        <td><strong>${escapeHtml(formatSnapshotValue(f, mp.merged_snapshot[f]))}</strong></td>
       </tr>`
     )
     .join("");
@@ -306,6 +357,7 @@ function renderMergePreview(result) {
     </table>
   `;
   panel.classList.remove("hidden");
+  $("btn-confirm-merge").focus();
 }
 
 async function runAnalyze(payload) {
@@ -345,7 +397,7 @@ async function applyCurrentProposal(confirmMerge = false) {
     }
     $("merge-panel").classList.add("hidden");
     showToast(res.message);
-    await refreshEvents();
+    await refreshEventsAndRevisions();
   } catch (err) {
     showToast(`Lỗi lưu đề xuất: ${err.message}`);
   }
@@ -363,6 +415,14 @@ async function loadPresets() {
 }
 
 function wireEvents() {
+  // Allow keyboard Enter/Space on the custom file upload label
+  $("ics-upload-label").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      $("ics-file-input").click();
+    }
+  });
+
   $("ics-file-input").addEventListener("change", async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -371,7 +431,7 @@ function wireEvents() {
     try {
       const res = await apiJson("/api/calendar/import", { method: "POST", body: fd });
       showImportReport(res);
-      await refreshEvents();
+      await refreshEventsAndRevisions();
     } catch (err) {
       showToast(`Lỗi nhập tệp: ${err.message}`);
     } finally {
@@ -383,7 +443,7 @@ function wireEvents() {
     try {
       const res = await apiJson("/api/calendar/load-demo", { method: "POST" });
       showImportReport(res);
-      await refreshEvents();
+      await refreshEventsAndRevisions();
       if (state.presets.length) {
         const first = state.presets[0];
         $("demo-preset-select").value = first.id;
@@ -424,10 +484,28 @@ function wireEvents() {
     }
   });
 
+  // Global daily-use keyboard shortcuts (Alt+A apply, Alt+Z undo, Esc close merge panel)
+  document.addEventListener("keydown", (e) => {
+    if (e.altKey && e.key.toLowerCase() === "a") {
+      if (!$("proposal-actions").classList.contains("hidden")) {
+        e.preventDefault();
+        applyCurrentProposal(false);
+      }
+    } else if (e.altKey && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      $("btn-undo").click();
+    } else if (e.key === "Escape") {
+      if (!$("merge-panel").classList.contains("hidden")) {
+        $("merge-panel").classList.add("hidden");
+      }
+    }
+  });
+
   $("btn-clear-chat").addEventListener("click", () => {
     $("chat-textarea").value = "";
     $("proposal-section").classList.add("hidden");
     state.currentProposal = null;
+    $("chat-textarea").focus();
   });
 
   $("btn-apply").addEventListener("click", () => applyCurrentProposal(false));
@@ -442,7 +520,7 @@ function wireEvents() {
         body: JSON.stringify({}),
       });
       showToast(res.message);
-      await refreshEvents();
+      await refreshEventsAndRevisions();
     } catch (err) {
       showToast(`Lỗi hoàn tác: ${err.message}`);
     }
@@ -472,7 +550,7 @@ function wireEvents() {
       $("import-report").classList.add("hidden");
       state.currentProposal = null;
       showToast(res.message);
-      await refreshEvents();
+      await refreshEventsAndRevisions();
     } catch (err) {
       showToast(`Lỗi xóa dữ liệu: ${err.message}`);
     }
@@ -495,7 +573,7 @@ function wireEvents() {
       });
       $("edit-dialog").close();
       showToast("Đã cập nhật trực tiếp cuộc hẹn.");
-      await refreshEvents();
+      await refreshEventsAndRevisions();
     } catch (err) {
       showToast(`Lỗi cập nhật: ${err.message}`);
     }
@@ -506,7 +584,7 @@ function wireEvents() {
 
 async function init() {
   wireEvents();
-  await Promise.all([refreshHealth(), loadPresets(), refreshEvents()]);
+  await Promise.all([refreshHealth(), loadPresets(), refreshEventsAndRevisions()]);
 }
 
 init();

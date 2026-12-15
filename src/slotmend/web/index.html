@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SlotMend — Plans change. Your calendar should keep up.</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23145da0'/><text x='50%25' y='56%25' text-anchor='middle' dominant-baseline='middle' fill='white' font-family='sans-serif' font-weight='bold' font-size='18'>S</text></svg>" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
@@ -14,7 +15,7 @@
       <h1>SlotMend</h1>
       <p class="slogan">Plans change. Your calendar should keep up.</p>
     </div>
-    <div class="topbar-badges" aria-label="Trạng thái riêng tư">
+    <div class="topbar-badges" aria-label="Trạng thái riêng tư và chế độ phân tích">
       <span class="badge badge-local">Cục bộ 100% (localhost)</span>
       <span id="engine-badge" class="badge badge-engine">Quy tắc</span>
     </div>
@@ -26,7 +27,7 @@
       <div class="panel-header">
         <h2 id="calendar-heading">1. Bản lịch làm việc</h2>
         <div class="btn-row">
-          <label class="btn btn-secondary file-btn" tabindex="0">
+          <label id="ics-upload-label" class="btn btn-secondary file-btn" tabindex="0" role="button" aria-label="Nhập tệp lịch .ics từ máy">
             Nhập tệp .ics
             <input id="ics-file-input" type="file" accept=".ics,text/calendar" hidden />
           </label>
@@ -40,13 +41,20 @@
         <li class="empty-state">Chưa có lịch. Hãy nhập tệp .ics cục bộ hoặc bấm "Nạp dữ liệu mẫu".</li>
       </ul>
 
+      <details id="history-details" class="history-box">
+        <summary>Lịch sử thay đổi &amp; hoàn tác (<span id="revision-count">0</span>)</summary>
+        <ul id="revision-list" class="revision-list">
+          <li class="event-meta">Chưa có bản ghi sửa đổi.</li>
+        </ul>
+      </details>
+
       <div class="panel-footer">
         <button id="btn-export-ics" type="button" class="btn btn-secondary">Xuất bản sao .ics</button>
-        <button id="btn-undo" type="button" class="btn btn-secondary">Hoàn tác gần nhất</button>
+        <button id="btn-undo" type="button" class="btn btn-secondary" title="Phím tắt: Alt+Z">Hoàn tác (Alt+Z)</button>
         <button id="btn-wipe" type="button" class="btn btn-danger">Xóa dữ liệu cục bộ</button>
       </div>
       <p class="privacy-note">
-        Tệp nguồn .ics không bao giờ bị ghi đè. Bản xuất là tệp sao chép mới — nhập lại vào ứng dụng lịch khác có thể tạo trùng lặp.
+        Tệp nguồn .ics không bao giờ bị ghi đè. Bản xuất là tệp sao chép mới — nhập lại vào ứng dụng lịch khác có thể tạo trùng lặp (chưa phải đồng bộ hai chiều).
       </p>
     </section>
 
@@ -54,7 +62,7 @@
     <section class="panel" aria-labelledby="chat-heading">
       <div class="panel-header">
         <h2 id="chat-heading">2. Dán hội thoại tiếng Việt</h2>
-        <select id="demo-preset-select" class="select-input" aria-label="Chọn hội thoại minh họa">
+        <select id="demo-preset-select" class="select-input preset-select" aria-label="Chọn hội thoại minh họa">
           <option value="">-- Chọn hội thoại mẫu --</option>
         </select>
       </div>
@@ -71,7 +79,8 @@
         <div class="meta-grid">
           <div>
             <label for="ref-date-input" class="field-label">Ngày gửi tin làm mốc</label>
-            <input id="ref-date-input" type="date" />
+            <input id="ref-date-input" type="date" aria-describedby="ref-date-hint" />
+            <small id="ref-date-hint" class="field-hint">Để trống nếu muốn hệ thống hỏi lại khi gặp ngày tương đối.</small>
           </div>
           <div>
             <label for="tz-input" class="field-label">Múi giờ</label>
@@ -93,11 +102,11 @@
       </form>
 
       <!-- Proposal Review Card -->
-      <div id="proposal-section" class="proposal-card hidden" aria-live="polite">
+      <div id="proposal-section" class="proposal-card hidden" aria-live="polite" tabindex="-1">
         <div class="proposal-header">
           <div>
             <span id="proposal-outcome-badge" class="pill"></span>
-            <h3 id="proposal-title"></h3>
+            <h3 id="proposal-title" tabindex="-1"></h3>
           </div>
           <span id="proposal-mode-tag" class="meta-tag"></span>
         </div>
@@ -113,18 +122,18 @@
 
         <div id="field-changes-list" class="changes-list"></div>
 
-        <div id="merge-panel" class="merge-panel hidden" role="region" aria-label="Xem trước bản gộp 3 chiều">
-          <h4>Phát hiện thay đổi song song — Xem bản gộp trước khi lưu</h4>
+        <div id="merge-panel" class="merge-panel hidden" role="region" aria-labelledby="merge-heading" tabindex="-1">
+          <h4 id="merge-heading">Phát hiện thay đổi song song — Xem bản gộp trước khi lưu</h4>
           <p id="merge-message"></p>
-          <div id="merge-table-wrap"></div>
+          <div id="merge-table-wrap" class="table-scroll"></div>
           <div class="btn-row">
             <button id="btn-confirm-merge" type="button" class="btn btn-primary">Xác nhận gộp &amp; Lưu</button>
-            <button id="btn-cancel-merge" type="button" class="btn btn-secondary">Hủy</button>
+            <button id="btn-cancel-merge" type="button" class="btn btn-secondary">Hủy (Esc)</button>
           </div>
         </div>
 
         <div id="proposal-actions" class="btn-row">
-          <button id="btn-apply" type="button" class="btn btn-primary">Duyệt &amp; Lưu vào bản lịch</button>
+          <button id="btn-apply" type="button" class="btn btn-primary" title="Phím tắt: Alt+A">Duyệt &amp; Lưu vào bản lịch (Alt+A)</button>
         </div>
       </div>
 
@@ -149,8 +158,8 @@
       <textarea id="edit-notes" rows="3"></textarea>
 
       <div class="btn-row">
-        <button type="submit" class="btn btn-primary">Lưu thay đổi</button>
-        <button id="btn-close-edit" type="button" class="btn btn-secondary">Đóng</button>
+        <button id="btn-save-manual-edit" type="submit" class="btn btn-primary">Lưu thay đổi</button>
+        <button id="btn-close-edit" type="button" class="btn btn-secondary">Đóng (Esc)</button>
       </div>
     </form>
   </dialog>
