@@ -57,6 +57,7 @@ EXACT_NOON_RE = re.compile(
 
 VAGUE_TIME_OR_DATE_RE = re.compile(
     r"\b(cuối\s*tuần(?:\s*này|\s*sau)?|cuoi\s*tuan(?:\s*nay|\s*sau)?|"
+    r"(?:đầu|giữa|cuối|dau|giua|cuoi)\s*(?:tháng|thang)(?:\s*này|\s*nay|\s*sau|\s*tới|\s*toi)?|"
     r"sau\s*giờ\s*làm|sau\s*gio\s*lam|chiều\s*muộn|chieu\s*muon|"
     r"sáng\s*sớm|sang\s*som|"
     r"(?:dời|đổi|chuyển|doi|chuyen)\s*(?:sang|qua)\s*(?:tuần\s*sau|tuan\s*sau|tuần\s*tới|tuan\s*toi)(?=\s*(?:nhé|nha|đi|[,.;!?]|$)))\b",
@@ -134,17 +135,20 @@ SOURCE_TIMEZONE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\b(?:giờ\s*hàn(?:\s*quốc)?|gio\s*han(?:\s*quoc)?|giờ\s*seoul|kst)\b", re.IGNORECASE), "Asia/Seoul"),
     (re.compile(r"\b(?:giờ\s*singapore|gio\s*singapore|giờ\s*sing|sgt)\b", re.IGNORECASE), "Asia/Singapore"),
     (re.compile(r"\b(?:giờ\s*việt\s*nam|gio\s*viet\s*nam|giờ\s*vn|gio\s*vn|ict)\b", re.IGNORECASE), "Asia/Ho_Chi_Minh"),
-    (re.compile(r"\b(?:giờ\s*london|gmt|utc)\b", re.IGNORECASE), "UTC"),
+    (re.compile(r"\b(?:giờ\s*anh|gio\s*anh|giờ\s*london|bst)\b", re.IGNORECASE), "Europe/London"),
+    (re.compile(r"\b(?:giờ\s*pháp|gio\s*phap|giờ\s*đức|gio\s*duc|giờ\s*paris|giờ\s*berlin|cet|cest)\b", re.IGNORECASE), "Europe/Paris"),
+    (re.compile(r"\b(?:giờ\s*sydney|gio\s*sydney|giờ\s*melbourne|aest|aedt)\b", re.IGNORECASE), "Australia/Sydney"),
+    (re.compile(r"\b(?:gmt|utc)\b", re.IGNORECASE), "UTC"),
 ]
 
 AMBIGUOUS_TIMEZONE_RE = re.compile(
-    r"\b(giờ\s*mỹ|gio\s*my|giờ\s*us|giờ\s*hoa\s*kỳ|giờ\s*úc|gio\s*uc|giờ\s*canada)\b",
+    r"\b(giờ\s*mỹ|gio\s*my|giờ\s*us|giờ\s*hoa\s*kỳ|giờ\s*úc|gio\s*uc|giờ\s*canada|giờ\s*châu\s*âu|gio\s*chau\s*au)\b",
     re.IGNORECASE,
 )
 
 ONLINE_PLATFORM_RE = re.compile(
-    r"(?:chuyển|chuyen|đổi|doi|họp|hop)\s*(?:sang|qua)?\s*(?:họp\s*|hop\s*)?"
-    r"(?:online\s*)?(?:qua\s+|bằng\s+|trên\s+)?\b(Google\s*Meet|Microsoft\s*Teams|MS\s*Teams|Zoom|Teams)\b",
+    r"(?:(?:chuyển|chuyen|đổi|doi|họp|hop)\s*(?:sang|qua)?\s*(?:họp\s*|hop\s*)?(?:online\s*)?(?:qua\s+|bằng\s+|trên\s+)?|"
+    r"(?:trên|tren)\s+)\b(Google\s*Meet|Microsoft\s*Teams|MS\s*Teams|Zoom|Teams)\b",
     re.IGNORECASE,
 )
 
@@ -175,6 +179,7 @@ LOCATION_PATTERNS: list[re.Pattern[str]] = [
         r"(?:quay\s*lại|quay\s*lai|trở\s*lại|tro\s*lai|về\s*lại|ve\s*lai)\s+|"
         r"(?:qua|sang)\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|sảnh|sanh|cơ\s*sở)|"
         r"(?:\d{1,2}(?::|h|g|\/)\d{0,2}\s*(?:trưa|sáng|chiều|tối)?\s*(?:ngày\s*\d{1,2}/\d{1,2})?\s+)(?:(?:ở|o|tại|tai)\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|sảnh|sanh|cơ\s*sở)|(?=(?:phòng|phong)\s+\d[A-Za-z0-9]*\b))|"
+        r"(?:\d{1,3}\s*(?:phút|phut|tiếng|tieng|giờ|gio)\s+)(?:ở|o|tại|tai)\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|sảnh|sanh|cơ\s*sở)|"
         r"(?:gặp|gap)\s*(?:nhau\s*)?(?:ở|tại|tai)\b|(?:họp|hop)\s*(?:ở|tại|tai)\b|(?:ăn|an)\s*(?:ở|tại|tai)\b|"
         r"(?:địa\s*điểm|dia\s*diem|venue)\s*(?:mới\s*|moi\s*)?(?:là|la|:))\s*"
         r"([^.,;!?\n]+)",
@@ -595,6 +600,7 @@ def _clean_location(raw_loc: str) -> str:
         r"(?:\d{1,2}\s*(?::|h|g|giờ|rưỡi|r)\s*\d{0,2}\s*(?:sáng|trưa|chiều|tối|am|pm)?|"
         r"thứ\s*\w+|t[2-7]|chủ\s*nhật|cn|mai|ngày\s*mai|mốt|ngày\s*mốt|tuần\s*sau|tuần\s*tới|"
         r"đầu\s*tuần\s*(?:sau|tới)|cuối\s*tuần(?:\s*này|\s*sau)?|"
+        r"(?:đầu|giữa|cuối|dau|giua|cuoi)\s*(?:tháng|thang)(?:\s*này|\s*nay|\s*sau|\s*tới|\s*toi)?|"
         r"sau\s*giờ\s*làm|chiều\s*muộn(?:\s+thứ\s*\w+)?|sáng\s*sớm(?:\s+thứ\s*\w+)?|"
         r"giữa\s*trưa(?:\s+thứ\s*\w+)?|đúng\s*(?:trưa|ngọ)(?:\s+thứ\s*\w+)?|"
         r"\d{1,2}\s*ngày\s*nữa|"
@@ -606,7 +612,7 @@ def _clean_location(raw_loc: str) -> str:
         return ""
     if re.match(
         r"^(?:thứ\s*\w+|t[2-7]|chủ\s*nhật|cn|ngày\s*\d|mai|mốt|hôm\s*nay|"
-        r"(?:sáng|trưa|chiều|tối)\s+(?:nay|mai|mốt|thứ|t[2-7]|chủ\s*nhật|cn)|\d{1,2}\s*(?:h|g|:|giờ))",
+        r"(?:sáng|trưa|chiều|tối)\s+(?:nay|mai|mốt|thứ|t[2-7]|chủ\s*nhật|cn)|\d{1,2}\s*(?:h|g|:|giờ|rưỡi|ruoi))",
         loc,
         re.IGNORECASE,
     ):
