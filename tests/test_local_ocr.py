@@ -324,3 +324,18 @@ def test_ocr_sticker_reply_quote_and_speaker_huy_no_false_cancel() -> None:
     )
     assert prop.outcome == ProposalOutcome.PROPOSE_UPDATE
     assert any(fc.field == "location" and "402" in str(fc.after) for fc in prop.field_changes)
+
+
+def test_ocr_strips_bottom_compose_bar_and_fixes_bdt_and_split_hour() -> None:
+    from slotmend.ocr.vision_ocr import _merge_wrapped_chat_lines
+
+    noisy = [
+        "09:41 5G 98%",
+        "Nhóm Sản Phẩm",
+        "Minh: Rút ngắn bdt 30 phút sang 2 lh nha.",
+        "Nhap tin nhan... Gti",
+    ]
+    cleaned = _merge_wrapped_chat_lines(noisy)
+    assert "Nhap tin nhan" not in cleaned
+    assert "bớt 30 phút" in cleaned
+    assert "21h" in cleaned

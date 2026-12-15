@@ -48,6 +48,7 @@ class SyntheticOcrCase:
     wallpaper: bool = False
     reply_quote: str | None = None
     sticker_after_first: bool = False
+    bottom_input_bar: bool = False
     expected_multi_count: int | None = None
 
 
@@ -334,6 +335,53 @@ CASES: list[SyntheticOcrCase] = [
         rotate_deg=2.5,
         blur_px=0.7,
     ),
+    SyntheticOcrCase(
+        case_id="ocr_27_bottom_input_bar_chrome",
+        header_title="Nhóm Sản Phẩm",
+        messages=[
+            ("Minh", "Ăn tối nhóm sản phẩm giữ 19h nhé, đổi sang Quán Lá Xanh.", "18:01"),
+            ("Lan", "Ok chốt Quán Lá Xanh", "18:03"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"location": "Lá Xanh"},
+        bottom_input_bar=True,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_28_washed_out_light_glare",
+        header_title="Họp Giao Diện",
+        messages=[
+            ("Huy", "Họp rà soát giao diện chốt dời sang thứ Sáu 16h30 nhé.", "09:10"),
+            ("An", "Ok chốt thứ Sáu 16h30 tại Phòng 405.", "09:12"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T16:30", "location": "405"},
+        theme="light_glare",
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_29_strong_tilt_3_5_deg_multi_field",
+        header_title="Nhóm Sản Phẩm",
+        messages=[
+            ("Minh", "Ăn tối nhóm sản phẩm chốt dời sang 8h kém 15 tối, rút ngắn bớt 30 phút và chuyển qua Quán Sông Xanh nha.", "17:15"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T19:45", "end_at": "2026-12-18T21:15", "location": "Sông Xanh"},
+        rotate_deg=3.5,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_30_stitched_four_screenshots_long",
+        header_title="Kỹ Thuật",
+        messages=[
+            ("An", "Gọi điện đối tác kỹ thuật tối thứ Sáu dời sang 21h được không?", "16:01"),
+            ("Huy", "21h hơi gấp, lùi thêm 30 phút thành 21h30 nhé.", "16:04"),
+            ("Minh", "Ok 21h30 hợp lý đó, họp trên Zoom nha.", "16:07"),
+            ("Lan", "Nhắc trước 30 phút để kiểm tra slide nhé mọi người.", "16:10"),
+            ("An", "Ok chốt 21h30 trên Zoom và nhắc trước 30 phút.", "16:12"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T21:30", "location": "Zoom", "relative_reminder_minutes": "30"},
+        screenshot_slices=((0, 2), (1, 3), (2, 4), (3, 5)),
+        bottom_input_bar=True,
+    ),
 ]
 
 
@@ -405,6 +453,11 @@ def _render_chat_html(
         bub_l_bg, bub_r_bg, txt_fg, meta_fg = "#e2e8f0", "#4f46e5", "#0f172a", "#475569"
         txt_r_fg, meta_r_fg = "#ffffff", "#e0e7ff"
         sep_bg, sep_fg = "#cbd5e1", "#334155"
+    elif case.theme == "light_glare":
+        body_bg, header_bg, header_fg = "#f4f6f8", "#cbd5e1", "#64748b"
+        bub_l_bg, bub_r_bg, txt_fg, meta_fg = "#eef2f6", "#e6edf5", "#7b8794", "#9aa5b1"
+        txt_r_fg, meta_r_fg = "#7b8794", "#9aa5b1"
+        sep_bg, sep_fg = "#e2e8f0", "#94a3b8"
     else:
         body_bg, header_bg, header_fg = "#e8eef5", "#145da0", "#ffffff"
         bub_l_bg, bub_r_bg, txt_fg, meta_fg = "#ffffff", "#dbeafe", "#111827", "#64748b"
@@ -450,12 +503,14 @@ def _render_chat_html(
   .meta {{ font-size: 10px; color: {meta_fg}; margin-top: 4px; text-align: right; }}
   .msg.right .meta {{ color: {meta_r_fg}; }}
   .react {{ font-size: 11px; color: {meta_fg}; margin-top: 3px; }}
+  .input-bar {{ background: #ffffff; border-top: 1px solid #cbd5e1; padding: 10px 12px; display: flex; justify-content: space-between; align-items: center; color: #64748b; font-size: 14px; }}
 </style></head>
 <body>
   <div class="frame">
     <div class="status-bar"><span>09:41</span><span>5G 98%</span></div>
     <div class="chat-header">{case.header_title}</div>
     <div class="body">{"".join(bubbles)}</div>
+    {('<div class="input-bar"><span>Nhập tin nhắn...</span><span>Gửi</span></div>' if case.bottom_input_bar else '')}
   </div>
 </body></html>"""
 
