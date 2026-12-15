@@ -59,7 +59,8 @@ def _clean_ics_text(raw: object) -> str:
     return _CONTROL_CHARS_RE.sub("", str(raw)).strip()
 
 
-def _resolve_tzid_name(tzid: str) -> str | None:
+def resolve_tzid_name(tzid: str) -> str | None:
+    """Resolve an IANA name, UTC offset alias, or Windows/Outlook TZID to an IANA timezone."""
     cleaned = tzid.strip().strip('"').strip("'")
     if not cleaned:
         return None
@@ -71,6 +72,10 @@ def _resolve_tzid_name(tzid: str) -> str | None:
         return cleaned
     except ZoneInfoNotFoundError:
         return None
+
+
+def _resolve_tzid_name(tzid: str) -> str | None:
+    return resolve_tzid_name(tzid)
 
 
 def _preprocess_ics_bytes(raw_bytes: bytes) -> bytes:

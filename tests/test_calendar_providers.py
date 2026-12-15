@@ -199,3 +199,56 @@ def test_google_calendar_adapter_read_first_preview_and_etag_guarded_push(
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_microsoft_graph_and_unified_three_provider_benchmark() -> None:
+    """Verify Microsoft Graph / Outlook v1.0 adapter and all 3 providers pass 15/15 safety invariants."""
+    from benchmarks.run_integrations_benchmark import run_benchmark
+
+    summary = run_benchmark()
+    assert summary["passed"] == summary["total"] == 15, summary
+
+
+def test_microsoft_graph_malformed_and_html_edge_cases() -> None:
+    from slotmend.integrations.providers import _parse_microsoft_graph_item, _strip_html_text
+
+    assert _strip_html_text("<p>Phòng <b>A2</b> &amp; máy chiếu</p>") == "Phòng A2 & máy chiếu"
+
+    # Missing ID -> malformed
+    item, issue = _parse_microsoft_graph_item(
+        {"subject": "No ID"}, "http://127.0.0.1:8000/v1.0/me/events", "Asia/Ho_Chi_Minh"
+    )
+    assert item is None and issue is not None and issue.code == "MSGRAPH_MISSING_ID"
+
+    # Invalid datetime -> malformed
+    item2, issue2 = _parse_microsoft_graph_item(
+        {
+            "id": "bad-dt",
+            "subject": "Bad Time",
+            "start": {"dateTime": "not-a-date", "timeZone": "SE Asia Standard Time"},
+            "end": {"dateTime": "not-a-date", "timeZone": "SE Asia Standard Time"},
+        },
+        "http://127.0.0.1:8000/v1.0/me/events",
+        "Asia/Ho_Chi_Minh",
+    )
+    assert item2 is None and issue2 is not None and issue2.code == "INVALID_DATETIME"
+
+    # Cancelled event with UTC timezone + 7-digit fractional seconds
+    item3, issue3 = _parse_microsoft_graph_item(
+        {
+            "id": "cancelled-1",
+            "iCalUId": "cancelled-1@slotmend.local",
+            "@odata.etag": 'W/"etag-c1"',
+            "subject": "Buổi đã hủy",
+            "isCancelled": True,
+            "start": {"dateTime": "2026-12-20T10:00:00.1234567", "timeZone": "UTC"},
+            "end": {"dateTime": "2026-12-20T11:00:00.0000000", "timeZone": "UTC"},
+        },
+        "http://127.0.0.1:8000/v1.0/me/events",
+        "Asia/Ho_Chi_Minh",
+    )
+    assert issue3 is None and item3 is not None
+    assert item3.event.status.value == "CANCELLED"
+    assert item3.event.timezone == "UTC"
+    assert item3.event.start_at.endswith("+00:00")
+    assert item3.remote_etag == 'W/"etag-c1"'

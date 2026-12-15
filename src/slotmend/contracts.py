@@ -327,7 +327,7 @@ class CalDavPushResult(BaseModel):
 class RemotePullRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    provider: Literal["caldav", "google_calendar"] = "caldav"
+    provider: Literal["caldav", "google_calendar", "microsoft_graph"] = "caldav"
     endpoint_url: str = Field(min_length=8)
     username: str | None = None
     password: str | None = None

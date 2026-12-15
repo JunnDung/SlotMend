@@ -1,0 +1,524 @@
+"""Unified 3-provider real-calendar integration safety benchmark (100% local mock servers).
+
+Measures safety invariants across CalDAV (RFC 4791), Google Calendar v3 REST, and
+Microsoft Graph / Outlook v1.0 REST without ever connecting to a real account.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import tempfile
+import threading
+import time
+from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from typing import Any
+
+from fastapi.testclient import TestClient
+
+from slotmend.api.app import create_app
+
+
+@dataclass
+class CheckResult:
+    name: str
+    passed: bool
+    detail: str
+    latency_ms: float
+
+
+# ---------------------------------------------------------------------------
+# 1. Mock CalDAV Server
+# ---------------------------------------------------------------------------
+class _CalDavState:
+    def __init__(self) -> None:
+        self.etag = '"cd-etag-1"'
+        self.ics = (
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//SlotMend//MockCalDAV//EN\r\n"
+            "BEGIN:VEVENT\r\nUID:cd-evt-1@slotmend.local\r\nSUMMARY:Ăn tối nhóm CalDAV\r\n"
+            "DTSTART;TZID=Asia/Ho_Chi_Minh:20261218T190000\r\n"
+            "DTEND;TZID=Asia/Ho_Chi_Minh:20261218T210000\r\n"
+            "LOCATION:Quán Cũ CalDAV\r\nEND:VEVENT\r\n"
+            "BEGIN:VEVENT\r\nUID:cd-recur-1@slotmend.local\r\nSUMMARY:Họp tuần CalDAV\r\n"
+            "DTSTART;TZID=Asia/Ho_Chi_Minh:20261216T090000\r\n"
+            "DTEND;TZID=Asia/Ho_Chi_Minh:20261216T093000\r\n"
+            "RRULE:FREQ=WEEKLY;BYDAY=MO\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        )
+        self.put_count = 0
+
+
+def _start_mock_caldav(state: _CalDavState) -> tuple[HTTPServer, str]:
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+        def do_REPORT(self) -> None:  # noqa: N802
+            length = int(self.headers.get("Content-Length", "0"))
+            if length > 0:
+                self.rfile.read(length)
+            xml = (
+                '<?xml version="1.0" encoding="utf-8"?>'
+                '<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">'
+                "<d:response><d:href>/cal/evt1.ics</d:href><d:propstat><d:prop>"
+                f"<d:getetag>{state.etag}</d:getetag>"
+                f"<c:calendar-data>{state.ics}</c:calendar-data>"
+                "</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
+                "</d:multistatus>"
+            ).encode()
+            self.send_response(207)
+            self.send_header("Content-Type", "application/xml; charset=utf-8")
+            self.send_header("Content-Length", str(len(xml)))
+            self.end_headers()
+            self.wfile.write(xml)
+
+        def do_PUT(self) -> None:  # noqa: N802
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length) if length > 0 else b""
+            if_match = self.headers.get("If-Match", "")
+            if if_match and if_match != state.etag:
+                self.send_response(412)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            state.put_count += 1
+            state.ics = raw.decode("utf-8")
+            state.etag = f'"cd-etag-{state.put_count + 1}"'
+            self.send_response(204)
+            self.send_header("ETag", state.etag)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    srv = HTTPServer(("127.0.0.1", 0), Handler)
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, f"http://127.0.0.1:{port}/cal/"
+
+
+# ---------------------------------------------------------------------------
+# 2. Mock Google Calendar v3 Server
+# ---------------------------------------------------------------------------
+class _GoogleState:
+    def __init__(self) -> None:
+        self.events: dict[str, dict[str, Any]] = {
+            "g-1": {
+                "id": "g-1",
+                "iCalUID": "g-evt-1@slotmend.local",
+                "etag": '"g-etag-1"',
+                "summary": "Ăn tối nhóm Google",
+                "location": "Quán Cũ Google",
+                "description": "Ghi chú gốc",
+                "status": "confirmed",
+                "start": {"dateTime": "2026-12-18T19:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+                "end": {"dateTime": "2026-12-18T21:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+            },
+            "g-r1": {
+                "id": "g-r1",
+                "iCalUID": "g-recur-1@slotmend.local",
+                "etag": '"g-etag-r1"',
+                "summary": "Họp định kỳ Google",
+                "status": "confirmed",
+                "recurrence": ["RRULE:FREQ=WEEKLY;BYDAY=MO"],
+                "start": {"dateTime": "2026-12-16T09:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+                "end": {"dateTime": "2026-12-16T09:30:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+            },
+        }
+        self.patch_count = 0
+
+
+def _start_mock_google(state: _GoogleState) -> tuple[HTTPServer, str]:
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+        def do_GET(self) -> None:  # noqa: N802
+            body = json.dumps({"items": list(state.events.values())}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_PATCH(self) -> None:  # noqa: N802
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length) if length > 0 else b"{}"
+            ev_id = self.path.rsplit("/", 1)[-1]
+            ev = state.events.get(ev_id)
+            if ev is None:
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if_match = self.headers.get("If-Match", "")
+            if if_match and if_match != ev["etag"]:
+                self.send_response(412)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            state.patch_count += 1
+            ev.update(json.loads(raw.decode("utf-8")))
+            ev["etag"] = f'"g-etag-{state.patch_count + 1}"'
+            out = json.dumps(ev).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("ETag", ev["etag"])
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+
+    srv = HTTPServer(("127.0.0.1", 0), Handler)
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, f"http://127.0.0.1:{port}/calendar/v3/calendars/primary/events"
+
+
+# ---------------------------------------------------------------------------
+# 3. Mock Microsoft Graph / Outlook v1.0 Server
+# ---------------------------------------------------------------------------
+class _MsGraphState:
+    def __init__(self) -> None:
+        self.events: dict[str, dict[str, Any]] = {
+            "ms-evt-1": {
+                "id": "ms-evt-1",
+                "iCalUId": "ms-dinner-01@slotmend.local",
+                "@odata.etag": 'W/"ms-etag-1"',
+                "subject": "Ăn tối nhóm Outlook",
+                "location": {"displayName": "Quán Cũ Outlook"},
+                "body": {"contentType": "html", "content": "<div><p>Mang <b>tài liệu</b> nhé</p></div>"},
+                "isAllDay": False,
+                "isCancelled": False,
+                "type": "singleInstance",
+                "start": {"dateTime": "2026-12-18T19:00:00.0000000", "timeZone": "SE Asia Standard Time"},
+                "end": {"dateTime": "2026-12-18T21:00:00.0000000", "timeZone": "SE Asia Standard Time"},
+            },
+            "ms-tokyo-1": {
+                "id": "ms-tokyo-1",
+                "iCalUId": "ms-tokyo-01@slotmend.local",
+                "@odata.etag": 'W/"ms-etag-t1"',
+                "subject": "Họp đối tác Tokyo",
+                "location": {"displayName": "Teams Room A"},
+                "body": {"contentType": "text", "content": "Agenda Q1"},
+                "isAllDay": False,
+                "isCancelled": False,
+                "type": "singleInstance",
+                "start": {"dateTime": "2026-12-19T14:00:00.0000000", "timeZone": "Tokyo Standard Time"},
+                "end": {"dateTime": "2026-12-19T15:00:00.0000000", "timeZone": "Tokyo Standard Time"},
+            },
+            "ms-allday-1": {
+                "id": "ms-allday-1",
+                "iCalUId": "ms-allday-01@slotmend.local",
+                "@odata.etag": 'W/"ms-etag-ad1"',
+                "subject": "Nghỉ lễ toàn công ty",
+                "isAllDay": True,
+                "isCancelled": False,
+                "type": "singleInstance",
+                "start": {"dateTime": "2026-12-25T00:00:00.0000000", "timeZone": "SE Asia Standard Time"},
+                "end": {"dateTime": "2026-12-26T00:00:00.0000000", "timeZone": "SE Asia Standard Time"},
+            },
+            "ms-recur-1": {
+                "id": "ms-recur-1",
+                "iCalUId": "ms-recur-01@slotmend.local",
+                "@odata.etag": 'W/"ms-etag-r1"',
+                "subject": "Họp tuần Outlook",
+                "isAllDay": False,
+                "isCancelled": False,
+                "type": "seriesMaster",
+                "recurrence": {"pattern": {"type": "weekly", "interval": 1}},
+                "start": {"dateTime": "2026-12-16T09:00:00.0000000", "timeZone": "SE Asia Standard Time"},
+                "end": {"dateTime": "2026-12-16T09:30:00.0000000", "timeZone": "SE Asia Standard Time"},
+            },
+        }
+        self.patch_count = 0
+        self.cancel_count = 0
+
+
+def _start_mock_msgraph(state: _MsGraphState) -> tuple[HTTPServer, str]:
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+        def do_GET(self) -> None:  # noqa: N802
+            body = json.dumps({"value": list(state.events.values())}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_PATCH(self) -> None:  # noqa: N802
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length) if length > 0 else b"{}"
+            ev_id = self.path.rsplit("/", 1)[-1]
+            ev = state.events.get(ev_id)
+            if ev is None:
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if_match = self.headers.get("If-Match", "")
+            if if_match and if_match != ev["@odata.etag"]:
+                self.send_response(412)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            state.patch_count += 1
+            ev.update(json.loads(raw.decode("utf-8")))
+            ev["@odata.etag"] = f'W/"ms-etag-{state.patch_count + 1}"'
+            out = json.dumps(ev).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("ETag", ev["@odata.etag"])
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+
+        def do_POST(self) -> None:  # noqa: N802
+            length = int(self.headers.get("Content-Length", "0"))
+            if length > 0:
+                self.rfile.read(length)
+            if self.path.endswith("/cancel"):
+                ev_id = self.path.rsplit("/", 2)[-2]
+                ev = state.events.get(ev_id)
+                if ev is None:
+                    self.send_response(404)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                if_match = self.headers.get("If-Match", "")
+                if if_match and if_match != ev["@odata.etag"]:
+                    self.send_response(412)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                state.cancel_count += 1
+                ev["isCancelled"] = True
+                ev["@odata.etag"] = f'W/"ms-etag-cancel-{state.cancel_count}"'
+                self.send_response(202)
+                self.send_header("ETag", ev["@odata.etag"])
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    srv = HTTPServer(("127.0.0.1", 0), Handler)
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, f"http://127.0.0.1:{port}/v1.0/me/events"
+
+
+def _run_check(name: str, fn: Any) -> CheckResult:
+    t0 = time.perf_counter()
+    try:
+        detail = fn()
+        return CheckResult(name=name, passed=True, detail=str(detail), latency_ms=round((time.perf_counter() - t0) * 1000, 2))
+    except Exception as exc:
+        return CheckResult(name=name, passed=False, detail=f"{type(exc).__name__}: {exc}", latency_ms=round((time.perf_counter() - t0) * 1000, 2))
+
+
+def run_benchmark() -> dict[str, Any]:
+    results: list[CheckResult] = []
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+
+        # ---- CalDAV (5 checks) ----
+        cd_state = _CalDavState()
+        cd_srv, cd_url = _start_mock_caldav(cd_state)
+        try:
+            with TestClient(create_app(db_path=str(tmp_path / "cd.db"))) as c1:
+                ev_id_box: dict[str, str] = {}
+
+                def cd_1() -> str:
+                    r = c1.post("/api/integrations/pull", json={"provider": "caldav", "endpoint_url": cd_url, "username": "u", "password": "SECRET_CD_PASS"})
+                    assert r.status_code == 200 and r.json()["linked_count"] == 2
+                    return "linked=2"
+
+                def cd_2() -> str:
+                    p = c1.post("/api/proposals/analyze", json={"chat_text": "Minh: Ăn tối nhóm CalDAV giữ 19h đổi sang Quán Mới CalDAV nhé.", "reference_date": "2026-12-15", "timezone": "Asia/Ho_Chi_Minh"}).json()
+                    ap = c1.post("/api/proposals/apply", json={"proposal_id": p["proposal_id"]}).json()
+                    ev_id_box["id"] = ap["event"]["id"]
+                    prev = c1.post("/api/integrations/push/preview", json={"event_id": ev_id_box["id"]}).json()
+                    assert prev["can_push"] is True and len(prev["changed_fields"]) == 1 and cd_state.put_count == 0
+                    return "diff_fields=1, put_count=0"
+
+                def cd_3() -> str:
+                    r1 = c1.post("/api/integrations/push", json={"event_id": ev_id_box["id"], "allow_write": False, "confirm_push": True}).json()
+                    r2 = c1.post("/api/integrations/push", json={"event_id": ev_id_box["id"], "allow_write": True, "confirm_push": False}).json()
+                    assert r1["status"] == "REJECTED" and r2["status"] == "REJECTED" and cd_state.put_count == 0
+                    return "double_gate=enforced"
+
+                def cd_4() -> str:
+                    ok = c1.post("/api/integrations/push", json={"event_id": ev_id_box["id"], "allow_write": True, "confirm_push": True}).json()
+                    assert ok["status"] == "APPLIED" and "Quán Mới CalDAV" in cd_state.ics
+                    return f"new_etag={ok['new_etag']}"
+
+                def cd_5() -> str:
+                    cd_state.etag = '"cd-etag-remote-newer"'
+                    c_res = c1.post("/api/integrations/push", json={"event_id": ev_id_box["id"], "allow_write": True, "confirm_push": True}).json()
+                    recur = next(e for e in c1.get("/api/events").json() if e["is_recurring"])
+                    r_res = c1.post("/api/integrations/push", json={"event_id": recur["id"], "allow_write": True, "confirm_push": True}).json()
+                    assert c_res["status"] == "CONFLICT_STOPPED" and r_res["status"] == "REJECTED"
+                    return "412=CONFLICT_STOPPED, recurring=REJECTED"
+
+                for n, f in [
+                    ("caldav_read_first_pull", cd_1),
+                    ("caldav_pre_push_diff", cd_2),
+                    ("caldav_double_gate", cd_3),
+                    ("caldav_approved_push", cd_4),
+                    ("caldav_412_and_recurring_lock", cd_5),
+                ]:
+                    results.append(_run_check(n, f))
+        finally:
+            cd_srv.shutdown()
+            cd_srv.server_close()
+
+        # ---- Google Calendar v3 (5 checks) ----
+        g_state = _GoogleState()
+        g_srv, g_url = _start_mock_google(g_state)
+        try:
+            with TestClient(create_app(db_path=str(tmp_path / "g.db"))) as c2:
+                g_box: dict[str, str] = {}
+
+                def g_1() -> str:
+                    r = c2.post("/api/integrations/pull", json={"provider": "google_calendar", "endpoint_url": g_url, "bearer_token": "SECRET_G_TOK"})
+                    assert r.status_code == 200 and r.json()["linked_count"] == 2
+                    return "linked=2"
+
+                def g_2() -> str:
+                    p = c2.post("/api/proposals/analyze", json={"chat_text": "Minh: Ăn tối nhóm Google giữ 19h đổi sang Quán Mới Google nhé.", "reference_date": "2026-12-15", "timezone": "Asia/Ho_Chi_Minh"}).json()
+                    ap = c2.post("/api/proposals/apply", json={"proposal_id": p["proposal_id"]}).json()
+                    g_box["id"] = ap["event"]["id"]
+                    prev = c2.post("/api/integrations/push/preview", json={"event_id": g_box["id"]}).json()
+                    assert prev["can_push"] is True and prev["changed_fields"][0]["local_after"] == "Quán Mới Google"
+                    return "diff=location"
+
+                def g_3() -> str:
+                    r1 = c2.post("/api/integrations/push", json={"event_id": g_box["id"], "allow_write": False, "confirm_push": True}).json()
+                    r2 = c2.post("/api/integrations/push", json={"event_id": g_box["id"], "allow_write": True, "confirm_push": False}).json()
+                    assert r1["status"] == "REJECTED" and r2["status"] == "REJECTED" and g_state.patch_count == 0
+                    return "double_gate=enforced"
+
+                def g_4() -> str:
+                    ok = c2.post("/api/integrations/push", json={"event_id": g_box["id"], "allow_write": True, "confirm_push": True, "bearer_token": "SECRET_G_TOK"}).json()
+                    assert ok["status"] == "APPLIED" and g_state.events["g-1"]["location"] == "Quán Mới Google"
+                    return f"new_etag={ok['new_etag']}"
+
+                def g_5() -> str:
+                    g_state.events["g-1"]["etag"] = '"g-remote-newer"'
+                    c_res = c2.post("/api/integrations/push", json={"event_id": g_box["id"], "allow_write": True, "confirm_push": True}).json()
+                    recur = next(e for e in c2.get("/api/events").json() if e["is_recurring"])
+                    r_res = c2.post("/api/integrations/push", json={"event_id": recur["id"], "allow_write": True, "confirm_push": True}).json()
+                    assert c_res["status"] == "CONFLICT_STOPPED" and r_res["status"] == "REJECTED"
+                    return "412=CONFLICT_STOPPED, recurring=REJECTED"
+
+                for n, f in [
+                    ("google_read_first_pull", g_1),
+                    ("google_pre_push_diff", g_2),
+                    ("google_double_gate", g_3),
+                    ("google_approved_push", g_4),
+                    ("google_412_and_recurring_lock", g_5),
+                ]:
+                    results.append(_run_check(n, f))
+        finally:
+            g_srv.shutdown()
+            g_srv.server_close()
+
+        # ---- Microsoft Graph / Outlook v1.0 (5 checks) ----
+        ms_state = _MsGraphState()
+        ms_srv, ms_url = _start_mock_msgraph(ms_state)
+        try:
+            with TestClient(create_app(db_path=str(tmp_path / "ms.db"))) as c3:
+                ms_box: dict[str, str] = {}
+                log_records: list[str] = []
+
+                class _MemHandler(logging.Handler):
+                    def emit(self, record: logging.LogRecord) -> None:
+                        log_records.append(record.getMessage())
+
+                api_logger = logging.getLogger("slotmend.api")
+                h = _MemHandler()
+                api_logger.addHandler(h)
+                try:
+                    def ms_1() -> str:
+                        r = c3.post("/api/integrations/pull", json={"provider": "microsoft_graph", "endpoint_url": ms_url, "bearer_token": "eyJ.SECRET_MS_GRAPH_TOKEN"})
+                        assert r.status_code == 200, f"HTTP {r.status_code}: {r.text}"
+                        data = r.json()
+                        assert data["linked_count"] == 3, f"expected 3 linked (excluding all-day), got {data['linked_count']}"
+                        assert data["import_result"]["unsupported_count"] == 2
+                        evs = {e["uid"]: e for e in c3.get("/api/events").json()}
+                        assert evs["ms-dinner-01@slotmend.local"]["timezone"] == "Asia/Ho_Chi_Minh"
+                        assert evs["ms-dinner-01@slotmend.local"]["notes"] == "Mang tài liệu nhé"
+                        assert evs["ms-tokyo-01@slotmend.local"]["timezone"] == "Asia/Tokyo"
+                        assert evs["ms-tokyo-01@slotmend.local"]["start_at"].endswith("+09:00")
+                        joined = "\n".join(log_records)
+                        assert "SECRET_MS_GRAPH_TOKEN" not in joined and "Ăn tối nhóm Outlook" not in joined
+                        return "linked=3, win_tz_mapped=2, html_stripped=ok, zero_pii_log=ok"
+
+                    def ms_2() -> str:
+                        p = c3.post("/api/proposals/analyze", json={"chat_text": "Minh: Ăn tối nhóm Outlook giữ 19h đổi sang Quán Mới Outlook nhé.", "reference_date": "2026-12-15", "timezone": "Asia/Ho_Chi_Minh"}).json()
+                        ap = c3.post("/api/proposals/apply", json={"proposal_id": p["proposal_id"]}).json()
+                        ms_box["id"] = ap["event"]["id"]
+                        prev = c3.post("/api/integrations/push/preview", json={"event_id": ms_box["id"]}).json()
+                        assert prev["provider"] == "microsoft_graph" and prev["can_push"] is True
+                        assert prev["changed_fields"][0]["remote_before"] == "Quán Cũ Outlook"
+                        assert prev["changed_fields"][0]["local_after"] == "Quán Mới Outlook"
+                        return "diff=location, patch_count=0"
+
+                    def ms_3() -> str:
+                        r1 = c3.post("/api/integrations/push", json={"event_id": ms_box["id"], "allow_write": False, "confirm_push": True}).json()
+                        r2 = c3.post("/api/integrations/push", json={"event_id": ms_box["id"], "allow_write": True, "confirm_push": False}).json()
+                        assert r1["status"] == "REJECTED" and r2["status"] == "REJECTED" and ms_state.patch_count == 0
+                        return "double_gate=enforced"
+
+                    def ms_4() -> str:
+                        ok = c3.post("/api/integrations/push", json={"event_id": ms_box["id"], "allow_write": True, "confirm_push": True, "bearer_token": "eyJ.SECRET_MS_GRAPH_TOKEN"}).json()
+                        assert ok["status"] == "APPLIED"
+                        assert ms_state.events["ms-evt-1"]["location"]["displayName"] == "Quán Mới Outlook"
+                        # Also verify cancel flow on Tokyo event
+                        p_cancel = c3.post("/api/proposals/analyze", json={"chat_text": "Minh: Hủy buổi Họp đối tác Tokyo nhé, tuần sau tính lại.", "reference_date": "2026-12-15", "timezone": "Asia/Ho_Chi_Minh"}).json()
+                        ap_cancel = c3.post("/api/proposals/apply", json={"proposal_id": p_cancel["proposal_id"]}).json()
+                        c_ok = c3.post("/api/integrations/push", json={"event_id": ap_cancel["event"]["id"], "allow_write": True, "confirm_push": True, "bearer_token": "eyJ.SECRET_MS_GRAPH_TOKEN"}).json()
+                        assert c_ok["status"] == "APPLIED" and ms_state.events["ms-tokyo-1"]["isCancelled"] is True
+                        return f"patch_etag={ok['new_etag']}, cancel_count={ms_state.cancel_count}"
+
+                    def ms_5() -> str:
+                        ms_state.events["ms-evt-1"]["@odata.etag"] = 'W/"ms-etag-remote-newer"'
+                        c_res = c3.post("/api/integrations/push", json={"event_id": ms_box["id"], "allow_write": True, "confirm_push": True}).json()
+                        recur = next(e for e in c3.get("/api/events").json() if e["is_recurring"])
+                        r_res = c3.post("/api/integrations/push", json={"event_id": recur["id"], "allow_write": True, "confirm_push": True}).json()
+                        assert c_res["status"] == "CONFLICT_STOPPED" and r_res["status"] == "REJECTED"
+                        return "412=CONFLICT_STOPPED, recurring=REJECTED"
+
+                    for n, f in [
+                        ("msgraph_read_first_wintz_html_privacy", ms_1),
+                        ("msgraph_pre_push_diff", ms_2),
+                        ("msgraph_double_gate", ms_3),
+                        ("msgraph_approved_patch_and_cancel", ms_4),
+                        ("msgraph_412_and_recurring_lock", ms_5),
+                    ]:
+                        results.append(_run_check(n, f))
+                finally:
+                    api_logger.removeHandler(h)
+        finally:
+            ms_srv.shutdown()
+            ms_srv.server_close()
+
+    passed = sum(1 for r in results if r.passed)
+    return {
+        "passed": passed,
+        "total": len(results),
+        "total_latency_ms": round(sum(r.latency_ms for r in results), 2),
+        "checks": [
+            {"name": r.name, "passed": r.passed, "latency_ms": r.latency_ms, "detail": r.detail}
+            for r in results
+        ],
+    }
+
+
+if __name__ == "__main__":
+    summary = run_benchmark()
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    if summary["passed"] != summary["total"]:
+        raise SystemExit(1)
