@@ -631,11 +631,11 @@ def build_validated_proposal(
                         f"Quy đổi từ {src_dt.strftime('%H:%M')} {src_tz_name} "
                         f"sang {converted.strftime('%H:%M')} {tz_for_calc}"
                     )
-    elif extraction.time_delta_intent is not None:
+    if extraction.time_delta_intent is not None:
         if extraction.time_delta_intent.evidence:
             time_evidence.append(extraction.time_delta_intent.evidence)
         shifted_dt = datetime(
-            new_date.year, new_date.month, new_date.day, cur_start.hour, cur_start.minute, tzinfo=zone
+            new_date.year, new_date.month, new_date.day, new_hour, new_minute, tzinfo=zone
         ) + timedelta(minutes=extraction.time_delta_intent.delta_minutes)
         new_date = shifted_dt.date()
         new_hour = shifted_dt.hour
@@ -843,6 +843,16 @@ def build_validated_proposal(
         rem_ev = [extraction.reminder_intent.evidence] if extraction.reminder_intent.evidence else []
         new_rem = extraction.reminder_intent.minutes_before
         if new_rem != target.relative_reminder_minutes:
+            display_after = (
+                f"Trước {new_rem} phút (không sửa nhắc cố định)"
+                if new_rem is not None
+                else "(Tắt nhắc tương đối · giữ nguyên nhắc cố định)"
+            )
+            reason = (
+                "Cập nhật nhắc việc tương đối riêng biệt; các nhắc cố định được giữ nguyên."
+                if new_rem is not None
+                else "Tắt nhắc việc tương đối theo tin đã chốt; các nhắc cố định được giữ nguyên."
+            )
             field_changes.append(
                 FieldChange(
                     field="relative_reminder_minutes",
@@ -854,9 +864,9 @@ def build_validated_proposal(
                         if target.relative_reminder_minutes is not None
                         else "(Chưa có nhắc tương đối)"
                     ),
-                    display_after=f"Trước {new_rem} phút (không sửa nhắc cố định)",
+                    display_after=display_after,
                     evidence=rem_ev,
-                    reason="Cập nhật nhắc việc tương đối riêng biệt; các nhắc cố định được giữ nguyên.",
+                    reason=reason,
                 )
             )
         else:

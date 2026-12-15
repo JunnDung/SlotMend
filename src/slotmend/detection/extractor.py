@@ -46,8 +46,30 @@ TIME_RE = re.compile(
 
 REMINDER_RE = re.compile(
     r"(?:rời\s*nhà|roi\s*nha|xuất\s*phát|xuat\s*phat|chuẩn\s*bị|chuan\s*bi|\bđi\b|"
-    r"nhắc(?:\s*nhở|\s*mình|\s*lịch)?|nhac(?:\s*nho|\s*minh|\s*lich)?|báo|bao)\s*"
-    r"(?:lại\s*|lai\s*)?(?:trước|truoc|trc)\s*(\d{1,3})\s*(phút|phut|p\b|tiếng|tieng|giờ|gio|h\b)",
+    r"nhắc(?:\s*nhở|\s*mình|\s*lịch|\s*rời\s*nhà)?|nhac(?:\s*nho|\s*minh|\s*lich|\s*roi\s*nha)?|báo|bao)\s*"
+    r"(?:lại\s*|lai\s*)?(?:trước|truoc|trc)\s*"
+    r"(?:(nửa|nua)\s*(tiếng|tieng|giờ|gio)|"
+    r"(\d{1,2})\s*(?:tiếng|tieng|giờ|gio)\s*(rưỡi|ruoi)|"
+    r"(\d{1,2})\s*(?:h|giờ|gio|tiếng|tieng)\s*(\d{1,2})\b|"
+    r"(\d{1,3})\s*(phút|phut|p\b|tiếng|tieng|giờ|gio|h\b))",
+    re.IGNORECASE,
+)
+
+REMINDER_CLEAR_RE = re.compile(
+    r"\b(?:bỏ|bo|tắt|tat|xóa|xoa|hủy|huỷ|huy|"
+    r"(?:không|ko|khong|khum|đâu)\s*cần)\s*"
+    r"(?:lịch\s*)?"
+    r"(?:nhắc(?:\s*nhở|\s*rời\s*nhà|\s*trước|\s*tương\s*đối|\s*việc|\s*mình|\s*lịch)?|"
+    r"nhac(?:\s*nho|\s*roi\s*nha|\s*truoc|\s*tuong\s*doi|\s*viec|\s*minh|\s*lich)?|"
+    r"báo\s*(?:trước|sớm)|bao\s*(?:truoc|som))"
+    r"(?:\s*(?:đi|di|nữa|nua))?\b",
+    re.IGNORECASE,
+)
+
+BACKGROUND_TIME_CONTEXT_RE = re.compile(
+    r"(?:đóng\s*(?:bếp|cửa)|dong\s*(?:bep|cua)|mở\s*cửa|mo\s*cua|hết\s*giờ|het\s*gio|"
+    r"tới\s*\d{1,2}\s*(?:h|giờ)\s*mới\s*(?:xong|ra|về)|tan\s*làm|tan\s*lam)\s*"
+    r"(?:sớm\s*|muộn\s*)?(?:lúc\s*|từ\s*)?\d{1,2}\s*(?:(?::|h|g|giờ|gio)\s*\d{0,2}|rưỡi|ruoi|r\b)",
     re.IGNORECASE,
 )
 
@@ -353,12 +375,13 @@ def _infer_period_from_context(text: str, match_start: int) -> str | None:
 def _parse_times_in_text(text: str) -> list[tuple[int, int, bool, str, int]]:
     """Return list of (hour_24, minute, ambiguous_12h, raw_phrase, start_pos)."""
     results: list[tuple[int, int, bool, str, int]] = []
-    # Mask explicit DD/MM dates, reminders, durations, and relative time-delta phrases so they don't look like clock times
+    # Mask explicit DD/MM dates, reminders, durations, relative time-delta phrases, and background context times
     masked = EXPLICIT_DATE_RE.sub(lambda m: " " * len(m.group(0)), text)
     masked = REMINDER_RE.sub(lambda m: " " * len(m.group(0)), masked)
     masked = DURATION_RE.sub(lambda m: " " * len(m.group(0)), masked)
     masked = TIME_DELTA_DELAY_RE.sub(lambda m: " " * len(m.group(0)), masked)
     masked = TIME_DELTA_EARLY_RE.sub(lambda m: " " * len(m.group(0)), masked)
+    masked = BACKGROUND_TIME_CONTEXT_RE.sub(lambda m: " " * len(m.group(0)), masked)
     # Mask "thứ 2..7" / "t2..t7"
     for pat, _ in WEEKDAY_PATTERNS:
         masked = pat.sub(lambda m: " " * len(m.group(0)), masked)
@@ -537,12 +560,29 @@ def _extract_duration(
 
 
 def _extract_reminder(text: str, evidence: ChatEvidence, confirmed: bool) -> ExtractedReminder | None:
+    m_clear = REMINDER_CLEAR_RE.search(text)
     m = REMINDER_RE.search(text)
+    if m_clear and (m is None or m_clear.start() >= m.start()):
+        return ExtractedReminder(
+            minutes_before=None,
+            raw_phrase=m_clear.group(0).strip(),
+            confirmed=confirmed,
+            evidence=evidence,
+        )
     if not m:
         return None
-    val = int(m.group(1))
-    unit = m.group(2).lower()
-    minutes = val * 60 if unit in ("tiếng", "tieng", "giờ", "gio", "h") else val
+    if m.group(1):  # "nửa tiếng" / "nửa giờ"
+        minutes = 30
+    elif m.group(3):  # "1 tiếng rưỡi"
+        minutes = int(m.group(3)) * 60 + 30
+    elif m.group(5) and m.group(6):  # "1h15" / "1 giờ 15"
+        minutes = int(m.group(5)) * 60 + int(m.group(6))
+    elif m.group(7) and m.group(8):  # standard "30 phút" / "2 tiếng"
+        val = int(m.group(7))
+        unit = m.group(8).lower()
+        minutes = val * 60 if unit in ("tiếng", "tieng", "giờ", "gio", "h") else val
+    else:
+        return None
     if minutes <= 0 or minutes > 1440:
         return None
     return ExtractedReminder(
@@ -597,7 +637,8 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
     confirmed_locs: list[ExtractedLocation] = []
     tentative_cancels: list[ExtractedCancel] = []
     confirmed_cancels: list[ExtractedCancel] = []
-    reminders: list[ExtractedReminder] = []
+    confirmed_reminders: list[ExtractedReminder] = []
+    tentative_reminders: list[ExtractedReminder] = []
 
     last_tentative_fields: list[str] = []
 
@@ -635,6 +676,10 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
                 c = tentative_cancels[-1]
                 c.confirmed = True
                 confirmed_cancels.append(c)
+            if "reminder" in last_tentative_fields and tentative_reminders:
+                r = tentative_reminders[-1]
+                r.confirmed = True
+                confirmed_reminders.append(r)
             last_tentative_fields = []
             continue
 
@@ -668,8 +713,9 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
             extraction.explicit_no_change = True
             extraction.no_change_evidence = ev
 
-        # 2. Cancel intent (only when not negated in same turn)
-        if CANCEL_POS_RE.search(text) and not CANCEL_NEG_RE.search(text):
+        # 2. Cancel intent (only when not negated and not clearing a reminder)
+        text_no_rem_clear = REMINDER_CLEAR_RE.sub(" ", text)
+        if CANCEL_POS_RE.search(text_no_rem_clear) and not CANCEL_NEG_RE.search(text):
             c_pos = ExtractedCancel(cancelled=True, confirmed=confirmed, evidence=ev)
             if confirmed:
                 confirmed_cancels.append(c_pos)
@@ -680,7 +726,11 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
         # 3. Reminder intent
         rem = _extract_reminder(text, ev, confirmed)
         if rem is not None:
-            reminders.append(rem)
+            if confirmed:
+                confirmed_reminders.append(rem)
+            else:
+                tentative_reminders.append(rem)
+                turn_added_tentative.append("reminder")
 
         # 3b. Relative time-shift delta ("lùi lại 30 phút", "sớm hơn 1 tiếng")
         tdelta = _extract_time_delta(text, ev, confirmed)
@@ -847,7 +897,7 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
             # Check if turn says "sang thứ Bảy" / "qua chủ nhật" / "về Chủ Nhật" / "dời sang ngày 20/12"
             last_target_ed: ExtractedDate | None = None
             for m_target_date in re.finditer(
-                r"(?:sang|qua|về|ve|đến|tới|vào|thành|dời|zời)\s+([^,.;!?]+)", text, re.IGNORECASE
+                r"(?:sang|qua|về|ve|đến|tới|vào|thành|dời|zời|chốt|chot)\s+([^,.;!?]+)", text, re.IGNORECASE
             ):
                 cand_ed = _parse_date_in_segment(m_target_date.group(1))
                 if cand_ed is not None:
@@ -918,6 +968,7 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
             or (confirmed_locs and confirmed_locs[-1].evidence == ev)
             or (confirmed_cancels and confirmed_cancels[-1].evidence == ev)
             or (confirmed_deltas and confirmed_deltas[-1].evidence == ev)
+            or (confirmed_reminders and confirmed_reminders[-1].evidence == ev)
         ):
             # A confirmed proposal supersedes earlier tentative turns so a later "ok chốt" won't re-activate stale tentative turns
             last_tentative_fields = []
@@ -933,6 +984,10 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
 
     def _has_distinct_loc_conflict(items: list[ExtractedLocation]) -> bool:
         uniq = {_strip_accents(x.value) for x in items if x.value}
+        return len(uniq) >= 2
+
+    def _has_distinct_reminder_conflict(items: list[ExtractedReminder]) -> bool:
+        uniq = {x.minutes_before for x in items}
         return len(uniq) >= 2
 
     # Check unresolved conflicts between different speakers when NO final confirmation resolves them
@@ -958,6 +1013,13 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
             "nhưng chưa chốt. Bạn muốn chọn địa điểm nào?"
         )
         extraction.conflict_evidence = [e for e in (l1.evidence, l2.evidence) if e is not None]
+    elif not confirmed_reminders and _has_distinct_reminder_conflict(tentative_reminders):
+        r1, r2 = tentative_reminders[0], tentative_reminders[-1]
+        extraction.conflict_question = (
+            f"Cuộc trò chuyện có hai đề xuất nhắc việc khác nhau ({r1.raw_phrase} và {r2.raw_phrase}) "
+            "nhưng chưa chốt. Bạn muốn đặt nhắc trước bao lâu?"
+        )
+        extraction.conflict_evidence = [e for e in (r1.evidence, r2.evidence) if e is not None]
 
     # Case B: two different speakers make conflicting statements without consensus
     if extraction.conflict_question is None and len(confirmed_times) >= 2:
@@ -1031,30 +1093,80 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
             )
             extraction.conflict_evidence = [l_prev.evidence, l_last.evidence]
 
+    def _aggregate_deltas(deltas: list[ExtractedTimeDelta]) -> ExtractedTimeDelta:
+        """Aggregate multi-step relative deltas while avoiding double-counting confirmation echoes."""
+        running = deltas[0].delta_minutes
+        phrases = [deltas[0].raw_phrase]
+        prev = deltas[0]
+        for cur in deltas[1:]:
+            cur_quote = cur.evidence.quote if cur.evidence else ""
+            has_additive = bool(re.search(r"\b(?:thêm|them|nữa|nua)\b", cur_quote, re.IGNORECASE))
+            is_echo = (
+                cur.delta_minutes == prev.delta_minutes
+                and cur.evidence is not None
+                and prev.evidence is not None
+                and cur.evidence.speaker != prev.evidence.speaker
+                and bool(
+                    re.search(
+                        r":\s*(?:ok|oke|okay|ừ|uh|chốt|chot|đồng\s*ý|nhất\s*trí)\b",
+                        cur_quote,
+                        re.IGNORECASE,
+                    )
+                )
+            )
+            if is_echo:
+                prev = cur
+                continue
+            if has_additive:
+                running += cur.delta_minutes
+                phrases.append(cur.raw_phrase)
+            else:
+                running = cur.delta_minutes
+                phrases = [cur.raw_phrase]
+            prev = cur
+        return ExtractedTimeDelta(
+            delta_minutes=running,
+            raw_phrase=" + ".join(phrases),
+            confirmed=True,
+            evidence=deltas[-1].evidence,
+        )
+
     # Pick final confirmed intents
     if confirmed_cancels:
         extraction.cancel_intent = confirmed_cancels[-1]
+        if (
+            extraction.cancel_intent.cancelled
+            and extraction.conflict_question is not None
+            and extraction.cancel_intent.evidence is not None
+        ):
+            cancel_turn = extraction.cancel_intent.evidence.turn_index
+            max_conflict_turn = max(
+                (e.turn_index for e in extraction.conflict_evidence),
+                default=-1,
+            )
+            if cancel_turn > max_conflict_turn:
+                extraction.conflict_question = None
+                extraction.conflict_evidence = []
     if confirmed_times:
         extraction.time_intent = confirmed_times[-1]
         if extraction.time_intent.ambiguous_12h and not extraction.time_intent.is_keep:
             extraction.ambiguous_time_phrase = extraction.time_intent.raw_phrase
             extraction.ambiguous_time_evidence = extraction.time_intent.evidence
-    elif confirmed_deltas:
-        final_delta = confirmed_deltas[-1]
-        if (
-            len(confirmed_deltas) >= 2
-            and final_delta.evidence is not None
-            and re.search(r"\b(?:thêm|them|nữa|nua)\b", final_delta.evidence.quote, re.IGNORECASE)
-        ):
-            total_mins = sum(d.delta_minutes for d in confirmed_deltas)
-            extraction.time_delta_intent = ExtractedTimeDelta(
-                delta_minutes=total_mins,
-                raw_phrase=" + ".join(d.raw_phrase for d in confirmed_deltas),
-                confirmed=True,
-                evidence=final_delta.evidence,
+        if confirmed_deltas:
+            last_time_turn = (
+                extraction.time_intent.evidence.turn_index
+                if extraction.time_intent.evidence is not None
+                else -1
             )
-        else:
-            extraction.time_delta_intent = final_delta
+            later_deltas = [
+                d
+                for d in confirmed_deltas
+                if d.evidence is not None and d.evidence.turn_index > last_time_turn
+            ]
+            if later_deltas:
+                extraction.time_delta_intent = _aggregate_deltas(later_deltas)
+    elif confirmed_deltas:
+        extraction.time_delta_intent = _aggregate_deltas(confirmed_deltas)
     if confirmed_end_times:
         extraction.end_time_intent = confirmed_end_times[-1]
     if confirmed_durations:
@@ -1063,8 +1175,8 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
         extraction.date_intent = confirmed_dates[-1]
     if confirmed_locs:
         extraction.location_intent = confirmed_locs[-1]
-    if reminders:
-        extraction.reminder_intent = reminders[-1]
+    if confirmed_reminders:
+        extraction.reminder_intent = confirmed_reminders[-1]
 
     # Check if ONLY tentative proposals exist (nothing confirmed and not global no-change)
     has_any_confirmed = any(
@@ -1105,6 +1217,9 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
         for c_item in tentative_cancels:
             if c_item.evidence is not None:
                 tentative_pool.append(c_item.evidence)
+        for r_item in tentative_reminders:
+            if r_item.evidence is not None:
+                tentative_pool.append(r_item.evidence)
         if tentative_pool:
             extraction.tentative_only = True
             extraction.tentative_evidence = tentative_pool[-1]
