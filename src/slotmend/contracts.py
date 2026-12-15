@@ -460,6 +460,32 @@ class BackupRestoreResult(BaseModel):
     message: str = ""
 
 
+class StorageIntegrityReport(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    healthy: bool
+    schema_version: int = 0
+    integrity_messages: list[str] = Field(default_factory=list)
+    foreign_key_violations: int = 0
+    journal_mode: str = ""
+    event_count: int = 0
+    revision_count: int = 0
+    db_size_bytes: int = 0
+
+
+class StorageRecoveryResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    recovered: bool
+    quarantined_filename: str = ""
+    events_restored: int = 0
+    revisions_restored: int = 0
+    links_restored: int = 0
+    fired_reminders_restored: int = 0
+    integrity_healthy: bool = False
+    message: str = ""
+
+
 class HealthResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
