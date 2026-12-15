@@ -669,12 +669,57 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Tập 22 ảnh khó (Dark / JPEG `q=35` / Blur / Tilt `3.5°` / Glare / Sticker / Quote / Compose-bar / 4-stitch) | `20/22` (`90.9%`) | **`22/22 (100%)`** |
 | CER trung bình toàn tập / tập khó | `0.2041` / `0.2251` | **`0.1761` / `0.1870` (`761.1 ms`/ảnh)** |
 
-## 55. Cải tiến hậu-1.0 #55 (Chốt Đợt 13) — Property-based & Fuzz `2,000/2,000` (`itip_250` + `reconcile_3way_250`) & Tái kiểm chứng `slotmend.exe` (`17/17` smoke, `20.01 MB`, `1.15s`) + `SHA256SUMS.txt`
+## 55. Cải tiến hậu-1.0 #55 (`d072367`, Chốt Đợt 13) — Property-based & Fuzz `2,000/2,000` (`itip_250` + `reconcile_3way_250`) & Tái kiểm chứng `slotmend.exe` (`17/17` smoke, `20.01 MB`, `1.15s`) + `SHA256SUMS.txt`
 
 - **Lệnh tái hiện:** `python -m benchmarks.run_property_fuzz`, `.\scripts\build-windows-exe.ps1 -Mode onedir`, `python -m benchmarks.run_packaging_smoke`, và `python scripts/prepare_release.py`.
 - **Kết quả đo cuối Đợt 13:**
   - **Property-based & Fuzz (`seed=20261216`):** **`1,500/1,500 → 2,000/2,000 PASS (0 lỗi trong 1.98s)`** — bổ sung `250/250` ca bất biến RFC 5546 iTIP (`SEQUENCE` cũ, `UID` lạ, tiêm CRLF, byte rác) và `250/250` ca bất biến đại số gộp 3 chiều lịch ngoài (bảo toàn 100% khác trường, `0` ghi đè cùng trường).
   - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.01 MB`**, khởi động lạnh trung vị **`1,151.3 ms`** (`1,142.4 ms` min), **`17/17` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm `v10` giao năm + múi giờ Pháp `CET`), xác minh `SHA256SUMS.txt` 100%.
+
+## 56. Cải tiến hậu-1.0 #56 (`0bf5151`) — Hoãn (`Snooze`) & Đánh dấu xong (`Dismiss`) nhắc việc cục bộ (`schema v7`), CLI `slotmend reminders` & Benchmark nhắc việc `20/20`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_reminder_benchmark`, `pytest tests/test_local_reminders.py tests/test_cli_power_tools.py`.
+- **Kết quả đo trước → sau:**
+
+| Chỉ số | Trước (`d072367`) | Sau (`0bf5151`) |
+|---|---:|---:|
+| Kịch bản nhắc việc cục bộ (nhắc tương đối, giữ VALARM cố định, Snooze 15p, Dismiss, tự bật lại khi đổi giờ, bảo toàn qua `.smbak`, CLI `reminders`) | `14/14` | **`20/20 (100%)`** |
+| Độ lệch kích hoạt đồng hồ thực (`live_jitter_ms`) | `6.6 ms` | **`5.45 ms`** |
+| Phiên bản lược đồ SQLite (`schema_migrations`) | `v6` | **`v7` (`v7_reminder_actions`, rollback nguyên tử, `12/12` độ bền DB PASS)** |
+| Số lệnh CLI ngoại tuyến | `11` | **`12`** (thêm `slotmend reminders --snooze / --dismiss / --json`) |
+
+## 57. Cải tiến hậu-1.0 #57 (`52d6680`) — Dán ảnh `Ctrl+V` OCR cục bộ (`13/13` Chrome E2E) & [ĐO & GIỮ TẦNG NHANH] Đối đầu `Ollama Vision (qwen3-vl:2b)` vs `Windows WinRT OCR`
+
+- **Lệnh tái hiện:** `pytest tests/test_e2e_playwright.py -k clipboard_paste` và đo đối đầu 4 ảnh khó cục bộ trên `127.0.0.1:11434`.
+- **Kết quả đo đối đầu thực tế (`ocr_09` Dark Mode, `ocr_15` Messenger màu, `ocr_21` mờ Gaussian `0.9px`, `ocr_29` nghiêng `3.5°`):**
+
+| Tầng OCR cục bộ (`127.0.0.1` / offline) | OCR thành công | Khớp đề xuất đầu cuối | CER trung bình | Thời gian trung bình / ảnh |
+|---|---:|---:|---:|---:|
+| **`Windows WinRT OCR` (0 MB, offline)** | **`4/4`** | **`4/4 (100%)`** | **`0.1100`** | **`719.5 ms`** (`25.6×` nhanh hơn) |
+| `Ollama Vision (qwen3-vl:2b, 1.9 GB)` | `2/4` | `2/4 (50%)` | `0.5197` | `18,392.3 ms` (`ocr_15` `0.0294` & `ocr_21` `0.0495` đạt trong `6.6–7.1s`, nhưng `ocr_09` Dark Mode & `ocr_29` nghiêng `3.5°` timeout `~30s` do thinking tokens) |
+
+- **Quyết định:** Không đặt `qwen3-vl:2b` làm yêu cầu bắt buộc; giữ OCR OS offline (`WinRT` / `Tesseract`) làm tầng ổn định, độ trễ thấp (`< 0.8s`) và tăng tốc thao tác hằng ngày bằng dán ảnh `Ctrl+V` trực tiếp vào `#chat-textarea` (kiểm định bằng ca Playwright Chrome E2E thứ **13/13**).
+
+## 58. Cải tiến hậu-1.0 #58 (`9c53014`) — Ma trận hòa giải đồng bộ 3 chiều đa giao thức (`40/40`), Khóa ETag bản xem trước (`expected_live_etag`) & Chặn gộp khi lịch bị hủy
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_integrations_benchmark` và `python -m benchmarks.run_property_fuzz`.
+- **Kết quả đo trước → sau (100% mock HTTP cục bộ, `0` tài khoản thật):**
+
+| Chỉ số | Trước (`52d6680`) | Sau (`9c53014`) |
+|---|---:|---:|
+| Kịch bản kiểm định an toàn 3 nhà cung cấp (`CalDAV` + `Google` + `Outlook/Graph`) | `34/34` (`1,320 ms`) | **`40/40 (100%, 1,613.2 ms)`** |
+| Hòa giải 3 chiều + Hoàn tác lịch ngoài đa giao thức | Chỉ `Outlook/Graph` | **Cả 3 giao thức (`CalDAV RFC 4791` + `Google Calendar v3` + `Outlook/Graph`)** |
+| Chống đua TOCTOU giữa Preview và Merge + đua HTTP `412` trong lúc ghi | Chỉ `If-Match` khi ghi | **`expected_live_etag` chặn ngay với `0` ghi HTTP + `412` dừng an toàn** |
+| Chặn ngữ nghĩa khi 1 bên `CANCELLED` còn bên kia sửa trường khác | Chưa chặn | **`CONFLICT_STOPPED` (`status`) + kiểm định `2,000/2,000` property fuzz PASS** |
+| `accept_remote` phát hiện xung đột `RRULE` + đề xuất giờ trống | Chưa kiểm liên lịch `RRULE` | **Đạt (`rrule_conflicts=1`, `alt_slots=3`, `0` sửa lịch lặp)** |
+
+## 59. Cải tiến hậu-1.0 #59 (Chốt Đợt 14) — WCAG 2.1 AA `26/26` & Tái kiểm chứng `slotmend.exe` (`19/19` smoke, `20.02 MB`, `1.17s`, `schema v7`) + `SHA256SUMS.txt`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_a11y_audit`, `.\scripts\build-windows-exe.ps1 -Mode onedir`, `python -m benchmarks.run_packaging_smoke`, và `python scripts/prepare_release.py`.
+- **Kết quả đo cuối Đợt 14:**
+  - **WCAG 2.1 AA + Screen-Reader + Màn hình hẹp `360px` (Chrome thật):** **`24/24 → 26/26 PASS (100%)`** — xác minh nút **Hoãn 15p** / **Đã xong** cao `38px`, đủ `aria-label`, `0` lỗi tương phản, `0px` tràn ngang ở `360px`, và liên kết `aria-describedby="chat-paste-hint"` cho dán ảnh `Ctrl+V`.
+  - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.02 MB`** (`43.03 MB` giải nén, `668` tệp), khởi động lạnh trung vị **`1,169.4 ms`** (`1,165.6 ms` min), **`19/19` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm `schema v7`, `slotmend.exe reminders --json`, và `/api/reminders/snooze` + `/dismiss`), xác minh `SHA256SUMS.txt` 100%.
+
 
 
 

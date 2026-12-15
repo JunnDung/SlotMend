@@ -212,6 +212,53 @@ def _measure_single_launch(exe_path: Path, db_path: Path, run_smoke: bool) -> tu
                         and ch10.get("start_at", "").startswith("2027-01-02T16:00")
                     )
                 smoke_checks["v10_cross_year_intl_tz_api"] = v10_ok
+
+                # Verify reminder Snooze & Dismiss persistence inside frozen exe
+                r_rem_prop = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": "Minh: Ăn tối nhóm sản phẩm giữ 19h nhé, nhớ rời nhà trước 30 phút.",
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                rem_api_ok = False
+                if r_rem_prop.status_code == 200:
+                    rp = r_rem_prop.json()
+                    r_ap = client.post(
+                        f"{base}/api/proposals/apply",
+                        json={
+                            "proposal_id": rp["proposal_id"],
+                            "approved_fields": ["relative_reminders"],
+                        },
+                    )
+                    r_up = client.get(
+                        f"{base}/api/reminders/upcoming",
+                        params={"now_iso": "2026-12-18T18:20:00+07:00", "within_minutes": 180},
+                    )
+                    if r_ap.status_code == 200 and r_up.status_code == 200:
+                        rem_items = r_up.json()
+                        if isinstance(rem_items, list) and rem_items:
+                            rkey = rem_items[0]["reminder_key"]
+                            r_sn = client.post(
+                                f"{base}/api/reminders/snooze",
+                                json={
+                                    "reminder_key": rkey,
+                                    "snooze_minutes": 15,
+                                    "now_iso": "2026-12-18T18:30:00+07:00",
+                                },
+                            )
+                            r_dm = client.post(
+                                f"{base}/api/reminders/dismiss",
+                                json={"reminder_key": rkey},
+                            )
+                            rem_api_ok = (
+                                r_sn.status_code == 200
+                                and r_sn.json().get("action") == "SNOOZED"
+                                and r_dm.status_code == 200
+                                and r_dm.json().get("action") == "DISMISSED"
+                            )
+                smoke_checks["reminders_snooze_dismiss_api"] = rem_api_ok
         return cold_ms, smoke_checks
     finally:
         proc.terminate()
@@ -258,8 +305,23 @@ def run_packaging_smoke(
         doc_ok = False
         if doc_proc.returncode == 0 and doc_proc.stdout.strip():
             doc_json = json.loads(doc_proc.stdout)
-            doc_ok = bool(doc_json.get("db_healthy")) and int(doc_json.get("schema_version", 0)) >= 6
+            doc_ok = bool(doc_json.get("db_healthy")) and int(doc_json.get("schema_version", 0)) >= 7
         smoke_checks["frozen_cli_doctor_json"] = doc_ok
+
+        # Direct offline CLI reminders check (`slotmend.exe reminders --json`)
+        rem_cli_proc = subprocess.run(
+            [str(exe_path), "reminders", "--db-path", str(Path(tmp) / "cli_doctor.db"), "--json"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=15,
+            check=False,
+        )
+        rem_cli_ok = False
+        if rem_cli_proc.returncode == 0 and rem_cli_proc.stdout.strip():
+            rem_cli_json = json.loads(rem_cli_proc.stdout)
+            rem_cli_ok = isinstance(rem_cli_json, list)
+        smoke_checks["frozen_cli_reminders_json"] = rem_cli_ok
 
         # Direct offline CLI RFC 5546 iTIP export + inspect --yes guard on the frozen Windows binary
         itip_db = Path(tmp) / "cli_itip.db"
