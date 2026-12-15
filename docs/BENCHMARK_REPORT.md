@@ -404,6 +404,17 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Tự động đóng gói & sinh `SHA256SUMS.txt` + `release-manifest.json` | Làm thủ công | **3 tệp phát hành (`wheel` `0.12 MB`, `sdist` `1.14 MB`, `portable.zip` `21.61 MB`) tự kiểm chứng SHA-256 100%** |
 | Kiểm tra phát hiện sửa đổi 1 byte trên tệp phát hành (`test_release_pipeline.py`) | Chưa có | **Bắt chính xác `Checksum mismatch` (PASS trên cả Ubuntu & Windows CI)** |
 
+## 33. Cải tiến hậu-1.0 #31 (`feat/field-level-remote-push-and-dryrun`) — Duyệt đẩy từng trường (`approved_fields`), chế độ chạy thử `Dry-Run` (0 ghi) & nút Hoàn tác lịch ngoài trực tiếp trên UI
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_integrations_benchmark` và `pytest tests/test_calendar_providers.py tests/test_e2e_playwright.py` (100% máy chủ mock cục bộ, 0 kết nối tài khoản thật).
+- **Kết quả đo trước → sau:**
+
+| Chỉ số | Trước (`5101c40`) | Sau (`feat/field-level-remote-push-and-dryrun`) |
+|---|---:|---:|
+| Ma trận an toàn 3 nhà cung cấp (`CalDAV` + `Google` + `Outlook/Graph`) | 18/18 | **`21/21 (100%)`** (thêm Dry-Run 0 ghi + đẩy chọn lọc từng trường không ghi đè trường khác trên cả 3 nhà cung cấp) |
+| Đẩy từng trường có chọn lọc (`approved_fields=["location"]`) giữ nguyên ghi chú cục bộ không đẩy | Đẩy toàn bộ sự kiện | **Chỉ đẩy đúng trường đã tích duyệt; trường chưa chọn giữ nguyên bản gốc trên lịch ngoài** |
+| Luồng trình duyệt thật Playwright (`Dry-Run` → Duyệt đẩy → Hoàn tác lịch ngoài `If-Match`) | Chưa có Dry-Run & nút Hoàn tác trên UI | **PASS toàn luồng trên Chrome thật (0 lỗi console, WCAG AA `14/14`)** |
+
 
 
 

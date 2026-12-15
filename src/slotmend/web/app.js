@@ -11,6 +11,7 @@ const state = {
   lastShortcutsTrigger: null,
   lastEditEventId: null,
   lastRemotePreview: null,
+  lastRemotePushId: null,
 };
 
 const FIELD_LABELS = {
@@ -1000,12 +1001,28 @@ function wireEvents() {
     }
   }
 
+  function getSelectedRemotePushFields() {
+    return Array.from(document.querySelectorAll(".remote-push-field-cb:checked")).map(
+      (cb) => cb.value
+    );
+  }
+
   function syncRemotePushButton() {
     const pushBtn = $("btn-caldav-push-last");
+    const selectedFields = getSelectedRemotePushFields();
     const canPush =
-      Boolean(state.lastRemotePreview?.can_push) && $("caldav-allow-write").checked;
+      Boolean(state.lastRemotePreview?.can_push) &&
+      $("caldav-allow-write").checked &&
+      selectedFields.length > 0;
     pushBtn.disabled = !canPush;
     pushBtn.setAttribute("aria-disabled", canPush ? "false" : "true");
+
+    const rbBtn = $("btn-remote-rollback-last");
+    if (rbBtn) {
+      const canRb = Boolean(state.lastRemotePushId);
+      rbBtn.disabled = !canRb;
+      rbBtn.setAttribute("aria-disabled", canRb ? "false" : "true");
+    }
   }
 
   $("remote-provider-select").addEventListener("change", syncRemoteProviderFields);
@@ -1061,7 +1078,7 @@ function wireEvents() {
           .map(
             (d) => `
             <tr>
-              <td>${escapeHtml(FIELD_LABELS[d.field] || d.field)}</td>
+              <td><label><input type="checkbox" class="remote-push-field-cb" value="${escapeHtml(d.field)}" checked /> ${escapeHtml(FIELD_LABELS[d.field] || d.field)}</label></td>
               <td>${escapeHtml(formatSnapshotValue(d.field, d.remote_before))}</td>
               <td><strong>${escapeHtml(formatSnapshotValue(d.field, d.local_after))}</strong></td>
             </tr>`
@@ -1070,11 +1087,14 @@ function wireEvents() {
         $("remote-diff-table-wrap").innerHTML = `
           <table class="merge-table">
             <thead>
-              <tr><th>Trường</th><th>Trên lịch gốc</th><th>Bản đã duyệt sắp đẩy</th></tr>
+              <tr><th>Duyệt trường</th><th>Trên lịch gốc</th><th>Bản đã duyệt sắp đẩy</th></tr>
             </thead>
             <tbody>${rows}</tbody>
           </table>
         `;
+        for (const cb of $("remote-diff-table-wrap").querySelectorAll(".remote-push-field-cb")) {
+          cb.addEventListener("change", syncRemotePushButton);
+        }
       } else {
         $("remote-diff-table-wrap").innerHTML = `<p class="event-meta">Không có trường nào thay đổi.</p>`;
       }
@@ -1083,6 +1103,29 @@ function wireEvents() {
       showToast(preview.message);
     } catch (err) {
       showToast(`Lỗi xem diff lịch ngoài: ${err.message}`);
+    }
+  });
+
+  $("btn-remote-dryrun").addEventListener("click", async () => {
+    if (!state.lastRemotePreview) {
+      showToast("Hãy xem trước diff thay đổi trước khi chạy thử.");
+      return;
+    }
+    try {
+      const res = await apiJson("/api/integrations/push", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          event_id: state.lastRemotePreview.event_id,
+          allow_write: false,
+          confirm_push: false,
+          dry_run: true,
+          approved_fields: getSelectedRemotePushFields(),
+        }),
+      });
+      showToast(res.message);
+    } catch (err) {
+      showToast(`Lỗi chạy thử Dry-Run: ${err.message}`);
     }
   });
 
@@ -1100,6 +1143,8 @@ function wireEvents() {
           event_id: state.lastRemotePreview.event_id,
           allow_write: $("caldav-allow-write").checked,
           confirm_push: true,
+          dry_run: false,
+          approved_fields: getSelectedRemotePushFields(),
           username: provider === "caldav" ? $("caldav-user-input").value.trim() || null : null,
           password: provider === "caldav" ? $("caldav-pass-input").value || null : null,
           bearer_token: provider !== "caldav" ? $("remote-bearer-input").value.trim() || null : null,
@@ -1107,6 +1152,7 @@ function wireEvents() {
       });
       showToast(res.message);
       if (res.status === "APPLIED") {
+        state.lastRemotePushId = res.push_id || null;
         $("remote-diff-panel").classList.add("hidden");
         state.lastRemotePreview = null;
         $("caldav-allow-write").checked = false;
@@ -1114,6 +1160,36 @@ function wireEvents() {
       }
     } catch (err) {
       showToast(`Lỗi đẩy lịch ngoài (${provider}): ${err.message}`);
+    }
+  });
+
+  $("btn-remote-rollback-last").addEventListener("click", async () => {
+    if (!state.lastRemotePushId) {
+      showToast("Chưa có lần đẩy lịch ngoài nào để hoàn tác.");
+      return;
+    }
+    const provider = $("remote-provider-select").value;
+    try {
+      const res = await apiJson("/api/integrations/push/rollback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          push_id: state.lastRemotePushId,
+          allow_write: true,
+          confirm_rollback: true,
+          username: provider === "caldav" ? $("caldav-user-input").value.trim() || null : null,
+          password: provider === "caldav" ? $("caldav-pass-input").value || null : null,
+          bearer_token: provider !== "caldav" ? $("remote-bearer-input").value.trim() || null : null,
+        }),
+      });
+      showToast(res.message);
+      if (res.status === "APPLIED") {
+        state.lastRemotePushId = null;
+        syncRemotePushButton();
+        await refreshEventsAndRevisions();
+      }
+    } catch (err) {
+      showToast(`Lỗi hoàn tác lịch ngoài: ${err.message}`);
     }
   });
 }

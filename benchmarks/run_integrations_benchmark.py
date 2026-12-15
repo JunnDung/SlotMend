@@ -349,11 +349,19 @@ def run_benchmark() -> dict[str, Any]:
                     assert r1["status"] == "REJECTED" and r2["status"] == "REJECTED" and cd_state.put_count == 0
                     return "double_gate=enforced"
 
+                def cd_3b() -> str:
+                    # Dry-run MUST perform zero HTTP writes AND selective push sends ONLY approved_fields!
+                    c1.patch(f"/api/events/{ev_id_box['id']}", json={"notes": "Ghi chú nội bộ không đẩy"})
+                    dr = c1.post("/api/integrations/push", json={"event_id": ev_id_box["id"], "dry_run": True, "approved_fields": ["location"]}).json()
+                    assert dr["dry_run"] is True and dr["pushed_fields"] == ["location"] and cd_state.put_count == 0
+                    return f"dry_run_fields={dr['pushed_fields']}, put_count=0"
+
                 def cd_4() -> str:
-                    ok = c1.post("/api/integrations/push", json={"event_id": ev_id_box["id"], "allow_write": True, "confirm_push": True}).json()
+                    ok = c1.post("/api/integrations/push", json={"event_id": ev_id_box["id"], "allow_write": True, "confirm_push": True, "approved_fields": ["location"]}).json()
                     assert ok["status"] == "APPLIED" and "Quán Mới CalDAV" in cd_state.ics and ok["push_id"]
+                    assert "Ghi chú nội bộ không đẩy" not in cd_state.ics
                     ev_id_box["push_id"] = ok["push_id"]
-                    return f"new_etag={ok['new_etag']}"
+                    return f"new_etag={ok['new_etag']}, selective=location_only"
 
                 def cd_5() -> str:
                     # Double-gate rollback check -> approved rollback -> remote reverts to Quán Cũ CalDAV!
@@ -378,6 +386,7 @@ def run_benchmark() -> dict[str, Any]:
                     ("caldav_read_first_pull", cd_1),
                     ("caldav_pre_push_diff", cd_2),
                     ("caldav_double_gate", cd_3),
+                    ("caldav_dryrun_and_selective_fields", cd_3b),
                     ("caldav_approved_push", cd_4),
                     ("caldav_audit_and_etag_rollback", cd_5),
                     ("caldav_412_and_recurring_lock", cd_6),
@@ -413,11 +422,18 @@ def run_benchmark() -> dict[str, Any]:
                     assert r1["status"] == "REJECTED" and r2["status"] == "REJECTED" and g_state.patch_count == 0
                     return "double_gate=enforced"
 
+                def g_3b() -> str:
+                    c2.patch(f"/api/events/{g_box['id']}", json={"notes": "Ghi chú riêng Google không đẩy"})
+                    dr = c2.post("/api/integrations/push", json={"event_id": g_box["id"], "dry_run": True, "approved_fields": ["location"]}).json()
+                    assert dr["dry_run"] is True and dr["pushed_fields"] == ["location"] and g_state.patch_count == 0
+                    return f"dry_run_fields={dr['pushed_fields']}, patch_count=0"
+
                 def g_4() -> str:
-                    ok = c2.post("/api/integrations/push", json={"event_id": g_box["id"], "allow_write": True, "confirm_push": True, "bearer_token": "SECRET_G_TOK"}).json()
+                    ok = c2.post("/api/integrations/push", json={"event_id": g_box["id"], "allow_write": True, "confirm_push": True, "approved_fields": ["location"], "bearer_token": "SECRET_G_TOK"}).json()
                     assert ok["status"] == "APPLIED" and g_state.events["g-1"]["location"] == "Quán Mới Google" and ok["push_id"]
+                    assert g_state.events["g-1"]["description"] == "Ghi chú gốc"
                     g_box["push_id"] = ok["push_id"]
-                    return f"new_etag={ok['new_etag']}"
+                    return f"new_etag={ok['new_etag']}, selective=location_only"
 
                 def g_5() -> str:
                     audit = c2.get("/api/integrations/push/audit").json()
@@ -438,6 +454,7 @@ def run_benchmark() -> dict[str, Any]:
                     ("google_read_first_pull", g_1),
                     ("google_pre_push_diff", g_2),
                     ("google_double_gate", g_3),
+                    ("google_dryrun_and_selective_fields", g_3b),
                     ("google_approved_push", g_4),
                     ("google_audit_and_etag_rollback", g_5),
                     ("google_412_and_recurring_lock", g_6),
@@ -494,17 +511,24 @@ def run_benchmark() -> dict[str, Any]:
                         assert r1["status"] == "REJECTED" and r2["status"] == "REJECTED" and ms_state.patch_count == 0
                         return "double_gate=enforced"
 
+                    def ms_3b() -> str:
+                        c3.patch(f"/api/events/{ms_box['id']}", json={"notes": "Ghi chú riêng Outlook không đẩy"})
+                        dr = c3.post("/api/integrations/push", json={"event_id": ms_box["id"], "dry_run": True, "approved_fields": ["location"]}).json()
+                        assert dr["dry_run"] is True and dr["pushed_fields"] == ["location"] and ms_state.patch_count == 0
+                        return f"dry_run_fields={dr['pushed_fields']}, patch_count=0"
+
                     def ms_4() -> str:
-                        ok = c3.post("/api/integrations/push", json={"event_id": ms_box["id"], "allow_write": True, "confirm_push": True, "bearer_token": "eyJ.SECRET_MS_GRAPH_TOKEN"}).json()
+                        ok = c3.post("/api/integrations/push", json={"event_id": ms_box["id"], "allow_write": True, "confirm_push": True, "approved_fields": ["location"], "bearer_token": "eyJ.SECRET_MS_GRAPH_TOKEN"}).json()
                         assert ok["status"] == "APPLIED" and ok["push_id"]
                         ms_box["push_id"] = ok["push_id"]
                         assert ms_state.events["ms-evt-1"]["location"]["displayName"] == "Quán Mới Outlook"
+                        assert ms_state.events["ms-evt-1"]["body"]["content"] == "Mang tài liệu nhé"
                         # Also verify cancel flow on Tokyo event
                         p_cancel = c3.post("/api/proposals/analyze", json={"chat_text": "Minh: Hủy buổi Họp đối tác Tokyo nhé, tuần sau tính lại.", "reference_date": "2026-12-15", "timezone": "Asia/Ho_Chi_Minh"}).json()
                         ap_cancel = c3.post("/api/proposals/apply", json={"proposal_id": p_cancel["proposal_id"]}).json()
                         c_ok = c3.post("/api/integrations/push", json={"event_id": ap_cancel["event"]["id"], "allow_write": True, "confirm_push": True, "bearer_token": "eyJ.SECRET_MS_GRAPH_TOKEN"}).json()
                         assert c_ok["status"] == "APPLIED" and ms_state.events["ms-tokyo-1"]["isCancelled"] is True
-                        return f"patch_etag={ok['new_etag']}, cancel_count={ms_state.cancel_count}"
+                        return f"patch_etag={ok['new_etag']}, selective=location_only, cancel_count={ms_state.cancel_count}"
 
                     def ms_5() -> str:
                         # Simulate remote edit bumping ETag BEFORE rollback -> rollback MUST stop with 412!
@@ -530,6 +554,7 @@ def run_benchmark() -> dict[str, Any]:
                         ("msgraph_read_first_wintz_html_privacy", ms_1),
                         ("msgraph_pre_push_diff", ms_2),
                         ("msgraph_double_gate", ms_3),
+                        ("msgraph_dryrun_and_selective_fields", ms_3b),
                         ("msgraph_approved_patch_and_cancel", ms_4),
                         ("msgraph_412_guarded_rollback", ms_5),
                         ("msgraph_412_and_recurring_lock", ms_6),
