@@ -351,10 +351,22 @@ def run_benchmark() -> dict[str, Any]:
 
                 def cd_4() -> str:
                     ok = c1.post("/api/integrations/push", json={"event_id": ev_id_box["id"], "allow_write": True, "confirm_push": True}).json()
-                    assert ok["status"] == "APPLIED" and "Quán Mới CalDAV" in cd_state.ics
+                    assert ok["status"] == "APPLIED" and "Quán Mới CalDAV" in cd_state.ics and ok["push_id"]
+                    ev_id_box["push_id"] = ok["push_id"]
                     return f"new_etag={ok['new_etag']}"
 
                 def cd_5() -> str:
+                    # Double-gate rollback check -> approved rollback -> remote reverts to Quán Cũ CalDAV!
+                    rej = c1.post("/api/integrations/push/rollback", json={"push_id": ev_id_box["push_id"], "allow_write": True, "confirm_rollback": False}).json()
+                    assert rej["status"] == "REJECTED"
+                    rb = c1.post("/api/integrations/push/rollback", json={"push_id": ev_id_box["push_id"], "allow_write": True, "confirm_rollback": True}).json()
+                    assert rb["status"] == "APPLIED" and "Quán Cũ CalDAV" in cd_state.ics
+                    # Second rollback on same push_id MUST be rejected
+                    rb2 = c1.post("/api/integrations/push/rollback", json={"push_id": ev_id_box["push_id"], "allow_write": True, "confirm_rollback": True}).json()
+                    assert rb2["status"] == "REJECTED"
+                    return f"rollback_etag={rb['new_etag']}, double_rollback=REJECTED"
+
+                def cd_6() -> str:
                     cd_state.etag = '"cd-etag-remote-newer"'
                     c_res = c1.post("/api/integrations/push", json={"event_id": ev_id_box["id"], "allow_write": True, "confirm_push": True}).json()
                     recur = next(e for e in c1.get("/api/events").json() if e["is_recurring"])
@@ -367,7 +379,8 @@ def run_benchmark() -> dict[str, Any]:
                     ("caldav_pre_push_diff", cd_2),
                     ("caldav_double_gate", cd_3),
                     ("caldav_approved_push", cd_4),
-                    ("caldav_412_and_recurring_lock", cd_5),
+                    ("caldav_audit_and_etag_rollback", cd_5),
+                    ("caldav_412_and_recurring_lock", cd_6),
                 ]:
                     results.append(_run_check(n, f))
         finally:
@@ -402,10 +415,18 @@ def run_benchmark() -> dict[str, Any]:
 
                 def g_4() -> str:
                     ok = c2.post("/api/integrations/push", json={"event_id": g_box["id"], "allow_write": True, "confirm_push": True, "bearer_token": "SECRET_G_TOK"}).json()
-                    assert ok["status"] == "APPLIED" and g_state.events["g-1"]["location"] == "Quán Mới Google"
+                    assert ok["status"] == "APPLIED" and g_state.events["g-1"]["location"] == "Quán Mới Google" and ok["push_id"]
+                    g_box["push_id"] = ok["push_id"]
                     return f"new_etag={ok['new_etag']}"
 
                 def g_5() -> str:
+                    audit = c2.get("/api/integrations/push/audit").json()
+                    assert len(audit) == 1 and audit[0]["provider"] == "google_calendar"
+                    rb = c2.post("/api/integrations/push/rollback", json={"push_id": g_box["push_id"], "allow_write": True, "confirm_rollback": True, "bearer_token": "SECRET_G_TOK"}).json()
+                    assert rb["status"] == "APPLIED" and g_state.events["g-1"]["location"] == "Quán Cũ Google"
+                    return f"google_rollback_etag={rb['new_etag']}"
+
+                def g_6() -> str:
                     g_state.events["g-1"]["etag"] = '"g-remote-newer"'
                     c_res = c2.post("/api/integrations/push", json={"event_id": g_box["id"], "allow_write": True, "confirm_push": True}).json()
                     recur = next(e for e in c2.get("/api/events").json() if e["is_recurring"])
@@ -418,7 +439,8 @@ def run_benchmark() -> dict[str, Any]:
                     ("google_pre_push_diff", g_2),
                     ("google_double_gate", g_3),
                     ("google_approved_push", g_4),
-                    ("google_412_and_recurring_lock", g_5),
+                    ("google_audit_and_etag_rollback", g_5),
+                    ("google_412_and_recurring_lock", g_6),
                 ]:
                     results.append(_run_check(n, f))
         finally:
@@ -474,7 +496,8 @@ def run_benchmark() -> dict[str, Any]:
 
                     def ms_4() -> str:
                         ok = c3.post("/api/integrations/push", json={"event_id": ms_box["id"], "allow_write": True, "confirm_push": True, "bearer_token": "eyJ.SECRET_MS_GRAPH_TOKEN"}).json()
-                        assert ok["status"] == "APPLIED"
+                        assert ok["status"] == "APPLIED" and ok["push_id"]
+                        ms_box["push_id"] = ok["push_id"]
                         assert ms_state.events["ms-evt-1"]["location"]["displayName"] == "Quán Mới Outlook"
                         # Also verify cancel flow on Tokyo event
                         p_cancel = c3.post("/api/proposals/analyze", json={"chat_text": "Minh: Hủy buổi Họp đối tác Tokyo nhé, tuần sau tính lại.", "reference_date": "2026-12-15", "timezone": "Asia/Ho_Chi_Minh"}).json()
@@ -484,6 +507,18 @@ def run_benchmark() -> dict[str, Any]:
                         return f"patch_etag={ok['new_etag']}, cancel_count={ms_state.cancel_count}"
 
                     def ms_5() -> str:
+                        # Simulate remote edit bumping ETag BEFORE rollback -> rollback MUST stop with 412!
+                        saved_etag = ms_state.events["ms-evt-1"]["@odata.etag"]
+                        ms_state.events["ms-evt-1"]["@odata.etag"] = 'W/"ms-someone-else-edited"'
+                        rb_conflict = c3.post("/api/integrations/push/rollback", json={"push_id": ms_box["push_id"], "allow_write": True, "confirm_rollback": True, "bearer_token": "eyJ.SECRET_MS_GRAPH_TOKEN"}).json()
+                        assert rb_conflict["status"] == "CONFLICT_STOPPED"
+                        # Restore matching ETag -> rollback now succeeds cleanly!
+                        ms_state.events["ms-evt-1"]["@odata.etag"] = saved_etag
+                        rb_ok = c3.post("/api/integrations/push/rollback", json={"push_id": ms_box["push_id"], "allow_write": True, "confirm_rollback": True, "bearer_token": "eyJ.SECRET_MS_GRAPH_TOKEN"}).json()
+                        assert rb_ok["status"] == "APPLIED" and ms_state.events["ms-evt-1"]["location"]["displayName"] == "Quán Cũ Outlook"
+                        return f"412_rollback_guard=OK, rollback_etag={rb_ok['new_etag']}"
+
+                    def ms_6() -> str:
                         ms_state.events["ms-evt-1"]["@odata.etag"] = 'W/"ms-etag-remote-newer"'
                         c_res = c3.post("/api/integrations/push", json={"event_id": ms_box["id"], "allow_write": True, "confirm_push": True}).json()
                         recur = next(e for e in c3.get("/api/events").json() if e["is_recurring"])
@@ -496,7 +531,8 @@ def run_benchmark() -> dict[str, Any]:
                         ("msgraph_pre_push_diff", ms_2),
                         ("msgraph_double_gate", ms_3),
                         ("msgraph_approved_patch_and_cancel", ms_4),
-                        ("msgraph_412_and_recurring_lock", ms_5),
+                        ("msgraph_412_guarded_rollback", ms_5),
+                        ("msgraph_412_and_recurring_lock", ms_6),
                     ]:
                         results.append(_run_check(n, f))
                 finally:

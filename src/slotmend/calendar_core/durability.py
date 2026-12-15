@@ -23,7 +23,7 @@ from pathlib import Path
 from slotmend.calendar_core.backup import decrypt_backup_payload
 from slotmend.contracts import StorageIntegrityReport, StorageRecoveryResult
 
-CURRENT_SCHEMA_VERSION = 3
+CURRENT_SCHEMA_VERSION = 4
 
 
 @dataclass(frozen=True)
@@ -151,10 +151,35 @@ def _m3_provider_links_and_reminders(conn: sqlite3.Connection) -> None:
     )
 
 
+def _m4_remote_push_audit(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS remote_push_audit (
+            push_id TEXT PRIMARY KEY,
+            event_id TEXT NOT NULL,
+            event_uid TEXT NOT NULL,
+            provider TEXT NOT NULL,
+            remote_href TEXT NOT NULL,
+            before_etag TEXT NOT NULL DEFAULT '',
+            after_etag TEXT NOT NULL DEFAULT '',
+            before_snapshot_json TEXT NOT NULL DEFAULT '{}',
+            after_snapshot_json TEXT NOT NULL DEFAULT '{}',
+            status TEXT NOT NULL,
+            rolled_back INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_remote_push_audit_created ON remote_push_audit(created_at DESC)"
+    )
+
+
 DEFAULT_MIGRATIONS: tuple[MigrationStep, ...] = (
     MigrationStep(1, "v1_base_tables", _m1_base_tables),
     MigrationStep(2, "v2_recurrence_and_exdates", _m2_recurrence_and_exdates),
     MigrationStep(3, "v3_provider_links_and_reminders", _m3_provider_links_and_reminders),
+    MigrationStep(4, "v4_remote_push_audit", _m4_remote_push_audit),
 )
 
 

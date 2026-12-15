@@ -395,6 +395,7 @@ class CalDavPushResult(BaseModel):
     status: ApplyStatus
     event_id: str
     new_etag: str | None = None
+    push_id: str | None = None
     message: str = ""
 
 
@@ -445,6 +446,44 @@ class RemotePushRequest(BaseModel):
     username: str | None = None
     password: str | None = None
     bearer_token: str | None = None
+
+
+class RemotePushAuditRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    push_id: str
+    event_id: str
+    event_uid: str
+    provider: str
+    remote_href: str
+    before_etag: str
+    after_etag: str
+    before_snapshot: dict[str, SnapshotValue]
+    after_snapshot: dict[str, SnapshotValue]
+    status: str
+    rolled_back: bool = False
+    created_at: str
+
+
+class RemoteRollbackRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    push_id: str
+    allow_write: bool = False
+    confirm_rollback: bool = False
+    username: str | None = None
+    password: str | None = None
+    bearer_token: str | None = None
+
+
+class RemoteRollbackResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: ApplyStatus
+    push_id: str
+    event_id: str
+    new_etag: str | None = None
+    message: str = ""
 
 
 class ScheduledReminder(BaseModel):
