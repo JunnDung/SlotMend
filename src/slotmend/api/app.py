@@ -1140,6 +1140,7 @@ def create_app(
                 local_snapshot=calc["local_snapshot"],
                 merged_snapshot=calc["live_remote_snapshot"],
                 proposal_id=prop.proposal_id,
+                proposal=prop,
                 message=(
                     f"Đã tạo đề xuất xem duyệt từ bản mới nhất trên {provider} "
                     "(chưa tự sửa lịch cục bộ; duyệt để lưu và hỗ trợ Hoàn tác)."

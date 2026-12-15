@@ -615,3 +615,99 @@ def test_e2e_itip_export_and_inbound_diff_review_undo(
     page.wait_for_function(
         "() => !document.getElementById('event-list').textContent.includes('Quán Sông Xanh iTIP')"
     )
+
+
+@pytest.mark.e2e
+def test_e2e_remote_3way_drift_reconcile_and_accept_remote_ui(
+    page: Page, live_url: str
+) -> None:
+    """Real browser E2E: local mock Outlook drift -> 3-way preview -> Dry-Run -> Merge Push -> Conflict -> Accept Remote -> Undo."""
+    from benchmarks.run_integrations_benchmark import _MsGraphState, _start_mock_msgraph
+
+    ms_state = _MsGraphState()
+    srv, ms_url = _start_mock_msgraph(ms_state)
+    try:
+        page.goto(live_url, wait_until="networkidle")
+        page.locator("#caldav-details summary").click()
+        page.locator("#remote-provider-select").select_option("microsoft_graph")
+        page.locator("#caldav-url-input").fill(ms_url)
+        page.locator("#remote-bearer-input").fill("eyJ.E2E_MOCK_3WAY_TOKEN")
+        page.locator("#btn-caldav-pull").click()
+        page.locator("#event-list li.event-item").first.wait_for(state="visible")
+
+        # Edit location locally via chat on the pulled Outlook event
+        page.locator("#chat-textarea").fill(
+            "Minh: Ăn tối nhóm sản phẩm giữ 19h nhưng chốt đổi sang Quán Gộp 3W nhé."
+        )
+        page.locator("#ref-date-input").fill("2026-12-15")
+        page.locator("#btn-analyze").click()
+        page.locator("#btn-apply").wait_for(state="visible")
+        page.locator("#btn-apply").click()
+        page.wait_for_function(
+            "() => document.getElementById('event-list').textContent.includes('Quán Gộp 3W')"
+        )
+
+        # Simulate concurrent remote edit to a DISJOINT field (notes) + new ETag
+        ms_state.events["ms-evt-1"]["body"] = {
+            "contentType": "text",
+            "content": "Ghi chú từ lịch ngoài Q3",
+        }
+        ms_state.events["ms-evt-1"]["@odata.etag"] = 'W/"ms-e2e-drift-v2"'
+
+        # 1. Read-only 3-way reconcile preview -> SAFE_MERGE_AVAILABLE (0 writes)
+        page.locator("#btn-remote-reconcile-preview").click()
+        page.locator("#remote-reconcile-panel").wait_for(state="visible")
+        summary_txt = page.locator("#remote-reconcile-summary").text_content() or ""
+        assert "SAFE_MERGE_AVAILABLE" in summary_txt
+        assert ms_state.patch_count == 0
+        assert page.locator("#btn-remote-reconcile-merge").is_disabled()
+
+        # 2. Dry-Run (0 HTTP writes)
+        page.locator("#btn-remote-reconcile-dryrun").click()
+        page.wait_for_function(
+            "() => document.getElementById('status-toast').textContent.includes('Dry-Run')"
+        )
+        assert ms_state.patch_count == 0
+
+        # 3. Opt-in write & confirm 3-way merge push -> preserves BOTH remote notes AND local venue
+        page.locator("#caldav-allow-write").check()
+        assert not page.locator("#btn-remote-reconcile-merge").is_disabled()
+        page.locator("#btn-remote-reconcile-merge").click()
+        page.locator("#remote-reconcile-panel").wait_for(state="hidden")
+        assert ms_state.patch_count == 1
+        assert ms_state.events["ms-evt-1"]["location"]["displayName"] == "Quán Gộp 3W"
+        assert "Q3" in ms_state.events["ms-evt-1"]["body"]["content"]
+
+        # 4. Now simulate a SAME-FIELD conflict (remote edits location) -> Accept Remote into Proposal -> Apply -> Undo
+        ms_state.events["ms-evt-1"]["location"] = {"displayName": "Quán Sếp Chọn Remote"}
+        ms_state.events["ms-evt-1"]["@odata.etag"] = 'W/"ms-e2e-conflict-v3"'
+        page.locator("#chat-textarea").fill(
+            "Minh: Ăn tối nhóm sản phẩm chốt đổi sang Quán Local Khác nhé."
+        )
+        page.locator("#btn-analyze").click()
+        page.locator("#btn-apply").click()
+        page.wait_for_function(
+            "() => document.getElementById('event-list').textContent.includes('Quán Local Khác')"
+        )
+
+        page.locator("#btn-remote-reconcile-preview").click()
+        page.locator("#remote-reconcile-panel").wait_for(state="visible")
+        assert "CONFLICT_STOPPED" in (page.locator("#remote-reconcile-summary").text_content() or "")
+        assert page.locator("#btn-remote-reconcile-merge").is_disabled()
+
+        # Pull remote version into reviewable Proposal (never auto-mutates!)
+        page.locator("#btn-remote-reconcile-accept").click()
+        page.wait_for_function(
+            "() => document.getElementById('field-changes-list').textContent.includes('Quán Sếp Chọn Remote')"
+        )
+        page.locator("#btn-apply").click()
+        page.wait_for_function(
+            "() => document.getElementById('event-list').textContent.includes('Quán Sếp Chọn Remote')"
+        )
+        page.locator("#btn-undo").click()
+        page.wait_for_function(
+            "() => document.getElementById('event-list').textContent.includes('Quán Local Khác')"
+        )
+    finally:
+        srv.shutdown()
+        srv.server_close()

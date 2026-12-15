@@ -694,6 +694,7 @@ class RemoteReconcileResult(BaseModel):
     local_snapshot: dict[str, SnapshotValue] = Field(default_factory=dict)
     merged_snapshot: dict[str, SnapshotValue] = Field(default_factory=dict)
     proposal_id: str | None = None
+    proposal: Proposal | None = None
     push_id: str | None = None
     new_etag: str | None = None
     message: str = ""
