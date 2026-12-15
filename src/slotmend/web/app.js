@@ -280,7 +280,7 @@ function renderEvents() {
       }
       const editBtn = ev.is_recurring
         ? ""
-        : `<button type="button" class="btn btn-secondary btn-small btn-edit-ev" data-id="${escapeHtml(ev.id)}" aria-label="Sửa cuộc hẹn ${escapeHtml(ev.summary)}">Sửa</button>`;
+        : `<div class="event-actions"><button type="button" class="btn btn-secondary btn-small btn-edit-ev" data-id="${escapeHtml(ev.id)}" aria-label="Sửa cuộc hẹn ${escapeHtml(ev.summary)}">Sửa</button><button type="button" class="btn btn-secondary btn-small btn-itip-ev" data-id="${escapeHtml(ev.id)}" aria-label="Xuất tệp cập nhật iTIP RFC 5546 cho ${escapeHtml(ev.summary)}">iTIP</button></div>`;
       return `
         <li class="event-item ${ev.status === "CANCELLED" ? "is-cancelled" : ""}" data-uid="${escapeHtml(ev.uid)}">
           <div class="event-top">
@@ -300,6 +300,31 @@ function renderEvents() {
 
   for (const btn of list.querySelectorAll(".btn-edit-ev")) {
     btn.addEventListener("click", () => openEditModal(btn.dataset.id));
+  }
+  for (const btn of list.querySelectorAll(".btn-itip-ev")) {
+    btn.addEventListener("click", () => exportItipForEvent(btn.dataset.id));
+  }
+}
+
+async function exportItipForEvent(eventId) {
+  try {
+    const res = await apiJson("/api/calendar/export-itip", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ event_id: eventId, method: "AUTO" }),
+    });
+    const blob = new Blob([res.ics_content], { type: "text/calendar;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = res.filename || "slotmend-itip.ics";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    setStatus($("calendar-status"), res.warning, "success");
+  } catch (err) {
+    setStatus($("calendar-status"), err.message, "error");
   }
 }
 

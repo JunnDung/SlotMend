@@ -416,6 +416,99 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     return 0 if integrity.healthy else 1
 
 
+def _cmd_export_itip(args: argparse.Namespace) -> int:
+    from slotmend.calendar_core.itip import build_itip_message
+    from slotmend.calendar_core.store import CalendarStore
+
+    store = CalendarStore(_resolve_db_path(args.db_path))
+    try:
+        ev = None
+        if args.event_id:
+            ev = store.get_event(args.event_id)
+        elif args.uid:
+            ev = next((e for e in store.list_events() if e.uid == args.uid), None)
+    finally:
+        store.close()
+
+    if ev is None:
+        print("Lỗi: Không tìm thấy cuộc hẹn cần xuất iTIP (truyền --event-id hoặc --uid).", file=sys.stderr)
+        return 2
+
+    try:
+        res = build_itip_message(
+            ev,
+            method=args.method,
+            organizer_email=args.organizer,
+            attendee_emails=list(args.attendee or []),
+            comment=args.comment,
+        )
+    except ValueError as exc:
+        print(f"Lỗi xuất iTIP: {exc}", file=sys.stderr)
+        return 2
+
+    if args.output:
+        out_path = Path(args.output)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(res.ics_content.encode("utf-8"))
+
+    if args.json:
+        _print_json(res.model_dump())
+    elif args.output:
+        print(f"Đã xuất RFC 5546 iTIP ({res.method}, SEQUENCE={res.sequence}) tới {args.output}")
+    else:
+        print(res.ics_content)
+    return 0
+
+
+def _cmd_inspect_itip(args: argparse.Namespace) -> int:
+    from slotmend.calendar_core.itip import inspect_itip_to_proposal
+    from slotmend.calendar_core.store import CalendarStore
+    from slotmend.contracts import FieldKind, ProposalOutcome
+
+    if args.apply and not args.yes:
+        print("Bị chặn vì an toàn: dùng --apply bắt buộc phải kèm --yes.", file=sys.stderr)
+        return 2
+
+    src = Path(args.file)
+    if not src.exists() or not src.is_file():
+        print(f"Lỗi: Không tìm thấy tệp iTIP '{src}'.", file=sys.stderr)
+        return 2
+
+    store = CalendarStore(_resolve_db_path(args.db_path))
+    try:
+        prop = inspect_itip_to_proposal(
+            src.read_bytes(),
+            store.list_events(),
+            default_timezone=args.default_timezone,
+        )
+        store.save_proposal(prop)
+        applied_res = None
+        if args.apply and args.yes and prop.outcome in (
+            ProposalOutcome.PROPOSE_UPDATE,
+            ProposalOutcome.PROPOSE_CANCEL,
+        ):
+            applied_res = store.apply_proposal(prop.proposal_id)
+    finally:
+        store.close()
+
+    if args.json:
+        payload: dict[str, Any] = {"proposal": prop.model_dump()}
+        if applied_res is not None:
+            payload["applied"] = applied_res.model_dump()
+        _print_json(payload)
+        return 0
+
+    print(f"Kết quả kiểm tra iTIP: {prop.outcome.value} | mục tiêu: {prop.target_summary or '—'}")
+    for fc in prop.field_changes:
+        if fc.kind == FieldKind.CHANGE:
+            print(f"  [ĐỔI] {fc.field}: {fc.before!r} -> {fc.after!r}")
+    if prop.clarification_question:
+        print(f"  [CẦN HỎI] {prop.clarification_question}")
+    if applied_res is not None:
+        print(f"  [ĐÃ ÁP DỤNG] {applied_res.status.value}: {applied_res.message}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="slotmend",
@@ -491,6 +584,32 @@ def build_parser() -> argparse.ArgumentParser:
     doc_cmd.add_argument("--db-path", default=None, help="Đường dẫn SQLite tùy chỉnh")
     doc_cmd.add_argument("--json", action="store_true", help="Xuất dạng JSON")
 
+    # 10. export-itip
+    eitip_cmd = sub.add_parser("export-itip", help="Xuất gói cập nhật chuẩn RFC 5546 iTIP (.ics)")
+    eitip_cmd.add_argument("--event-id", default=None, help="ID cuộc hẹn nội bộ")
+    eitip_cmd.add_argument("--uid", default=None, help="UID chuẩn iCalendar của cuộc hẹn")
+    eitip_cmd.add_argument(
+        "--method",
+        choices=["AUTO", "REQUEST", "CANCEL", "PUBLISH"],
+        default="AUTO",
+        help="Phương thức iTIP (mặc định: AUTO)",
+    )
+    eitip_cmd.add_argument("--organizer", default=None, help="Email ORGANIZER (tùy chọn)")
+    eitip_cmd.add_argument("--attendee", action="append", default=[], help="Email ATTENDEE (có thể lặp)")
+    eitip_cmd.add_argument("--comment", default=None, help="Ghi chú COMMENT kèm gói iTIP")
+    eitip_cmd.add_argument("--output", default=None, help="Đường dẫn lưu tệp .ics đầu ra")
+    eitip_cmd.add_argument("--db-path", default=None, help="Đường dẫn SQLite tùy chỉnh")
+    eitip_cmd.add_argument("--json", action="store_true", help="Xuất dạng JSON")
+
+    # 11. inspect-itip
+    iitip_cmd = sub.add_parser("inspect-itip", help="Kiểm tra gói iTIP (.ics) gửi tới & xem diff trước khi duyệt")
+    iitip_cmd.add_argument("file", help="Đường dẫn tệp iTIP .ics gửi tới")
+    iitip_cmd.add_argument("--default-timezone", default="Asia/Ho_Chi_Minh", help="Múi giờ mặc định")
+    iitip_cmd.add_argument("--apply", action="store_true", help="Áp dụng thay đổi (bắt buộc kèm --yes)")
+    iitip_cmd.add_argument("--yes", action="store_true", help="Xác nhận tường minh khi dùng --apply")
+    iitip_cmd.add_argument("--db-path", default=None, help="Đường dẫn SQLite tùy chỉnh")
+    iitip_cmd.add_argument("--json", action="store_true", help="Xuất dạng JSON")
+
     return parser
 
 
@@ -516,6 +635,10 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_backup(args)
     if cmd == "doctor":
         return _cmd_doctor(args)
+    if cmd == "export-itip":
+        return _cmd_export_itip(args)
+    if cmd == "inspect-itip":
+        return _cmd_inspect_itip(args)
     return 1
 
 

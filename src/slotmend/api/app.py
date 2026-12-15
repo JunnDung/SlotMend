@@ -42,7 +42,7 @@ from slotmend.calendar_core.formats import (
 )
 from slotmend.calendar_core.free_slots import find_alternative_free_slots
 from slotmend.calendar_core.ics_codec import export_ics_copy, parse_ics_bytes
-from slotmend.calendar_core.itip import build_itip_message
+from slotmend.calendar_core.itip import build_itip_message, inspect_itip_to_proposal
 from slotmend.calendar_core.store import CalendarStore
 from slotmend.contracts import (
     AnalyzeChatRequest,
@@ -63,12 +63,14 @@ from slotmend.contracts import (
     EventManualUpdateRequest,
     EventStatus,
     ExportResult,
+    FieldKind,
     FreeSlotsRequest,
     FreeSlotsResult,
     HealthResponse,
     ImportResult,
     ItipExportRequest,
     ItipExportResult,
+    ItipInspectRequest,
     MultiEventAnalysisResult,
     MultiFormatExportResult,
     OcrExtractResult,
@@ -346,6 +348,51 @@ def create_app(
             res.is_detached_exception,
         )
         return res
+
+    @app.post("/api/calendar/inspect-itip", response_model=Proposal)
+    def inspect_itip_update(req: ItipInspectRequest) -> Proposal:
+        raw = req.ics_content.encode("utf-8")
+        if len(raw) > 5 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Gói iTIP vượt quá giới hạn 5 MB.")
+        events = store.list_events()
+        prop = inspect_itip_to_proposal(
+            raw,
+            events,
+            default_timezone=req.default_timezone,
+        )
+        store.save_proposal(prop)
+        changes_count = sum(1 for fc in prop.field_changes if fc.kind == FieldKind.CHANGE)
+        logger.info(
+            "calendar_inspect_itip outcome=%s changes=%d conflicts=%d",
+            prop.outcome.value,
+            changes_count,
+            len(prop.conflicts),
+        )
+        return prop
+
+    @app.post("/api/calendar/inspect-itip-file", response_model=Proposal)
+    async def inspect_itip_file_update(
+        file: Annotated[UploadFile, File(...)],
+        default_timezone: Annotated[str, Form()] = "Asia/Ho_Chi_Minh",
+    ) -> Proposal:
+        raw = await file.read()
+        if len(raw) > 5 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Tệp iTIP vượt quá giới hạn 5 MB.")
+        events = store.list_events()
+        prop = inspect_itip_to_proposal(
+            raw,
+            events,
+            default_timezone=default_timezone,
+        )
+        store.save_proposal(prop)
+        changes_count = sum(1 for fc in prop.field_changes if fc.kind == FieldKind.CHANGE)
+        logger.info(
+            "calendar_inspect_itip_file outcome=%s changes=%d conflicts=%d",
+            prop.outcome.value,
+            changes_count,
+            len(prop.conflicts),
+        )
+        return prop
 
     @app.post("/api/contacts/parse-vcard", response_model=VCardParseResult)
     async def parse_vcard_contacts(

@@ -35,6 +35,7 @@ class EngineMode(StrEnum):
     RULES = "rules"
     OLLAMA = "ollama"
     RULES_FALLBACK = "rules_fallback"
+    ITIP = "itip"
 
 
 class ApplyStatus(StrEnum):
@@ -387,6 +388,13 @@ class ItipExportResult(BaseModel):
     is_detached_exception: bool = False
     ics_content: str
     warning: str
+
+
+class ItipInspectRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ics_content: str = Field(min_length=1)
+    default_timezone: str = "Asia/Ho_Chi_Minh"
 
 
 class MultiFormatExportResult(BaseModel):
