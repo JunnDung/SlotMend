@@ -169,18 +169,33 @@ TIME_DELTA_EARLY_RE = re.compile(
 
 LOCATION_PATTERNS: list[re.Pattern[str]] = [
     re.compile(
-        r"(?:(?:đổi|doi)\s*(?:quán|quan|địa\s*điểm|dia\s*diem|chỗ|chổ|cho|phòng|phong)?\s*(?:sang|qua|thành|thanh|về|ve)|"
-        r"(?:chuyển|chuyen)\s*(?:quán|quan|địa\s*điểm|dia\s*diem|chỗ|chổ|cho|phòng|phong)?\s*(?:sang|qua|về|ve)|"
-        r"(?:dời|zời|doi)\s*(?:quán|quan|địa\s*điểm|dia\s*diem|chỗ|chổ|cho|phòng|phong)\s*(?:sang|qua|về|ve)|"
+        r"(?:(?:đổi|doi)\s*(?:quán|quan|địa\s*điểm|dia\s*diem|chỗ|chổ|cho|phòng|phong|venue|location)?\s*(?:sang|qua|thành|thanh|về|ve)\b|"
+        r"(?:chuyển|chuyen)\s*(?:quán|quan|địa\s*điểm|dia\s*diem|chỗ|chổ|cho|phòng|phong|venue|location)?\s*(?:sang|qua|về|ve)\b|"
+        r"(?:dời|zời|doi)\s*(?:quán|quan|địa\s*điểm|dia\s*diem|chỗ|chổ|cho|phòng|phong|venue|location)\s*(?:sang|qua|về|ve)\b|"
         r"(?:quay\s*lại|quay\s*lai|trở\s*lại|tro\s*lai|về\s*lại|ve\s*lai)\s+|"
         r"(?:qua|sang)\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|sảnh|sanh|cơ\s*sở)|"
-        r"(?:\d{1,2}(?::|h|g|\/)\d{0,2}\s*(?:trưa|sáng|chiều|tối)?\s*(?:ngày\s*\d{1,2}/\d{1,2})?\s+)(?:ở|tại|tai)\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|sảnh|sanh|cơ\s*sở)|"
-        r"(?:gặp|gap)\s*(?:nhau\s*)?(?:ở|tại|tai)|(?:họp|hop)\s*(?:ở|tại|tai)|(?:ăn|an)\s*(?:ở|tại|tai)|"
-        r"(?:địa\s*điểm|dia\s*diem)\s*(?:mới\s*|moi\s*)?(?:là|la|:))\s*"
+        r"(?:\d{1,2}(?::|h|g|\/)\d{0,2}\s*(?:trưa|sáng|chiều|tối)?\s*(?:ngày\s*\d{1,2}/\d{1,2})?\s+)(?:ở|o|tại|tai)\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|sảnh|sanh|cơ\s*sở)|"
+        r"(?:gặp|gap)\s*(?:nhau\s*)?(?:ở|tại|tai)\b|(?:họp|hop)\s*(?:ở|tại|tai)\b|(?:ăn|an)\s*(?:ở|tại|tai)\b|"
+        r"(?:địa\s*điểm|dia\s*diem|venue)\s*(?:mới\s*|moi\s*)?(?:là|la|:))\s*"
         r"([^.,;!?\n]+)",
         re.IGNORECASE,
     ),
 ]
+
+QUOTE_REPLY_LINE_RE = re.compile(
+    r"^(?:>\s*|trả\s*lời\s+[A-Za-zÀ-ỹ0-9_.\- ]{1,24}\s*:|tra\s*loi\s+[A-Za-zÀ-ỹ0-9_.\- ]{1,24}\s*:)",
+    re.IGNORECASE,
+)
+
+UNRESOLVED_DEFER_RE = re.compile(
+    r"\b(?:chưa\s*chốt(?:\s*được)?|chua\s*chot(?:\s*duoc)?|"
+    r"chưa\s*thống\s*nhất|chua\s*thong\s*nhat|"
+    r"để\s*tính\s*sau|de\s*tinh\s*sau|"
+    r"hỏi\s*lại\s*(?:cả\s*nhóm|nhóm|sau)|hoi\s*lai\s*(?:ca\s*nhom|nhom|sau))\b",
+    re.IGNORECASE,
+)
+
+EMOJI_STRIP_RE = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF\uFE0F\u200D]+")
 
 CONDITIONAL_RE = re.compile(
     r"\b(?:(?:nếu|neu|lỡ|lo|nhỡ|nho)\s+[^,.;!?]{1,50}?\s+(?:thì|thi)\b|"
@@ -564,7 +579,7 @@ def _parse_date_in_segment(text: str) -> ExtractedDate | None:
 
 
 def _clean_location(raw_loc: str) -> str:
-    loc = raw_loc.strip().strip("\"'“”‘’")
+    loc = EMOJI_STRIP_RE.sub("", raw_loc).strip().strip("\"'“”‘’")
     # Iteratively strip trailing discourse particles or clauses
     for _ in range(3):
         cleaned = LOCATION_TAIL_CLEAN_RE.sub("", loc).strip(" ,;:-")
@@ -594,7 +609,7 @@ def _clean_location(raw_loc: str) -> str:
         re.IGNORECASE,
     ):
         m_inner = re.search(
-            r"\b(?:ở|tại|tai)\s+((?:quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|"
+            r"\b(?:ở|o|tại|tai)\s+((?:quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|"
             r"cà\s*phê|ca\s*phe|cafe|tòa|toa|sảnh|sanh|cơ\s*sở)\b.+)$",
             loc,
             re.IGNORECASE,
@@ -770,6 +785,18 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
     for turn in turns:
         text = turn.text
         ev = ChatEvidence(turn_index=turn.turn_index, speaker=turn.speaker, quote=turn.raw_line)
+
+        # Skip quoted-reply context lines (`> Minh: ...` or `Trả lời Huy: ...`) from mutating intent
+        if QUOTE_REPLY_LINE_RE.match(turn.raw_line.strip()):
+            continue
+
+        # Skip pure sticker / emoji-only / reaction banner turns
+        stripped_no_emoji = EMOJI_STRIP_RE.sub("", text).strip()
+        if (
+            not stripped_no_emoji
+            or re.fullmatch(r"\[(?:sticker|hình\s*ảnh|ảnh|gif|emoji)\]|đã\s*thả\s*cảm\s*xúc", stripped_no_emoji, re.IGNORECASE)
+        ):
+            continue
 
         # Standalone confirmation confirms the immediately preceding tentative turn's proposals
         if STANDALONE_CONFIRM_RE.match(text.strip()):
@@ -974,7 +1001,13 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
 
         # 5. Single time changes
         parsed_times = _parse_times_in_text(text)
-        if parsed_times and not keep_time_handled and not range_handled:
+        # If turn rejects a single mentioned time ("10h mình bận, lùi thêm 1 tiếng"), keep only the relative shift
+        if (
+            parsed_times
+            and not keep_time_handled
+            and not range_handled
+            and not (tdelta is not None and REJECTION_TURN_RE.search(text) and len(parsed_times) == 1)
+        ):
             if extraction.referenced_time_hour is None:
                 extraction.referenced_time_hour = parsed_times[0][0]
             # If two times appear ("từ 19h sang 20h" / "thay vì 19h thì 20h"), take the target (last) one
@@ -1295,7 +1328,46 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
     if confirmed_end_times:
         extraction.end_time_intent = confirmed_end_times[-1]
     if confirmed_durations:
-        extraction.duration_intent = confirmed_durations[-1]
+        last_dur = confirmed_durations[-1]
+        if last_dur.is_delta and len(confirmed_durations) >= 2:
+            # Sum consecutive trailing duration deltas while avoiding confirmation echo double-counts
+            tail_deltas: list[ExtractedDuration] = []
+            for dur_delta in reversed(confirmed_durations):
+                if not dur_delta.is_delta:
+                    break
+                tail_deltas.append(dur_delta)
+            tail_deltas.reverse()
+            total_mins = tail_deltas[0].minutes
+            phrases = [tail_deltas[0].raw_phrase]
+            prev_d = tail_deltas[0]
+            for cur_d in tail_deltas[1:]:
+                cur_q = cur_d.evidence.quote if cur_d.evidence else ""
+                is_echo_d = (
+                    cur_d.minutes == prev_d.minutes
+                    and cur_d.evidence is not None
+                    and prev_d.evidence is not None
+                    and cur_d.evidence.speaker != prev_d.evidence.speaker
+                    and bool(
+                        re.search(
+                            r":\s*(?:ok|oke|okay|ừ|uh|chốt|chot|đồng\s*ý|nhất\s*trí)\b",
+                            cur_q,
+                            re.IGNORECASE,
+                        )
+                    )
+                )
+                if not is_echo_d:
+                    total_mins += cur_d.minutes
+                    phrases.append(cur_d.raw_phrase)
+                prev_d = cur_d
+            extraction.duration_intent = ExtractedDuration(
+                minutes=total_mins,
+                raw_phrase=" + ".join(phrases),
+                is_delta=True,
+                confirmed=True,
+                evidence=tail_deltas[-1].evidence,
+            )
+        else:
+            extraction.duration_intent = last_dur
     if confirmed_dates:
         extraction.date_intent = confirmed_dates[-1]
     if confirmed_locs:
@@ -1348,6 +1420,22 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
         if tentative_pool:
             extraction.tentative_only = True
             extraction.tentative_evidence = tentative_pool[-1]
+
+    # Guard against explicit unresolved/deferred closing turn ("chưa chốt được", "hỏi lại cả nhóm sau")
+    if extraction.conflict_question is None and turns:
+        for turn in reversed(turns):
+            stripped_t = EMOJI_STRIP_RE.sub("", turn.text).strip()
+            if not stripped_t or QUOTE_REPLY_LINE_RE.match(turn.raw_line.strip()):
+                continue
+            if UNRESOLVED_DEFER_RE.search(turn.text):
+                extraction.conflict_question = (
+                    "Hội thoại ghi nhận lịch vẫn chưa được chốt cuối cùng. "
+                    "Bạn muốn xác nhận ngày và giờ cụ thể nào?"
+                )
+                extraction.conflict_evidence = [
+                    ChatEvidence(turn_index=turn.turn_index, speaker=turn.speaker, quote=turn.raw_line)
+                ]
+            break
 
     # Guard against vague Vietnamese time/date idioms ("cuối tuần này", "sau giờ làm", "chiều muộn", bare "tuần sau")
     if (
