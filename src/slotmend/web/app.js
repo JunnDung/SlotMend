@@ -2,6 +2,7 @@ const state = {
   events: [],
   revisions: [],
   presets: [],
+  searchQuery: "",
   currentProposal: null,
   lastAnalyzePayload: null,
 };
@@ -119,11 +120,32 @@ async function refreshEventsAndRevisions() {
 
 function renderEvents() {
   const list = $("event-list");
+  const statusEl = $("event-count-status");
   if (!state.events.length) {
+    statusEl.textContent = "";
     list.innerHTML = `<li class="empty-state">Chưa có lịch. Hãy nhập tệp .ics cục bộ hoặc bấm "Nạp dữ liệu mẫu".</li>`;
     return;
   }
-  list.innerHTML = state.events
+  const q = state.searchQuery.trim().toLowerCase();
+  const visible = q
+    ? state.events.filter(
+        (ev) =>
+          (ev.summary || "").toLowerCase().includes(q) ||
+          (ev.location || "").toLowerCase().includes(q) ||
+          (ev.notes || "").toLowerCase().includes(q)
+      )
+    : state.events;
+
+  statusEl.textContent = q
+    ? `Hiển thị ${visible.length}/${state.events.length} cuộc hẹn khớp bộ lọc`
+    : `Tổng cộng ${state.events.length} cuộc hẹn`;
+
+  if (!visible.length) {
+    list.innerHTML = `<li class="empty-state">Không có cuộc hẹn nào khớp từ khóa "${escapeHtml(state.searchQuery)}".</li>`;
+    return;
+  }
+
+  list.innerHTML = visible
     .map((ev) => {
       const tags = [];
       if (ev.is_recurring) {
@@ -550,8 +572,24 @@ function wireEvents() {
     }
   });
 
-  // Global daily-use keyboard shortcuts (Alt+A apply, Alt+Z undo, Esc close merge panel)
+  // Event search filter
+  $("event-search-input").addEventListener("input", (e) => {
+    state.searchQuery = e.target.value || "";
+    renderEvents();
+  });
+
+  // Keyboard shortcuts help dialog
+  $("btn-shortcuts-help").addEventListener("click", () => {
+    $("shortcuts-dialog").showModal();
+    $("btn-close-shortcuts").focus();
+  });
+  $("btn-close-shortcuts").addEventListener("click", () => $("shortcuts-dialog").close());
+
+  // Global daily-use keyboard shortcuts (Alt+A apply, Alt+Z undo, / search, ? help, Esc close)
   document.addEventListener("keydown", (e) => {
+    const tag = (document.activeElement?.tagName || "").toLowerCase();
+    const inTextField = tag === "input" || tag === "textarea" || tag === "select";
+
     if (e.altKey && e.key.toLowerCase() === "a") {
       if (!$("proposal-actions").classList.contains("hidden")) {
         e.preventDefault();
@@ -560,6 +598,13 @@ function wireEvents() {
     } else if (e.altKey && e.key.toLowerCase() === "z") {
       e.preventDefault();
       $("btn-undo").click();
+    } else if (!inTextField && e.key === "/") {
+      e.preventDefault();
+      $("event-search-input").focus();
+    } else if (!inTextField && e.key === "?") {
+      e.preventDefault();
+      $("shortcuts-dialog").showModal();
+      $("btn-close-shortcuts").focus();
     } else if (e.key === "Escape") {
       if (!$("merge-panel").classList.contains("hidden")) {
         $("merge-panel").classList.add("hidden");
