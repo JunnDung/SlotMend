@@ -714,8 +714,35 @@ def build_validated_proposal(
     elif extraction.duration_intent is not None:
         if extraction.duration_intent.evidence:
             end_evidence.append(extraction.duration_intent.evidence)
-        new_end = new_start + timedelta(minutes=extraction.duration_intent.minutes)
-        explicit_end_reason = f"Cập nhật thời lượng thành {extraction.duration_intent.minutes} phút."
+        if extraction.duration_intent.is_delta:
+            delta_m = extraction.duration_intent.minutes
+            new_end = new_start + duration + timedelta(minutes=delta_m)
+            if new_end <= new_start:
+                return Proposal(
+                    proposal_id=proposal_id,
+                    proposal_fingerprint=f"ask-dur-delta-{target.uid}",
+                    outcome=ProposalOutcome.NEEDS_CLARIFICATION,
+                    engine_mode=engine_mode,
+                    target_event_id=target.id,
+                    target_event_uid=target.uid,
+                    target_summary=target.summary,
+                    base_version=target.version,
+                    base_snapshot=base_snap,
+                    clarification_question=(
+                        f"Rút ngắn {abs(delta_m)} phút sẽ làm giờ kết thúc không muộn hơn giờ bắt đầu. "
+                        "Bạn muốn thời lượng mới là bao nhiêu phút?"
+                    ),
+                    clarification_reasons=["INVALID_DURATION_DELTA"],
+                    candidates=match.candidates,
+                )
+            explicit_end_reason = (
+                f"Kéo dài thời lượng thêm {delta_m} phút."
+                if delta_m > 0
+                else f"Rút ngắn thời lượng bớt {abs(delta_m)} phút."
+            )
+        else:
+            new_end = new_start + timedelta(minutes=extraction.duration_intent.minutes)
+            explicit_end_reason = f"Cập nhật thời lượng thành {extraction.duration_intent.minutes} phút."
     else:
         new_end = new_start + duration
 
