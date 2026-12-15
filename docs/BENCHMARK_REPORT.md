@@ -441,6 +441,18 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Khai triển `RRULE` / `EXDATE` / DST giá trị biên (`200` ca) | — | **`200/200 PASS`** (`0` treo, luôn giới hạn `<= max_occurrences`) |
 | SQLite 3-way merge / idempotent / Undo LIFO (`300` ca) | **`299/300`** (lỗi đồng hồ trùng timestamp tại `store_155`) | **`300/300 PASS`** (đã vá `ORDER BY created_at DESC, rowid DESC`) |
 
+## 36. Cải tiến hậu-1.0 #34 (`feat/a11y-screenreader-landmarks-and-v1-1-exe-reverify`) — Mở rộng kiểm định WCAG 2.1 AA + Screen-Reader lên `18/18` & tái đóng gói kiểm chứng bản Windows `v1.1.0` (`11/11` smoke `.exe`)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_a11y_audit`, `.\scripts\build-windows-exe.ps1 -Mode onedir`, `python -m benchmarks.run_packaging_smoke`, và `python scripts/prepare_release.py`.
+- **Kết quả đo trước → sau:**
+
+| Chỉ số | Trước (`ff70da6`) | Sau (`feat/a11y-screenreader-landmarks-and-v1-1-exe-reverify`) |
+|---|---:|---:|
+| Kiểm định WCAG 2.1 AA + Screen-Reader + Bàn phím trên Chrome thật | 14/14 | **`18/18 (100%, 4.7s)`** (thêm bộ lọc `aria-pressed` bàn phím, ngăn thống kê `360px` `0px` tràn ngang, kiểm cấu trúc tiêu đề/ID duy nhất/nhãn mọi input, trạng thái nút Hoàn tác lịch ngoài) |
+| Bản đóng gói Windows portable **v1.1.0** (`slotmend-windows-portable.zip`) | `21.61 MB` (schema v3, `8/8` smoke) | **`21.65 MB`** (đầy đủ schema `v5` + thống kê + toàn vẹn DB + CSV BOM + AES-256-GCM `.smbak`) |
+| Thời gian khởi động lạnh `slotmend.exe` v1.1.0 (3 lần đo thực) | `1,626.3 ms` trung vị | **`1,610.8 ms` trung vị** (`1,605.0–1,806.8 ms`) |
+| Smoke test trực tiếp trên `slotmend.exe` đóng băng & sandbox install/uninstall | 8/8 | **`11/11 PASS`** + `SHA256SUMS.txt` & `release-manifest.json` xác minh 100% |
+
 
 
 
