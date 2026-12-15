@@ -291,3 +291,36 @@ def test_ocr_glitch_and_inline_read_receipt_cleanup() -> None:
     assert "lùi lại nửa tiếng" in cleaned
     assert "thêm 30 phut" in cleaned
     assert "GiU" not in cleaned or "giữ" in cleaned.lower()
+
+
+def test_ocr_sticker_reply_quote_and_speaker_huy_no_false_cancel() -> None:
+    from slotmend.calendar_core.ics_codec import parse_ics_bytes
+    from slotmend.contracts import AnalyzeChatRequest, ProposalOutcome
+    from slotmend.demo_data import load_demo_ics_bytes
+    from slotmend.detection.pipeline import analyze_chat_against_calendar
+    from slotmend.ocr.vision_ocr import _merge_wrapped_chat_lines
+
+    noisy = [
+        "09:41 5G 98%",
+        "Họp Giao Diện",
+        "Tra Idi Minh: Ăn tối nhóm sản phẩm 19h tại Quán Phố Nhỏ",
+        "🐱 [Sticker] OK!",
+        "Huy. t6 hop ra soat giao dien doi sang 15h30 0 phong 402 nha",
+        "An: Ok chot 15h30 phong 402 •",
+    ]
+    cleaned = _merge_wrapped_chat_lines(noisy)
+    assert "Trả lời Minh:" in cleaned
+    assert "[Sticker]" not in cleaned
+    assert not cleaned.endswith("•")
+
+    events, _ = parse_ics_bytes(load_demo_ics_bytes())
+    prop = analyze_chat_against_calendar(
+        AnalyzeChatRequest(
+            chat_text="Huy. t6 hop ra soat giao dien doi sang 15h30 ở phong 402 nha\nAn: Ok chot 15h30 phong 402",
+            reference_date="2026-12-15",
+            timezone="Asia/Ho_Chi_Minh",
+        ),
+        events,
+    )
+    assert prop.outcome == ProposalOutcome.PROPOSE_UPDATE
+    assert any(fc.field == "location" and "402" in str(fc.after) for fc in prop.field_changes)

@@ -1,11 +1,12 @@
-"""Offline local OCR benchmark on 20 synthetic Vietnamese mobile chat screenshots.
+"""Offline local OCR benchmark on 26 synthetic Vietnamese mobile chat screenshots.
 
-Generates 20 synthetic PNG/JPEG screenshots via headless Chrome/Edge (100% fictional data,
+Generates 26 synthetic PNG/JPEG screenshots via headless Chrome/Edge (100% fictional data,
 saved only in a temporary directory and never committed) covering:
 1) Standard light chats (8 cases)
 2) Dark-mode, low-contrast dark, compact small-font, date dividers, multi-screenshot stitching (6 cases)
-3) Mixed Messenger colored bubbles, compressed JPEG (q=35), v8 Vietnamese idioms, slight 2.2° tilt,
-   and multi-event single-screenshot decomposition (6 cases)
+3) Mixed Messenger colored bubbles, compressed JPEG (q=35), v8 idioms, slight tilt, multi-event (6 cases)
+4) Out-of-focus Gaussian blur, heavy emoji/sticker cards, Zalo quoted-reply bubble, dark wallpaper
+   gradient, compact unaccented abbreviations & dark+tilt+blur combo (6 cases)
 """
 
 from __future__ import annotations
@@ -43,6 +44,10 @@ class SyntheticOcrCase:
     screenshot_slices: tuple[tuple[int, int], ...] | None = None  # (start, end) slices into messages
     jpeg_quality: int | None = None
     rotate_deg: float = 0.0
+    blur_px: float = 0.0
+    wallpaper: bool = False
+    reply_quote: str | None = None
+    sticker_after_first: bool = False
     expected_multi_count: int | None = None
 
 
@@ -260,6 +265,75 @@ CASES: list[SyntheticOcrCase] = [
         expected_field_contains={},
         expected_multi_count=2,
     ),
+    SyntheticOcrCase(
+        case_id="ocr_21_gaussian_blur_camera_shot",
+        header_title="Nhóm Sản Phẩm",
+        messages=[
+            ("Minh", "Ăn tối nhóm sản phẩm chốt đổi sang 20h tại Quán Hoa Mai nhé.", "18:10"),
+            ("Lan", "Ok chốt 20h tại Quán Hoa Mai.", "18:12"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T20:00", "location": "Hoa Mai"},
+        blur_px=0.9,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_22_heavy_emoji_and_sticker_card",
+        header_title="Nhóm Sản Phẩm",
+        messages=[
+            ("Minh", "Ăn tối nhóm sản phẩm giữ 19h nhé, đổi sang Quán Bếp Xanh 🎉🍜", "17:30"),
+            ("Lan", "Ok chốt Quán Bếp Xanh 🔥👍", "17:32"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"location": "Bếp Xanh"},
+        sticker_after_first=True,
+        reaction_pill="🎉 4 · ❤️ 2",
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_23_zalo_reply_quote_bubble",
+        header_title="Nhóm Sản Phẩm",
+        messages=[
+            ("Lan", "Chốt đổi sang 20h ở Quán Tre Xanh nhé mọi người.", "18:25"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T20:00", "location": "Tre Xanh"},
+        reply_quote="Trả lời Minh: Ăn tối nhóm sản phẩm tối thứ Sáu 19h tại Quán Phố Nhỏ",
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_24_dark_gradient_wallpaper_bg",
+        header_title="Kỹ Thuật",
+        messages=[
+            ("An", "Gọi điện đối tác kỹ thuật chốt dời sang 21h30 nhé.", "19:00"),
+            ("Huy", "Ok chốt 21h30 và nhắc trước 30 phút nha.", "19:02"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T21:30", "relative_reminder_minutes": "30"},
+        theme="dark",
+        wallpaper=True,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_25_compact_no_diacritics_abbrev",
+        header_title="Họp Giao Diện",
+        messages=[
+            ("Huy", "hop ra soat giao dien doi sang t6 15h30 o phong 402 nha", "08:40"),
+            ("An", "ok chot 15h30 phong 402", "08:42"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T15:30", "location": "402"},
+        compact=True,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_26_dark_tilt_blur_combo",
+        header_title="Họp Giao Diện",
+        messages=[
+            ("Lan", "Họp rà soát giao diện chốt chuyển sang Google Meet nhé, vẫn giữ 14h.", "10:20"),
+            ("Minh", "Ok chốt họp Google Meet lúc 14h.", "10:22"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"location": "Google Meet"},
+        theme="dark",
+        rotate_deg=2.5,
+        blur_px=0.7,
+    ),
 ]
 
 
@@ -295,10 +369,16 @@ def _render_chat_html(
             if case.reaction_pill and idx == len(msgs) - 1
             else ""
         )
+        quote_html = (
+            f'<div class="reply-quote">{case.reply_quote}</div>'
+            if case.reply_quote and idx == 0
+            else ""
+        )
         bubbles.append(
             f"""
             <div class="msg {side}">
               <div class="bubble">
+                {quote_html}
                 <div class="txt">{speaker}: {text}</div>
                 <div class="meta">{btime} · Đã xem</div>
                 {react}
@@ -306,6 +386,10 @@ def _render_chat_html(
             </div>
             """
         )
+        if case.sticker_after_first and idx == 0:
+            bubbles.append(
+                '<div class="msg left"><div class="sticker-card">🐱 [Sticker] OK!</div></div>'
+            )
 
     if case.theme == "dark":
         body_bg, header_bg, header_fg = "#0f172a", "#1e293b", "#f8fafc"
@@ -333,16 +417,22 @@ def _render_chat_html(
     width_px = 360 if case.compact else 460
     font_px = 12 if case.compact else 18
     pad_px = "7px 9px" if case.compact else "12px 14px"
-    wrap_style = (
-        f"transform: rotate({case.rotate_deg}deg); transform-origin: center center; margin: 14px;"
-        if case.rotate_deg
-        else ""
+    frame_styles = []
+    if case.rotate_deg:
+        frame_styles.append(f"transform: rotate({case.rotate_deg}deg); transform-origin: center center; margin: 16px;")
+    if case.blur_px:
+        frame_styles.append(f"filter: blur({case.blur_px}px);")
+    wrap_style = " ".join(frame_styles)
+    bg_css = (
+        "linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #172554 100%)"
+        if case.wallpaper
+        else body_bg
     )
 
     return f"""<!DOCTYPE html>
 <html lang="vi"><head><meta charset="utf-8" />
 <style>
-  body {{ margin: 0; background: {body_bg}; font-family: "Segoe UI", Arial, sans-serif; width: {width_px}px; }}
+  body {{ margin: 0; background: {bg_css}; font-family: "Segoe UI", Arial, sans-serif; width: {width_px}px; }}
   .frame {{ {wrap_style} }}
   .status-bar {{ background: {header_bg}; color: {header_fg}; font-size: 12px; padding: 6px 14px; display: flex; justify-content: space-between; }}
   .chat-header {{ background: {header_bg}; color: {header_fg}; padding: 8px 14px 12px; font-weight: 700; font-size: 16px; }}
@@ -354,6 +444,8 @@ def _render_chat_html(
   .msg.right {{ justify-content: flex-end; }}
   .bubble {{ background: {bub_l_bg}; color: {txt_fg}; padding: {pad_px}; border-radius: 12px; max-width: 92%; box-shadow: 0 1px 2px rgba(0,0,0,0.12); }}
   .msg.right .bubble {{ background: {bub_r_bg}; color: {txt_r_fg}; }}
+  .reply-quote {{ font-size: 12px; border-left: 3px solid #38bdf8; padding-left: 8px; margin-bottom: 6px; color: {meta_fg}; }}
+  .sticker-card {{ background: #fef3c7; color: #92400e; padding: 10px 14px; border-radius: 14px; font-weight: 700; font-size: 14px; }}
   .txt {{ font-size: {font_px}px; line-height: 1.45; }}
   .meta {{ font-size: 10px; color: {meta_fg}; margin-top: 4px; text-align: right; }}
   .msg.right .meta {{ color: {meta_r_fg}; }}

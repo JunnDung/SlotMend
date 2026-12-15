@@ -174,7 +174,7 @@ LOCATION_PATTERNS: list[re.Pattern[str]] = [
         r"(?:dời|zời|doi)\s*(?:quán|quan|địa\s*điểm|dia\s*diem|chỗ|chổ|cho|phòng|phong|venue|location)\s*(?:sang|qua|về|ve)\b|"
         r"(?:quay\s*lại|quay\s*lai|trở\s*lại|tro\s*lai|về\s*lại|ve\s*lai)\s+|"
         r"(?:qua|sang)\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|sảnh|sanh|cơ\s*sở)|"
-        r"(?:\d{1,2}(?::|h|g|\/)\d{0,2}\s*(?:trưa|sáng|chiều|tối)?\s*(?:ngày\s*\d{1,2}/\d{1,2})?\s+)(?:ở|o|tại|tai)\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|sảnh|sanh|cơ\s*sở)|"
+        r"(?:\d{1,2}(?::|h|g|\/)\d{0,2}\s*(?:trưa|sáng|chiều|tối)?\s*(?:ngày\s*\d{1,2}/\d{1,2})?\s+)(?:(?:ở|o|tại|tai)\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|sảnh|sanh|cơ\s*sở)|(?=(?:phòng|phong)\s+\d[A-Za-z0-9]*\b))|"
         r"(?:gặp|gap)\s*(?:nhau\s*)?(?:ở|tại|tai)\b|(?:họp|hop)\s*(?:ở|tại|tai)\b|(?:ăn|an)\s*(?:ở|tại|tai)\b|"
         r"(?:địa\s*điểm|dia\s*diem|venue)\s*(?:mới\s*|moi\s*)?(?:là|la|:))\s*"
         r"([^.,;!?\n]+)",
@@ -287,8 +287,10 @@ REJECTION_TURN_RE = re.compile(
 )
 
 CANCEL_POS_RE = re.compile(
-    r"\b(?:hủy|huỷ|hụy|huy|bỏ\s*kèo|bo\s*keo|bể\s*kèo|be\s*keo|bể\s*sô|be\s*so|"
+    r"\b(?:hủy|huỷ|hụy|bỏ\s*kèo|bo\s*keo|bể\s*kèo|be\s*keo|bể\s*sô|be\s*so|"
     r"xù\s*kèo|xu\s*keo|dẹp\s*kèo|dep\s*keo|cancel|"
+    r"(?:chot|ok|oke|da|xin|se|muon|se|quyet\s*dinh)\s+huy\b|"
+    r"huy\s+(?:lich|keo|buoi|hop|hen|cuoc|luon|nha|nhe|di|giup)\b|"
     r"(?:không|ko|khong|khum|hong|hông)\s*(?:họp|hop)\s*(?:nữa|nua)|(?:nghỉ|nghi)\s*(?:họp|hop)|"
     r"(?:khỏi|khoi)\s*(?:họp|hop)|(?:không|ko|khong|khum)\s*(?:đi|di)\s*(?:nữa|nua)|"
     r"(?:dừng|dung)\s*(?:buổi|buoi)|(?:hủy|huỷ|hụy|huy)\s*(?:lịch|lich))\b",
