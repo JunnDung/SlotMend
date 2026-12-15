@@ -62,8 +62,10 @@
     - `qwen3:1.7b` chỉ đạt **`17/55 (30.9%)`** resolved, `14/23` timely_ask, `45/56` wrong_field (`~1,166 ms`/ca) so với `rules_engine` **`55/55 (100%)`**, `23/23` timely_ask, `0/47` wrong_field (`0.48 ms`/ca). Đúng nguyên tắc khoa học: **bỏ ý định đưa mô hình nhỏ lên mặc định**, giữ `rules_engine` làm mặc định và ghi đủ số liệu + 3 nhóm lỗi trong [docs/BENCHMARK_REPORT.md](BENCHMARK_REPORT.md).
 30. **[ĐÃ XONG] Đồng bộ phát hành `v1.1.0`, `CHANGELOG.md` & quy trình tự động đóng gói kiểm chứng `SHA256SUMS.txt` (`scripts/prepare_release.py` + `scripts/prepare-release.ps1`) (`5101c40`):**
     - Đồng bộ phiên bản `1.1.0` trên `pyproject.toml`, `slotmend.__version__`, trình cài Windows và `CHANGELOG.md`; đóng gói kiểm chứng thực tế `wheel` (`0.12 MB`) + `sdist` (`1.14 MB`) + `slotmend-windows-portable.zip` (`21.61 MB`) kèm phát hiện lật 1 byte trong `tests/test_release_pipeline.py`.
-31. **[ĐÃ XONG] Duyệt đẩy lịch ngoài theo từng trường (`approved_fields`), chế độ `Dry-Run` (0 ghi) & nút Hoàn tác lịch ngoài trực tiếp trên giao diện (100% mock-tested):**
+31. **[ĐÃ XONG] Duyệt đẩy lịch ngoài theo từng trường (`approved_fields`), chế độ `Dry-Run` (0 ghi) & nút Hoàn tác lịch ngoài trực tiếp trên giao diện (100% mock-tested) (`98156c3`):**
     - Nâng ma trận 3 nhà cung cấp (`CalDAV` + `Google` + `Outlook`) từ `18/18` lên **`21/21 (100%)`**, chỉ đẩy đúng trường được chọn (giữ nguyên trường chưa chọn trên lịch gốc), thêm nút `Chạy thử (Dry-Run)` & `Hoàn tác lần đẩy gần nhất (If-Match)` được kiểm chứng E2E trên Chrome thật.
+32. **[ĐÃ XONG] Gắn nhãn đa lịch (`source_calendar`, schema `v5`) & ma trận xung đột `RRULE` phức tạp / DST Bắc–Nam bán cầu (`14/14`):**
+    - Hỗ trợ gắn nhãn nguồn lịch khi nhập (`?source_calendar=work`), lọc & thống kê xung đột liên lịch (`is_cross_calendar`), kiểm chứng `BYDAY=-1FR`, `BYDAY=2TU`, `BYSETPOS=-1`, `INTERVAL=2`, DST `Australia/Sydney` + `Europe/London` + `America/New_York` + `EXDATE`/`RECURRENCE-ID` và bảo toàn 100% qua `.smbak`.
 
 ## Còn mở cho giai đoạn tiếp theo
 

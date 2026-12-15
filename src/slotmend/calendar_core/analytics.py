@@ -46,11 +46,13 @@ def filter_events(
     recurring: bool | None = None,
     has_reminder: bool | None = None,
     timezone: str | None = None,
+    source_calendar: str | None = None,
 ) -> list[CalendarEvent]:
     """Filter calendar events using diacritic-insensitive Vietnamese search and structured facets."""
     q_folded = _fold_vi(q.strip()) if q and q.strip() else ""
     status_upper = status.strip().upper() if status and status.strip() else ""
     tz_clean = timezone.strip() if timezone and timezone.strip() else ""
+    cal_clean = source_calendar.strip().lower() if source_calendar and source_calendar.strip() else ""
 
     start_bound: date | None = None
     end_bound: date | None = None
@@ -70,6 +72,8 @@ def filter_events(
             if ev_has_rem != has_reminder:
                 continue
         if tz_clean and ev.timezone != tz_clean:
+            continue
+        if cal_clean and (ev.source_calendar or "default").lower() != cal_clean:
             continue
         if start_bound is not None or end_bound is not None:
             try:
@@ -92,6 +96,7 @@ def detect_calendar_conflicts(
     events: list[CalendarEvent],
     *,
     window_days: int = 30,
+    cross_calendar_only: bool = False,
 ) -> list[CalendarConflictPair]:
     """Detect all overlapping active occurrence pairs (including RRULE/EXDATE/RECURRENCE-ID/DST)."""
     active = [e for e in events if e.status != EventStatus.CANCELLED]
@@ -167,22 +172,34 @@ def detect_calendar_conflicts(
                 continue
             seen_pairs.add(dedup_key)
 
+            is_cross = (ev_a.source_calendar or "default") != (ev_b.source_calendar or "default")
+            if cross_calendar_only and not is_cross:
+                continue
+
             display_tz = s_a.tzinfo or UTC
             ov_start_local = ov_start_utc.astimezone(display_tz)
             ov_end_local = ov_end_utc.astimezone(display_tz)
+            cal_tag = (
+                f" [{ev_a.source_calendar} ↔ {ev_b.source_calendar}]"
+                if is_cross
+                else ""
+            )
             conflicts.append(
                 CalendarConflictPair(
                     event_a_id=ev_a.id,
                     event_a_uid=ev_a.uid,
                     event_a_summary=ev_a.summary,
+                    event_a_calendar=ev_a.source_calendar or "default",
                     event_b_id=ev_b.id,
                     event_b_uid=ev_b.uid,
                     event_b_summary=ev_b.summary,
+                    event_b_calendar=ev_b.source_calendar or "default",
+                    is_cross_calendar=is_cross,
                     overlap_start=ov_start_local.isoformat(),
                     overlap_end=ov_end_local.isoformat(),
                     overlap_minutes=ov_mins,
                     message=(
-                        f"'{ev_a.summary}' trùng {ov_mins} phút với '{ev_b.summary}' "
+                        f"'{ev_a.summary}' trùng {ov_mins} phút với '{ev_b.summary}'{cal_tag} "
                         f"({ov_start_local.strftime('%d/%m/%Y %H:%M')}–{ov_end_local.strftime('%H:%M')})."
                     ),
                 )
@@ -207,9 +224,12 @@ def compute_calendar_stats(
     total_seconds = 0.0
     by_weekday: dict[str, int] = {name: 0 for name in VN_WEEKDAYS}
     tz_set: set[str] = set()
+    calendars_count: dict[str, int] = {}
 
     for ev in active_events:
         tz_set.add(ev.timezone)
+        cal_key = ev.source_calendar or "default"
+        calendars_count[cal_key] = calendars_count.get(cal_key, 0) + 1
         try:
             st = datetime.fromisoformat(ev.start_at)
             en = datetime.fromisoformat(ev.end_at)
@@ -226,6 +246,7 @@ def compute_calendar_stats(
             busiest_weekday = f"{top_day} ({top_cnt} cuộc hẹn)"
 
     conflicts = detect_calendar_conflicts(events)
+    cross_count = sum(1 for c in conflicts if c.is_cross_calendar)
     active_revs = [r for r in revisions if not r.undone and r.action != "UNDO"]
 
     return CalendarStats(
@@ -240,7 +261,9 @@ def compute_calendar_stats(
         busiest_weekday=busiest_weekday,
         events_by_weekday=by_weekday,
         timezones_used=sorted(tz_set),
+        calendars_count=calendars_count,
         conflict_count=len(conflicts),
+        cross_calendar_conflict_count=cross_count,
         conflict_pairs=conflicts,
         active_revisions_count=len(active_revs),
         total_revisions_count=len(revisions),

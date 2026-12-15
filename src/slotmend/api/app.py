@@ -236,6 +236,7 @@ def create_app(
     async def import_calendar(
         file: Annotated[UploadFile, File(...)],
         default_timezone: str = "Asia/Ho_Chi_Minh",
+        source_calendar: str = "default",
     ) -> ImportResult:
         raw = await file.read()
         events, issues = parse_calendar_file_bytes(
@@ -243,7 +244,11 @@ def create_app(
             filename=file.filename or "calendar.ics",
             default_timezone=default_timezone,
         )
-        result = store.import_events(events, issues)
+        cal_tag = source_calendar.strip()[:48] or "default"
+        tagged_events = [
+            ev.model_copy(update={"source_calendar": cal_tag}) for ev in events
+        ]
+        result = store.import_events(tagged_events, issues)
         result.import_conflicts = detect_calendar_conflicts(store.list_events())
         logger.info(
             "calendar_import imported=%d updated=%d unchanged=%d unsupported=%d malformed=%d conflicts=%d",
@@ -314,6 +319,7 @@ def create_app(
         recurring: bool | None = None,
         has_reminder: bool | None = None,
         timezone: str | None = None,
+        source_calendar: str | None = None,
     ) -> list[CalendarEvent]:
         try:
             matched = filter_events(
@@ -325,6 +331,7 @@ def create_app(
                 recurring=recurring,
                 has_reminder=has_reminder,
                 timezone=timezone,
+                source_calendar=source_calendar,
             )
         except ValueError as exc:
             raise HTTPException(

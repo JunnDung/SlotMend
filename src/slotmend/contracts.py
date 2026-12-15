@@ -85,6 +85,7 @@ class CalendarEvent(BaseModel):
     relative_reminder_minutes: int | None = None
     fixed_reminders: list[FixedReminder] = Field(default_factory=list)
     has_explicit_timezone: bool = True
+    source_calendar: str = "default"
 
     def mutable_snapshot(self) -> dict[str, SnapshotValue]:
         """Return fields tracked for 3-way merge and safe undo."""
@@ -115,9 +116,12 @@ class CalendarConflictPair(BaseModel):
     event_a_id: str
     event_a_uid: str
     event_a_summary: str
+    event_a_calendar: str = "default"
     event_b_id: str
     event_b_uid: str
     event_b_summary: str
+    event_b_calendar: str = "default"
+    is_cross_calendar: bool = False
     overlap_start: str
     overlap_end: str
     overlap_minutes: int
@@ -138,7 +142,9 @@ class CalendarStats(BaseModel):
     busiest_weekday: str = ""
     events_by_weekday: dict[str, int] = Field(default_factory=dict)
     timezones_used: list[str] = Field(default_factory=list)
+    calendars_count: dict[str, int] = Field(default_factory=dict)
     conflict_count: int = 0
+    cross_calendar_conflict_count: int = 0
     conflict_pairs: list[CalendarConflictPair] = Field(default_factory=list)
     active_revisions_count: int = 0
     total_revisions_count: int = 0
