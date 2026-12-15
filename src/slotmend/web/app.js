@@ -882,6 +882,20 @@ function wireEvents() {
       await handleOcrImageFiles(imgs);
     }
   });
+  $("chat-textarea").addEventListener("paste", async (e) => {
+    const cd = e.clipboardData;
+    if (!cd) return;
+    const fromFiles = Array.from(cd.files || []).filter((f) => f && f.type.startsWith("image/"));
+    const fromItems = Array.from(cd.items || [])
+      .filter((it) => it && it.kind === "file" && it.type.startsWith("image/"))
+      .map((it) => it.getAsFile())
+      .filter(Boolean);
+    const imgs = fromFiles.length ? fromFiles : fromItems;
+    if (imgs.length) {
+      e.preventDefault();
+      await handleOcrImageFiles(imgs);
+    }
+  });
 
   $("btn-load-demo").addEventListener("click", async () => {
     try {

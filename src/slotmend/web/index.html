@@ -225,13 +225,15 @@
       </div>
 
       <form id="analyze-form" class="chat-form">
-        <label for="chat-textarea" class="field-label">Đoạn chat (dán thủ công)</label>
+        <label for="chat-textarea" class="field-label">Đoạn chat (dán chữ hoặc dán ảnh chụp Ctrl+V)</label>
         <textarea
           id="chat-textarea"
           rows="5"
+          aria-describedby="chat-paste-hint"
           placeholder="Ví dụ: Minh: Tối thứ Sáu ăn tối giữ 19h nhưng đổi sang Quán Bếp Xanh nhé."
           required
         ></textarea>
+        <small id="chat-paste-hint" class="field-hint">Hỗ trợ kéo thả hoặc dán ảnh chụp màn hình trực tiếp (Ctrl+V) để đọc OCR cục bộ 100%.</small>
 
         <div class="meta-grid">
           <div>
