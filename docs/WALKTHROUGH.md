@@ -26,7 +26,7 @@ flowchart LR
    - Dùng phím `/` để tìm nhanh cuộc hẹn theo tên, địa điểm hoặc ghi chú.
 3. **Đưa hội thoại vào SlotMend:**
    - Dán trực tiếp đoạn chat tiếng Việt (hỗ trợ viết tắt `t6`, `cn`, `7r`, gõ không dấu, dịch giờ tương đối `lùi lại 30 phút`, đa múi giờ `19h giờ Nhật`, khoảng giờ `19h–20h30`).
-   - Hoặc kéo-thả/chọn ảnh chụp màn hình chat điện thoại (**Nhập ảnh chat · OCR cục bộ** qua `qwen3-vl:2b` trên `127.0.0.1`), kiểm tra văn bản rồi bấm **Phân tích đề xuất (`Ctrl+Enter`)**.
+   - Hoặc **dán trực tiếp ảnh chụp màn hình bằng `Ctrl+V`** ngay trong ô chat (hoặc kéo-thả/chọn tới 4 ảnh liên tiếp để ghép — OCR chạy **cục bộ 100%** qua Windows WinRT / Tesseract / Ollama Vision trên `127.0.0.1`), kiểm tra văn bản rồi bấm **Phân tích đề xuất (`Ctrl+Enter`)**.
 4. **Duyệt thay đổi minh bạch:**
    - Kiểm tra từng dòng **ĐỔI / GIỮ / CẦN HỎI**, ngày tuyệt đối cạnh thứ trong tuần (`Thứ Sáu, 18/12/2026 19:00`), câu chat trích dẫn nguyên văn và cảnh báo xung đột lịch.
    - Bấm **Duyệt & Lưu (`Alt+A`)**. Nếu bạn vừa sửa trường khác song song, SlotMend mở **Bảng gộp 3 chiều** để xác nhận trước khi lưu; nếu đụng cùng trường, SlotMend dừng an toàn.
@@ -61,7 +61,7 @@ flowchart LR
 ## 4. Đóng gói & cài đặt độc lập trên Windows (không cần Python, không cần Admin)
 
 ```powershell
-# Đóng gói bản portable khởi động nhanh (19.95 MB zip kèm AES-256-GCM, khởi động trung vị ~1.17s)
+# Đóng gói bản portable khởi động nhanh (~20.0 MB zip kèm AES-256-GCM, khởi động trung vị ~1.17s, 19/19 smoke PASS)
 .\scripts\build-windows-exe.ps1 -Mode onedir
 
 # Cài bản portable vào %LOCALAPPDATA%\SlotMend (tùy chọn -AutoStart để bật chạy nền localhost + nhắc việc cục bộ, mặc định TẮT)

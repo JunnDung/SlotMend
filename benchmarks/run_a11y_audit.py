@@ -650,6 +650,76 @@ def _audit_page(page: Page, base_url: str) -> list[A11yCheck]:
         )
     )
 
+    # Check 25: Reminder Snooze/Dismiss buttons inside #reminders-details meet >=36px touch target, aria-label, WCAG AA contrast & 0px @ 360px
+    page.locator("#chat-textarea").fill("Minh: Ăn tối nhóm sản phẩm giữ 19h nhé, nhớ rời nhà trước 30 phút.")
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => document.getElementById('field-changes-list').textContent.includes('Nhắc việc')"
+        " || document.getElementById('field-changes-list').textContent.includes('30')"
+    )
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        "() => document.getElementById('event-list').textContent.includes('Nhắc tương đối: -30p')"
+    )
+    rem_details = page.locator("#reminders-details")
+    if rem_details.get_attribute("open") is None:
+        rem_details.locator("summary").click()
+    page.locator("#reminder-list .btn-rem-snooze").first.wait_for(state="visible")
+    rem_ui = page.evaluate(
+        """() => {
+            const sn = document.querySelector('.btn-rem-snooze');
+            const dm = document.querySelector('.btn-rem-dismiss');
+            return {
+                snoozeH: sn ? Math.round(sn.getBoundingClientRect().height) : 0,
+                snoozeLabel: sn ? (sn.getAttribute('aria-label') || '') : '',
+                dismissH: dm ? Math.round(dm.getBoundingClientRect().height) : 0,
+                dismissLabel: dm ? (dm.getAttribute('aria-label') || '') : '',
+            };
+        }"""
+    )
+    c_rem = page.evaluate(CONTRAST_JS)
+    page.set_viewport_size({"width": 360, "height": 800})
+    page.wait_for_timeout(80)
+    rem_overflow = int(page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth"))
+    page.set_viewport_size({"width": 1280, "height": 860})
+    checks.append(
+        A11yCheck(
+            "a11y_25_reminder_snooze_dismiss_aria_touch_contrast_360px",
+            rem_ui["snoozeH"] >= 36
+            and rem_ui["dismissH"] >= 36
+            and bool(rem_ui["snoozeLabel"])
+            and bool(rem_ui["dismissLabel"])
+            and len(c_rem["issues"]) == 0
+            and rem_overflow <= 0,
+            f"{rem_ui} low_contrast={len(c_rem['issues'])} overflow_360px={rem_overflow}px",
+        )
+    )
+
+    # Check 26: Chat textarea aria-describedby links to visible Ctrl+V local OCR paste hint with WCAG AA contrast
+    paste_ui = page.evaluate(
+        """() => {
+            const ta = document.getElementById('chat-textarea');
+            const hintId = ta ? (ta.getAttribute('aria-describedby') || '') : '';
+            const hintEl = hintId ? document.getElementById(hintId) : null;
+            return {
+                hintId,
+                visible: Boolean(hintEl && hintEl.offsetParent !== null),
+                hasCtrlV: Boolean(hintEl && hintEl.textContent && hintEl.textContent.includes('Ctrl+V')),
+                textLen: hintEl && hintEl.textContent ? hintEl.textContent.trim().length : 0,
+            };
+        }"""
+    )
+    checks.append(
+        A11yCheck(
+            "a11y_26_chat_paste_ocr_describedby_hint",
+            paste_ui["hintId"] == "chat-paste-hint"
+            and paste_ui["visible"] is True
+            and paste_ui["hasCtrlV"] is True
+            and paste_ui["textLen"] >= 20,
+            str(paste_ui),
+        )
+    )
+
     return checks
 
 

@@ -104,6 +104,7 @@ slotmend analyze --text "Minh: Đổi sang 15h30 nhé" --batch     # Xem trướ
 slotmend export ban-sao.csv --format csv                       # Xuất bản sao .ics / .csv (UTF-8 BOM) / .json
 slotmend export-itip --uid demo-dinner-fri@slotmend.local      # Xuất gói cập nhật chuẩn RFC 5546 iTIP (.ics)
 slotmend inspect-itip invite-update.ics                        # Xem diff gói iTIP gửi tới (lưu cần --apply --yes)
+slotmend reminders --within-minutes 1440 --json                # Xem, tạm hoãn (--snooze) hoặc đánh dấu xong (--dismiss) nhắc việc
 slotmend backup export backup.smbak                            # Sao lưu mã hóa AES-256-GCM (mật khẩu qua env/prompt)
 ```
 
