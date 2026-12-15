@@ -1509,6 +1509,7 @@ function wireEvents() {
         body: JSON.stringify({
           event_id: rec.event_id,
           resolution: "merge_and_push",
+          expected_live_etag: rec.live_remote_etag || null,
           dry_run: true,
           username: provider === "caldav" ? $("caldav-user-input").value.trim() || null : null,
           password: provider === "caldav" ? $("caldav-pass-input").value || null : null,
@@ -1532,6 +1533,7 @@ function wireEvents() {
         body: JSON.stringify({
           event_id: rec.event_id,
           resolution: "merge_and_push",
+          expected_live_etag: rec.live_remote_etag || null,
           allow_write: $("caldav-allow-write").checked,
           confirm_merge: true,
           dry_run: false,
@@ -1548,6 +1550,8 @@ function wireEvents() {
         $("caldav-allow-write").checked = false;
         syncRemotePushButton();
         await refreshEventsAndRevisions();
+      } else if (res.status === "CONFLICT_STOPPED") {
+        renderRemoteReconcile(res);
       }
     } catch (err) {
       showToast(`Lỗi gộp 3 chiều & đẩy: ${err.message}`);
@@ -1579,6 +1583,44 @@ function wireEvents() {
       }
     } catch (err) {
       showToast(`Lỗi kéo bản lịch ngoài: ${err.message}`);
+    }
+  });
+
+  $("btn-remote-queue-reconcile-preview")?.addEventListener("click", async () => {
+    const provider = $("remote-provider-select").value;
+    try {
+      const qRec = await apiJson("/api/integrations/queue/reconcile-preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider,
+          username: provider === "caldav" ? $("caldav-user-input").value.trim() || null : null,
+          password: provider === "caldav" ? $("caldav-pass-input").value || null : null,
+          bearer_token: provider !== "caldav" ? $("remote-bearer-input").value.trim() || null : null,
+        }),
+      });
+      $("remote-queue-summary").textContent =
+        `Quét 3 chiều (${provider}, 0 ghi): đẩy thẳng ${qRec.fast_forward_count} · gộp an toàn ${qRec.safe_merge_count} · xung đột ${qRec.conflict_count} · đã xóa ngoài ${qRec.remote_deleted_count}.`;
+      const labels = {
+        FAST_FORWARD_PUSH: "Đẩy thẳng",
+        SAFE_MERGE_AVAILABLE: "Gộp 3 chiều an toàn",
+        CONFLICT_STOPPED: "Xung đột dừng",
+        REMOTE_DELETED: "Đã xóa trên lịch ngoài",
+        UP_TO_DATE: "Khớp",
+      };
+      $("remote-queue-list").innerHTML = qRec.items.length
+        ? qRec.items
+            .map(
+              (it) => `<div class="change-row">
+                <div><strong>${escapeHtml(it.event_id)}</strong> · <span class="badge">${escapeHtml(labels[it.status] || it.status)}</span></div>
+                <div class="event-meta">Lịch ngoài đổi: ${escapeHtml((it.remote_changed_fields || []).join(", ") || "—")} · Cục bộ đổi: ${escapeHtml((it.local_changed_fields || []).join(", ") || "—")}</div>
+              </div>`
+            )
+            .join("")
+        : `<div class="event-meta">Tất cả sự kiện liên kết đã đồng bộ.</div>`;
+      $("remote-queue-panel").classList.remove("hidden");
+    } catch (err) {
+      showToast(`Lỗi quét trôi dạt hàng đợi: ${err.message}`);
     }
   });
 

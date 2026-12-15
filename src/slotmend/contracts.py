@@ -701,6 +701,67 @@ class RemoteReconcileResult(BaseModel):
     message: str = ""
 
 
+class RemoteQueueReconcilePreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    provider: str | None = None
+    username: str | None = None
+    password: str | None = None
+    bearer_token: str | None = None
+    token_file: str | None = None
+    allow_insecure_http: bool = False
+
+
+class RemoteQueueReconcilePreviewResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    total_linked: int = 0
+    checked_count: int = 0
+    fast_forward_count: int = 0
+    safe_merge_count: int = 0
+    conflict_count: int = 0
+    remote_deleted_count: int = 0
+    up_to_date_count: int = 0
+    items: list[RemoteReconcileResult] = Field(default_factory=list)
+
+
+class RemoteQueueReconcilePushItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: str
+    approved_fields: list[str] | None = None
+    expected_live_etag: str | None = None
+    allow_safe_merge: bool = False
+
+
+class RemoteQueueReconcilePushRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[RemoteQueueReconcilePushItem] = Field(default_factory=list)
+    allow_write: bool = False
+    confirm_merge: bool = False
+    dry_run: bool = False
+    stop_on_conflict: bool = False
+    username: str | None = None
+    password: str | None = None
+    bearer_token: str | None = None
+    token_file: str | None = None
+    allow_insecure_http: bool = False
+
+
+class RemoteQueueReconcilePushResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    batch_id: str
+    dry_run: bool = False
+    pushed_count: int = 0
+    dry_run_count: int = 0
+    conflict_count: int = 0
+    remote_deleted_count: int = 0
+    rejected_count: int = 0
+    results: list[RemoteReconcileResult] = Field(default_factory=list)
+
+
 class ScheduledReminder(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
