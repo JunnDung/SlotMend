@@ -14,6 +14,7 @@ const state = {
   lastShortcutsTrigger: null,
   lastEditEventId: null,
   lastRemotePreview: null,
+  lastRemoteReconcile: null,
   lastRemotePushId: null,
 };
 
@@ -1191,6 +1192,16 @@ function wireEvents() {
       rbBtn.disabled = !canRb;
       rbBtn.setAttribute("aria-disabled", canRb ? "false" : "true");
     }
+    const recMergeBtn = $("btn-remote-reconcile-merge");
+    if (recMergeBtn) {
+      const rec = state.lastRemoteReconcile;
+      const canMerge =
+        Boolean(rec) &&
+        (rec.status === "SAFE_MERGE_AVAILABLE" || rec.status === "FAST_FORWARD_PUSH") &&
+        $("caldav-allow-write").checked;
+      recMergeBtn.disabled = !canMerge;
+      recMergeBtn.setAttribute("aria-disabled", canMerge ? "false" : "true");
+    }
   }
 
   $("remote-provider-select").addEventListener("change", syncRemoteProviderFields);
@@ -1358,6 +1369,164 @@ function wireEvents() {
       }
     } catch (err) {
       showToast(`Lỗi hoàn tác lịch ngoài: ${err.message}`);
+    }
+  });
+
+  function renderRemoteReconcile(res) {
+    state.lastRemoteReconcile = res;
+    $("remote-reconcile-summary").textContent = `[${res.status}] ${res.message}`;
+    const fields = Array.from(
+      new Set([
+        ...(res.remote_changed_fields || []),
+        ...(res.local_changed_fields || []),
+        ...(res.conflicting_fields || []),
+      ])
+    );
+    if (fields.length > 0) {
+      const rows = fields
+        .map((f) => {
+          const isConf = (res.conflicting_fields || []).includes(f);
+          const tag = isConf ? " (XUNG ĐỘT)" : "";
+          return `
+            <tr>
+              <td><strong>${escapeHtml((FIELD_LABELS[f] || f) + tag)}</strong></td>
+              <td>${escapeHtml(formatSnapshotValue(f, (res.base_snapshot || {})[f]))}</td>
+              <td>${escapeHtml(formatSnapshotValue(f, (res.live_remote_snapshot || {})[f]))}</td>
+              <td>${escapeHtml(formatSnapshotValue(f, (res.local_snapshot || {})[f]))}</td>
+              <td><strong>${escapeHtml(formatSnapshotValue(f, (res.merged_snapshot || {})[f]))}</strong></td>
+            </tr>`;
+        })
+        .join("");
+      $("remote-reconcile-table-wrap").innerHTML = `
+        <table class="merge-table">
+          <thead>
+            <tr><th>Trường</th><th>Đồng bộ trước</th><th>Lịch ngoài</th><th>Cục bộ</th><th>Bản gộp</th></tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      `;
+    } else {
+      $("remote-reconcile-table-wrap").innerHTML = `<p class="event-meta">Không có sai khác 3 chiều nào.</p>`;
+    }
+    $("remote-reconcile-panel").classList.remove("hidden");
+    syncRemotePushButton();
+  }
+
+  function getRemoteTargetEventId() {
+    if (state.lastRemotePreview && state.lastRemotePreview.event_id) {
+      return state.lastRemotePreview.event_id;
+    }
+    const activeRev = state.revisions.find((r) => !r.undone && r.action !== "UNDO");
+    return activeRev ? activeRev.event_id : null;
+  }
+
+  $("btn-remote-reconcile-preview").addEventListener("click", async () => {
+    const evId = getRemoteTargetEventId();
+    if (!evId) {
+      showToast("Chưa có cuộc hẹn vừa sửa nào để kiểm tra trôi dạt 3 chiều.");
+      return;
+    }
+    const provider = $("remote-provider-select").value;
+    try {
+      const res = await apiJson("/api/integrations/push/reconcile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          event_id: evId,
+          resolution: "preview",
+          username: provider === "caldav" ? $("caldav-user-input").value.trim() || null : null,
+          password: provider === "caldav" ? $("caldav-pass-input").value || null : null,
+          bearer_token: provider !== "caldav" ? $("remote-bearer-input").value.trim() || null : null,
+        }),
+      });
+      renderRemoteReconcile(res);
+      showToast(res.message);
+    } catch (err) {
+      showToast(`Lỗi kiểm tra trôi dạt 3 chiều: ${err.message}`);
+    }
+  });
+
+  $("btn-remote-reconcile-dryrun").addEventListener("click", async () => {
+    const rec = state.lastRemoteReconcile;
+    if (!rec) return;
+    const provider = rec.provider || $("remote-provider-select").value;
+    try {
+      const res = await apiJson("/api/integrations/push/reconcile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          event_id: rec.event_id,
+          resolution: "merge_and_push",
+          dry_run: true,
+          username: provider === "caldav" ? $("caldav-user-input").value.trim() || null : null,
+          password: provider === "caldav" ? $("caldav-pass-input").value || null : null,
+          bearer_token: provider !== "caldav" ? $("remote-bearer-input").value.trim() || null : null,
+        }),
+      });
+      showToast(res.message);
+    } catch (err) {
+      showToast(`Lỗi chạy thử gộp 3 chiều: ${err.message}`);
+    }
+  });
+
+  $("btn-remote-reconcile-merge").addEventListener("click", async () => {
+    const rec = state.lastRemoteReconcile;
+    if (!rec) return;
+    const provider = rec.provider || $("remote-provider-select").value;
+    try {
+      const res = await apiJson("/api/integrations/push/reconcile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          event_id: rec.event_id,
+          resolution: "merge_and_push",
+          allow_write: $("caldav-allow-write").checked,
+          confirm_merge: true,
+          dry_run: false,
+          username: provider === "caldav" ? $("caldav-user-input").value.trim() || null : null,
+          password: provider === "caldav" ? $("caldav-pass-input").value || null : null,
+          bearer_token: provider !== "caldav" ? $("remote-bearer-input").value.trim() || null : null,
+        }),
+      });
+      showToast(res.message);
+      if (res.status === "MERGED_AND_PUSHED") {
+        state.lastRemotePushId = res.push_id || null;
+        state.lastRemoteReconcile = null;
+        $("remote-reconcile-panel").classList.add("hidden");
+        $("caldav-allow-write").checked = false;
+        syncRemotePushButton();
+        await refreshEventsAndRevisions();
+      }
+    } catch (err) {
+      showToast(`Lỗi gộp 3 chiều & đẩy: ${err.message}`);
+    }
+  });
+
+  $("btn-remote-reconcile-accept").addEventListener("click", async () => {
+    const rec = state.lastRemoteReconcile;
+    if (!rec) return;
+    const provider = rec.provider || $("remote-provider-select").value;
+    try {
+      const res = await apiJson("/api/integrations/push/reconcile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          event_id: rec.event_id,
+          resolution: "accept_remote",
+          username: provider === "caldav" ? $("caldav-user-input").value.trim() || null : null,
+          password: provider === "caldav" ? $("caldav-pass-input").value || null : null,
+          bearer_token: provider !== "caldav" ? $("remote-bearer-input").value.trim() || null : null,
+        }),
+      });
+      showToast(res.message);
+      if (res.proposal) {
+        state.batchProposals = [];
+        state.activeBatchIndex = 0;
+        renderBatchProposalTabs();
+        renderProposal(res.proposal);
+      }
+    } catch (err) {
+      showToast(`Lỗi kéo bản lịch ngoài: ${err.message}`);
     }
   });
 

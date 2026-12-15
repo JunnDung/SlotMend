@@ -151,7 +151,22 @@
           <div class="btn-row">
             <button id="btn-caldav-pull" type="submit" class="btn btn-secondary btn-small">Tải lịch (Chỉ đọc)</button>
             <button id="btn-remote-preview-push" type="button" class="btn btn-secondary btn-small">Xem diff cuộc hẹn vừa sửa</button>
+            <button id="btn-remote-reconcile-preview" type="button" class="btn btn-secondary btn-small">Kiểm tra trôi dạt 3 chiều</button>
             <button id="btn-remote-queue-preview" type="button" class="btn btn-secondary btn-small">Hàng đợi nhiều lịch</button>
+          </div>
+
+          <div id="remote-reconcile-panel" class="remote-diff-panel hidden" role="region" aria-label="Kiểm tra xung đột đồng bộ 3 chiều với lịch ngoài">
+            <div id="remote-reconcile-summary" class="event-meta"></div>
+            <div id="remote-reconcile-table-wrap" class="table-scroll"></div>
+            <div class="btn-row">
+              <button id="btn-remote-reconcile-dryrun" type="button" class="btn btn-secondary btn-small">Chạy thử gộp (Dry-Run)</button>
+              <button id="btn-remote-reconcile-merge" type="button" class="btn btn-primary btn-small" disabled aria-disabled="true">
+                Gộp 3 chiều &amp; Đẩy (If-Match)
+              </button>
+              <button id="btn-remote-reconcile-accept" type="button" class="btn btn-secondary btn-small">
+                Kéo bản lịch ngoài về xem duyệt
+              </button>
+            </div>
           </div>
 
           <div id="remote-queue-panel" class="remote-diff-panel hidden" role="region" aria-label="Hàng đợi đồng bộ nhiều lịch ngoài">
@@ -165,9 +180,6 @@
           <div id="remote-diff-panel" class="remote-diff-panel hidden" role="region" aria-label="Xem trước thay đổi đẩy lên lịch ngoài">
             <div id="remote-diff-summary" class="event-meta"></div>
             <div id="remote-diff-table-wrap" class="table-scroll"></div>
-            <label class="field-label">
-              <input id="caldav-allow-write" type="checkbox" /> Tôi xác nhận cho phép ghi ngược bản đã duyệt (mặc định chỉ đọc)
-            </label>
             <div class="btn-row">
               <button id="btn-remote-dryrun" type="button" class="btn btn-secondary btn-small">Chạy thử (Dry-Run)</button>
               <button id="btn-caldav-push-last" type="button" class="btn btn-primary btn-small" disabled aria-disabled="true">
@@ -175,6 +187,10 @@
               </button>
             </div>
           </div>
+
+          <label class="field-label">
+            <input id="caldav-allow-write" type="checkbox" /> Tôi xác nhận cho phép ghi ngược bản đã duyệt (mặc định chỉ đọc)
+          </label>
 
           <div class="btn-row">
             <button id="btn-remote-rollback-last" type="button" class="btn btn-secondary btn-small" disabled aria-disabled="true">

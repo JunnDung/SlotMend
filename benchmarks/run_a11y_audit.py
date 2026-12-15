@@ -598,6 +598,58 @@ def _audit_page(page: Page, base_url: str) -> list[A11yCheck]:
         )
     )
 
+    # Check 23: Remote 3-way drift reconcile controls (read-only default, disabled merge button, >=36px, 0px @ 360px)
+    rec_ui = page.evaluate(
+        """() => {
+            const btn = document.getElementById('btn-remote-reconcile-preview');
+            const mBtn = document.getElementById('btn-remote-reconcile-merge');
+            const panel = document.getElementById('remote-reconcile-panel');
+            return {
+                btnH: btn ? Math.round(btn.getBoundingClientRect().height) : 0,
+                mergeDisabled: mBtn ? mBtn.disabled : false,
+                mergeAriaDisabled: mBtn ? mBtn.getAttribute('aria-disabled') : '',
+                panelRole: panel ? panel.getAttribute('role') : '',
+                panelLabel: panel ? (panel.getAttribute('aria-label') || '') : '',
+            };
+        }"""
+    )
+    page.set_viewport_size({"width": 360, "height": 800})
+    page.wait_for_timeout(80)
+    rec_overflow = int(page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth"))
+    page.set_viewport_size({"width": 1280, "height": 860})
+    checks.append(
+        A11yCheck(
+            "a11y_23_remote_3way_reconcile_controls_aria_touch_360px",
+            rec_ui["btnH"] >= 36
+            and rec_ui["mergeDisabled"] is True
+            and rec_ui["mergeAriaDisabled"] == "true"
+            and rec_ui["panelRole"] == "region"
+            and bool(rec_ui["panelLabel"])
+            and rec_overflow <= 0,
+            f"{rec_ui} overflow_360px={rec_overflow}px",
+        )
+    )
+
+    # Check 24: Demo preset selector exposes all >=7 presets with non-empty Vietnamese labels
+    preset_ui = page.evaluate(
+        """() => {
+            const sel = document.getElementById('demo-preset-select');
+            const opts = sel ? Array.from(sel.options).filter((o) => o.value) : [];
+            return {
+                count: opts.length,
+                allLabeled: opts.every((o) => o.textContent.trim().length >= 10),
+                ariaLabel: sel ? (sel.getAttribute('aria-label') || '') : '',
+            };
+        }"""
+    )
+    checks.append(
+        A11yCheck(
+            "a11y_24_demo_presets_selector_accessible_labels",
+            preset_ui["count"] >= 7 and preset_ui["allLabeled"] is True and bool(preset_ui["ariaLabel"]),
+            str(preset_ui),
+        )
+    )
+
     return checks
 
 
