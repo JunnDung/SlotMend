@@ -1,4 +1,4 @@
-"""14-scenario RFC 5546 iTIP compliance, safety & zero-duplicate round-trip benchmark."""
+"""24-scenario RFC 5546 iTIP bidirectional (outbound + inbound diff/guard/CLI) benchmark."""
 
 from __future__ import annotations
 
@@ -14,9 +14,18 @@ from icalendar import Calendar
 
 from slotmend.api.app import create_app
 from slotmend.calendar_core.ics_codec import parse_ics_bytes
-from slotmend.calendar_core.itip import build_itip_message
+from slotmend.calendar_core.itip import build_itip_message, inspect_itip_to_proposal
 from slotmend.calendar_core.store import CalendarStore
-from slotmend.contracts import CalendarEvent, EventStatus, FixedReminder
+from slotmend.cli import main as cli_main
+from slotmend.contracts import (
+    ApplyStatus,
+    CalendarEvent,
+    EventStatus,
+    FieldKind,
+    FixedReminder,
+    ProposalOutcome,
+    UndoStatus,
+)
 
 
 def _ev(
@@ -267,6 +276,207 @@ def run_itip_benchmark() -> dict[str, Any]:
         finally:
             api_log.removeHandler(h)
 
+    # 15. Inbound METHOD:REQUEST -> Proposal -> atomic apply -> idempotent re-apply -> undo
+    def c15() -> str:
+        with tempfile.TemporaryDirectory() as tmp:
+            store = CalendarStore(Path(tmp) / "in15.db")
+            try:
+                orig = _ev(location="Quán Cũ", sequence=1)
+                store.import_events([orig], [])
+                updated = orig.model_copy(
+                    update={
+                        "start_at": "2026-12-18T20:00:00+07:00",
+                        "end_at": "2026-12-18T22:00:00+07:00",
+                        "location": "Quán Tre Xanh",
+                        "sequence": 2,
+                    }
+                )
+                itip = build_itip_message(updated, method="REQUEST")
+                prop = inspect_itip_to_proposal(itip.ics_content.encode("utf-8"), store.list_events())
+                assert prop.outcome == ProposalOutcome.PROPOSE_UPDATE
+                changed = {fc.field for fc in prop.field_changes if fc.kind == FieldKind.CHANGE}
+                assert changed == {"start_at", "end_at", "location"}
+                store.save_proposal(prop)
+                r1 = store.apply_proposal(prop.proposal_id)
+                assert r1.status == ApplyStatus.APPLIED
+                r2 = store.apply_proposal(prop.proposal_id)
+                assert r2.status == ApplyStatus.ALREADY_APPLIED
+                assert len(store.list_events()) == 1
+                u = store.undo_revision(r1.revision_id or "")
+                assert u.status == UndoStatus.UNDONE
+                restored = store.list_events()[0]
+                assert restored.location == "Quán Cũ" and restored.start_at == orig.start_at
+                return "inbound_request_apply_idempotent_undo=ok"
+            finally:
+                store.close()
+
+    # 16. Inbound METHOD:CANCEL requires explicit approval (PROPOSE_CANCEL, never auto-deletes)
+    def c16() -> str:
+        orig = _ev(sequence=1)
+        cancelled_msg = build_itip_message(orig.model_copy(update={"status": EventStatus.CANCELLED, "sequence": 2}))
+        prop = inspect_itip_to_proposal(cancelled_msg.ics_content.encode("utf-8"), [orig])
+        assert prop.outcome == ProposalOutcome.PROPOSE_CANCEL
+        status_fc = next(fc for fc in prop.field_changes if fc.field == "status")
+        assert status_fc.kind == FieldKind.CHANGE and status_fc.after == "CANCELLED"
+        return "inbound_cancel_approval_required=ok"
+
+    # 17. Inbound METHOD:COUNTER preserves attendee COMMENT evidence + counter warning
+    def c17() -> str:
+        orig = _ev(sequence=2)
+        counter_ics = (
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//VN\r\nMETHOD:COUNTER\r\n"
+            "BEGIN:VEVENT\r\n"
+            f"UID:{orig.uid}\r\n"
+            "SEQUENCE:2\r\n"
+            "DTSTAMP:20261215T100000Z\r\n"
+            "DTSTART:20261218T133000Z\r\n"
+            "DTEND:20261218T153000Z\r\n"
+            f"SUMMARY:{orig.summary}\r\n"
+            f"LOCATION:{orig.location}\r\n"
+            "COMMENT:Đề xuất lùi 20h30 cho đỡ kẹt xe\r\n"
+            "END:VEVENT\r\nEND:VCALENDAR\r\n"
+        )
+        prop = inspect_itip_to_proposal(counter_ics.encode("utf-8"), [orig])
+        assert prop.outcome == ProposalOutcome.PROPOSE_UPDATE
+        assert any("METHOD:COUNTER" in w for w in prop.warnings)
+        start_fc = next(fc for fc in prop.field_changes if fc.field == "start_at")
+        assert start_fc.kind == FieldKind.CHANGE
+        assert any("kẹt xe" in ev.quote for ev in start_fc.evidence)
+        return "inbound_counter_comment=ok"
+
+    # 18. RFC 5546 §2.1.4 stale SEQUENCE (< current) rejected safely as NO_CHANGE
+    def c18() -> str:
+        local = _ev(location="Quán Đã Chốt Mới", sequence=4)
+        stale_ev = local.model_copy(update={"location": "Quán Cũ Từ Tuần Trước", "sequence": 2})
+        stale_msg = build_itip_message(stale_ev, method="REQUEST")
+        prop = inspect_itip_to_proposal(stale_msg.ics_content.encode("utf-8"), [local])
+        assert prop.outcome == ProposalOutcome.NO_CHANGE
+        assert any("STALE_ITIP_SEQUENCE" in w for w in prop.warnings)
+        return "stale_sequence_guarded=ok"
+
+    # 19. Unknown UID NEVER auto-creates a new event (returns NEEDS_CLARIFICATION)
+    def c19() -> str:
+        existing = _ev(uid="known@slotmend.local")
+        unknown = _ev(uid="stranger-99@slotmend.local")
+        msg = build_itip_message(unknown, method="REQUEST")
+        prop = inspect_itip_to_proposal(msg.ics_content.encode("utf-8"), [existing])
+        assert prop.outcome == ProposalOutcome.NEEDS_CLARIFICATION
+        assert "ITIP_UNKNOWN_UID" in prop.clarification_reasons
+        return "unknown_uid_no_autocreate=ok"
+
+    # 20. Inbound update targeting recurring RRULE master without RECURRENCE-ID is blocked
+    def c20() -> str:
+        master = _ev(uid="weekly@slotmend.local", is_recurring=True, rrule="FREQ=WEEKLY;BYDAY=FR", sequence=1)
+        raw_ics = (
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nMETHOD:REQUEST\r\n"
+            "BEGIN:VEVENT\r\nUID:weekly@slotmend.local\r\nSEQUENCE:2\r\n"
+            "DTSTART:20261218T130000Z\r\nDTEND:20261218T140000Z\r\n"
+            "SUMMARY:Giao ban\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        )
+        prop = inspect_itip_to_proposal(raw_ics.encode("utf-8"), [master])
+        assert prop.outcome == ProposalOutcome.NEEDS_CLARIFICATION
+        assert "UNSUPPORTED_RECURRING" in prop.clarification_reasons
+        return "inbound_recurring_blocked=ok"
+
+    # 21. Inbound METHOD:REQUEST colliding with another event reports conflict + free slots
+    def c21() -> str:
+        target = _ev(uid="t-conf@slotmend.local", start_at="2026-12-18T14:00:00+07:00", end_at="2026-12-18T15:00:00+07:00", sequence=1)
+        other = _ev(uid="other-conf@slotmend.local", summary="Họp khách hàng", start_at="2026-12-18T16:00:00+07:00", end_at="2026-12-18T17:00:00+07:00", sequence=1)
+        moved = target.model_copy(update={"start_at": "2026-12-18T16:15:00+07:00", "end_at": "2026-12-18T17:15:00+07:00", "sequence": 2})
+        msg = build_itip_message(moved, method="REQUEST")
+        prop = inspect_itip_to_proposal(msg.ics_content.encode("utf-8"), [target, other])
+        assert prop.outcome == ProposalOutcome.PROPOSE_UPDATE
+        assert len(prop.conflicts) == 1
+        assert prop.conflicts[0].conflicting_event_uid == other.uid
+        assert len(prop.alternative_slots) >= 1
+        assert prop.suggested_reply_vi is not None
+        return f"conflicts={len(prop.conflicts)}, alt_slots={len(prop.alternative_slots)}"
+
+    # 22. Equivalent instant in UTC (Z) vs local (+07:00) produces NO_CHANGE (0 false diffs)
+    def c22() -> str:
+        local = _ev(start_at="2026-12-18T19:00:00+07:00", end_at="2026-12-18T21:00:00+07:00", sequence=2)
+        utc_same = (
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nMETHOD:REQUEST\r\n"
+            "BEGIN:VEVENT\r\n"
+            f"UID:{local.uid}\r\nSEQUENCE:2\r\n"
+            "DTSTART:20261218T120000Z\r\nDTEND:20261218T140000Z\r\n"
+            f"SUMMARY:{local.summary}\r\nLOCATION:{local.location}\r\n"
+            "END:VEVENT\r\nEND:VCALENDAR\r\n"
+        )
+        prop = inspect_itip_to_proposal(utc_same.encode("utf-8"), [local])
+        assert prop.outcome == ProposalOutcome.NO_CHANGE
+        return "tz_equivalent_no_false_diff=ok"
+
+    # 23. API POST /api/calendar/inspect-itip + /apply E2E + zero PII in API logs
+    def c23() -> str:
+        log_buf: list[str] = []
+
+        class _H2(logging.Handler):
+            def emit(self, record: logging.LogRecord) -> None:
+                log_buf.append(self.format(record))
+
+        api_log = logging.getLogger("slotmend.api")
+        h2 = _H2()
+        api_log.addHandler(h2)
+        api_log.setLevel(logging.INFO)
+        try:
+            with tempfile.TemporaryDirectory() as tmp, TestClient(create_app(db_path=Path(tmp) / "api23.db")) as c:
+                c.post("/api/calendar/load-demo")
+                normal = next(e for e in c.get("/api/events").json() if not e["is_recurring"])
+                ev_obj = CalendarEvent.model_validate(normal)
+                moved = ev_obj.model_copy(update={"location": "Quán Riêng Tư 999", "sequence": ev_obj.sequence + 1})
+                itip = build_itip_message(moved, comment="Ghi chú riêng tư 888")
+                r_ins = c.post("/api/calendar/inspect-itip", json={"ics_content": itip.ics_content})
+                assert r_ins.status_code == 200
+                prop_body = r_ins.json()
+                assert prop_body["outcome"] == "PROPOSE_UPDATE"
+                r_app = c.post("/api/proposals/apply", json={"proposal_id": prop_body["proposal_id"]})
+                assert r_app.status_code == 200 and r_app.json()["status"] == "APPLIED"
+                after = next(e for e in c.get("/api/events").json() if e["id"] == normal["id"])
+                assert after["location"] == "Quán Riêng Tư 999"
+            joined = "\n".join(log_buf)
+            assert "Quán Riêng Tư 999" not in joined
+            assert "Ghi chú riêng tư 888" not in joined
+            return "api_inspect_apply_zero_pii=ok"
+        finally:
+            api_log.removeHandler(h2)
+
+    # 24. Offline CLI export-itip + inspect-itip enforces --yes safety guard
+    def c24() -> str:
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "cli24.db"
+            store = CalendarStore(db)
+            try:
+                orig = _ev(uid="cli-itip@slotmend.local", location="Phòng 1A", sequence=1)
+                store.import_events([orig], [])
+                ev_id = store.list_events()[0].id
+            finally:
+                store.close()
+
+            out_ics = Path(tmp) / "out.ics"
+            rc_exp = cli_main(["export-itip", "--event-id", ev_id, "--output", str(out_ics), "--db-path", str(db), "--json"])
+            assert rc_exp == 0 and out_ics.exists()
+
+            # Mutate the exported iTIP file into an incoming update (SEQUENCE=2)
+            upd_ics = Path(tmp) / "incoming.ics"
+            upd_ev = orig.model_copy(update={"location": "Phòng 9Z", "sequence": 2})
+            upd_ics.write_bytes(build_itip_message(upd_ev).ics_content.encode("utf-8"))
+
+            # Blocked without --yes
+            rc_blocked = cli_main(["inspect-itip", str(upd_ics), "--apply", "--db-path", str(db)])
+            assert rc_blocked == 2
+
+            # Succeeds with --apply --yes
+            rc_ok = cli_main(["inspect-itip", str(upd_ics), "--apply", "--yes", "--db-path", str(db), "--json"])
+            assert rc_ok == 0
+
+            store2 = CalendarStore(db)
+            try:
+                assert store2.list_events()[0].location == "Phòng 9Z"
+            finally:
+                store2.close()
+            return "cli_itip_export_inspect_yes_guard=ok"
+
     for name, fn in [
         ("01_request_method_dtstamp_seq", c01),
         ("02_cancel_method_no_valarm", c02),
@@ -282,6 +492,16 @@ def run_itip_benchmark() -> dict[str, Any]:
         ("12_detached_roundtrip", c12),
         ("13_api_endpoint_and_400_guard", c13),
         ("14_privacy_zero_email_in_logs", c14),
+        ("15_inbound_request_apply_idempotent_undo", c15),
+        ("16_inbound_cancel_requires_approval", c16),
+        ("17_inbound_counter_with_comment", c17),
+        ("18_stale_sequence_rejected_no_change", c18),
+        ("19_unknown_uid_never_auto_creates", c19),
+        ("20_inbound_recurring_master_blocked", c20),
+        ("21_inbound_conflict_and_free_slots", c21),
+        ("22_inbound_tz_equivalent_no_false_diff", c22),
+        ("23_api_inspect_itip_and_privacy", c23),
+        ("24_cli_export_and_inspect_itip_yes_guard", c24),
     ]:
         record(name, fn)
 
