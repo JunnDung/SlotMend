@@ -506,6 +506,52 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Smoke test đóng băng trên `slotmend.exe` (gồm AES-256-GCM + `schema v6`) | `11/11 PASS` | **`11/11 PASS`** | 0 hồi quy chức năng |
 | Demo động cục bộ `docs/assets/slotmend-demo.gif` (100% dữ liệu giả) | Chưa có | **6 khung hình GIF89a lặp vô hạn (`615.7 KB`)** | Nhúng trực tiếp vào `README.md` & `WALKTHROUGH.md` |
 
+## 41. Cải tiến hậu-1.0 #39 (`feat/free-slot-recommender-on-conflict`) — Đề xuất khung giờ trống thay thế khi xung đột (`RRULE`/`EXDATE`/`RECURRENCE-ID`/DST) & mẫu tin nhắn trả lời tiếng Việt (`14/14`)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_free_slots_benchmark` và `pytest tests/test_free_slots.py`.
+- **Kết quả đo trước → sau:**
+
+| Chỉ số | Trước (`87a2bcb`) | Sau (`7e997ae`) |
+|---|---:|---:|
+| Kịch bản đề xuất khung giờ trống (ngày kín, khoảng lẻ `14:10`, `RRULE`, `EXDATE`, `RECURRENCE-ID`, đa lịch, buffer `15p`, DST Mỹ & Úc) | 0/14 (chỉ báo trùng lịch) | **`14/14 (100%, 0 chồng lấn)`** |
+| Độ trễ tìm giờ trống trên lịch 50 sự kiện (`p50`) | — | **`2.47 ms`** |
+| Tự động tạo `Proposal.alternative_slots` + `suggested_reply_vi` & `POST /api/calendar/free-slots` | Chưa có | **Đạt 100%, không tự sửa lịch khác** |
+
+## 42. Cải tiến hậu-1.0 #40 (`feat/multi-event-chat-decomposition-v7`) — Tách và xử lý nhiều cuộc hẹn trong cùng 1 đoạn chat (`v7_multi_event`, `16/16`) + vá lỗi trích xuất địa điểm `20h tại Quán...`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_multi_event_benchmark` và `pytest tests/test_v7_multi_event.py`.
+- **Lỗi thực tế đã vá thêm:** Phát hiện & sửa lỗi trong `_clean_location()` làm bỏ sót địa điểm khi viết liền sau giờ (`"đổi sang 20h tại Quán Mùa Thu"`).
+- **Kết quả đo trước → sau (12 ca đa sự kiện 2–3 cuộc hẹn/đoạn chat + 4 ca đơn sự kiện chống tách nhầm):**
+
+| Chỉ số | Baseline đơn sự kiện (`analyze_chat_against_calendar`) | `analyze_multi_event_chat` (`b2d0ed4`) |
+|---|---:|---:|
+| Toàn bộ 16 kịch bản `v7_multi_event` | 4/16 (`25.0%`) | **`16/16 (100%, 2.28 ms/ca)`** |
+| 12 ca đa sự kiện (2–3 lịch trong 1 đoạn chat) | 0/12 (`0%`) | **`12/12 (100%)`** |
+| 4 ca đơn sự kiện chống tách nhầm (gồm nhắc thoáng lịch khác) | 4/4 | **`4/4 (0 over-split)`** |
+| Tổng toàn bộ **7 bộ benchmark tiếng Việt** (`dev`..`v7`) | 174/174 | **`190/190 (100%, 0 hồi quy)`** |
+
+## 43. Cải tiến hậu-1.0 #41 (`feat/rich-offline-cli-power-tools`) — Bộ 8 lệnh CLI ngoại tuyến (`import`, `list`, `search`, `stats`, `analyze`, `export`, `backup`, `doctor`) kèm `--json` & khóa an toàn `--yes`
+
+- **Lệnh tái hiện:** `pytest tests/test_cli_power_tools.py` và `slotmend doctor --json`.
+- **Kết quả đo trước → sau:**
+
+| Chỉ số | Trước (`b2d0ed4`) | Sau (`01ab201`) |
+|---|---:|---:|
+| Số lệnh CLI hỗ trợ | 1 (`serve`) | **9 (`serve` + 8 lệnh ngoại tuyến có `--json`)** |
+| Thời gian chạy lạnh `slotmend doctor --json` (không tải FastAPI/Uvicorn) | Chưa có (`cli.py` nạp sẵn `uvicorn`+`fastapi`) | **`613.7 ms` (`fastapi=False`, `uvicorn=False`)** |
+| Khóa an toàn `--apply` bắt buộc `--yes` & bảo mật mật khẩu `.smbak` (chỉ env/prompt) | Chưa có | **Đạt 100% (exit code `2` nếu thiếu `--yes`, `0` lộ mật khẩu)** |
+
+## 44. Cải tiến hậu-1.0 #42 (`feat/ui-freeslots-sync-queue-a11y-v20-and-exe-doctor`) — Giao diện Web Khung giờ trống + Hàng đợi đồng bộ đa lịch, WCAG `20/20`, E2E Chrome `9/9` & Kiểm định `.exe` `13/13`
+
+- **Lệnh tái hiện:** `pytest tests/test_a11y_audit.py tests/test_e2e_playwright.py`, `.\scripts\build-windows-exe.ps1 -Mode onedir`, và `python -m benchmarks.run_packaging_smoke --runs 3`.
+- **Kết quả đo trước → sau:**
+
+| Chỉ số | Trước (`01ab201`) | Sau (`feat/ui-freeslots-sync-queue-a11y-v20-and-exe-doctor`) |
+|---|---:|---:|
+| Kiểm định WCAG 2.1 AA + Screen-Reader + `360px` trên Chrome thật | 18/18 | **`20/20 (100%)`** (thêm khung giờ trống & hàng đợi đa lịch: `0` lỗi tương phản, nút `>= 36px`, `0px` tràn ngang) |
+| Kiểm thử E2E trình duyệt thật Playwright (`tests/test_e2e_playwright.py`) | 8/8 | **`9/9 PASS`** (gồm sao chép tin nhắn gợi ý giờ trống & Dry-Run cả đợt `0` ghi HTTP trên UI) |
+| Gói đóng băng Windows `slotmend-windows-portable.zip` & kiểm định `.exe` | `19.95 MB`, `11/11` smoke | **`19.98 MB` (`1,151.7 ms` min / `1,275.0 ms` median), `13/13 PASS`** (gồm chạy trực tiếp `slotmend.exe doctor --json` & API `/free-slots` + `/analyze-batch`) |
+
 
 
 

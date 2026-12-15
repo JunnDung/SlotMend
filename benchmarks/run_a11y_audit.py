@@ -484,6 +484,49 @@ def _audit_page(page: Page, base_url: str) -> list[A11yCheck]:
         )
     )
 
+    # Check 19: Free-slot suggestion panel on conflict meets WCAG AA contrast, >=36px copy button & 0px 360px overflow
+    page.locator("#chat-textarea").fill("Minh: Chốt dời buổi Ăn tối nhóm sản phẩm sang thứ Sáu 20h30 nhé.")
+    page.locator("#btn-analyze").click()
+    page.locator("#proposal-free-slots").wait_for(state="visible")
+    c_free = page.evaluate(CONTRAST_JS)
+    copy_h = int(
+        page.evaluate(
+            "() => { const b = document.getElementById('btn-copy-conflict-reply'); return b ? Math.round(b.getBoundingClientRect().height) : 0; }"
+        )
+    )
+    page.set_viewport_size({"width": 360, "height": 800})
+    page.wait_for_timeout(80)
+    free_overflow = int(page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth"))
+    page.set_viewport_size({"width": 1280, "height": 860})
+    checks.append(
+        A11yCheck(
+            "a11y_19_free_slots_panel_contrast_touch_and_360px",
+            len(c_free["issues"]) == 0 and copy_h >= 36 and free_overflow <= 0,
+            f"checked={c_free['checked']} low_contrast={len(c_free['issues'])} copy_btn_h={copy_h}px overflow_360px={free_overflow}px",
+        )
+    )
+
+    # Check 20: Multi-event remote queue panel inside drawer meets WCAG AA contrast & 0px 360px overflow
+    page.locator("#btn-remote-queue-preview").click()
+    page.locator("#remote-queue-panel").wait_for(state="visible")
+    c_q = page.evaluate(CONTRAST_JS)
+    q_btn_h = int(
+        page.evaluate(
+            "() => { const b = document.getElementById('btn-remote-queue-dryrun'); return b ? Math.round(b.getBoundingClientRect().height) : 0; }"
+        )
+    )
+    page.set_viewport_size({"width": 360, "height": 800})
+    page.wait_for_timeout(80)
+    q_overflow = int(page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth"))
+    page.set_viewport_size({"width": 1280, "height": 860})
+    checks.append(
+        A11yCheck(
+            "a11y_20_remote_queue_panel_contrast_touch_and_360px",
+            len(c_q["issues"]) == 0 and q_btn_h >= 36 and q_overflow <= 0,
+            f"checked={c_q['checked']} low_contrast={len(c_q['issues'])} dryrun_btn_h={q_btn_h}px overflow_360px={q_overflow}px",
+        )
+    )
+
     return checks
 
 

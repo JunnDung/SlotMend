@@ -95,6 +95,28 @@ def _measure_single_launch(exe_path: Path, db_path: Path, run_smoke: bool) -> tu
                     r_csv.status_code == 200 and r_csv.json()["content"].startswith("\ufeff")
                 )
 
+                r_fs = client.post(
+                    f"{base}/api/calendar/free-slots",
+                    json={"desired_start_at": "2026-12-18T20:30:00+07:00", "duration_minutes": 120},
+                )
+                r_batch = client.post(
+                    f"{base}/api/proposals/analyze-batch",
+                    json={
+                        "chat_text": (
+                            "Minh: Họp rà soát giao diện dời sang 15h30 nhé. "
+                            "Còn buổi Ăn tối nhóm sản phẩm giữ 19h đổi sang Quán Exe Batch nha."
+                        ),
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                smoke_checks["free_slots_and_batch_api"] = (
+                    r_fs.status_code == 200
+                    and len(r_fs.json()["suggestions"]) >= 2
+                    and r_batch.status_code == 200
+                    and r_batch.json()["is_multi_event"] is True
+                )
+
                 # Prove cryptography AES-256-GCM + PBKDF2-600k works inside the frozen exe!
                 r_bak = client.post(f"{base}/api/backup/export", json={"passphrase": "FrozenExePassword#2026"})
                 bak_bytes = r_bak.content
@@ -144,6 +166,21 @@ def run_packaging_smoke(
             cold_starts.append(ms)
             if checks:
                 smoke_checks = checks
+
+        # Direct offline CLI check on the frozen Windows binary (`slotmend.exe doctor --json`)
+        doc_proc = subprocess.run(
+            [str(exe_path), "doctor", "--db-path", str(Path(tmp) / "cli_doctor.db"), "--json"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=15,
+            check=False,
+        )
+        doc_ok = False
+        if doc_proc.returncode == 0 and doc_proc.stdout.strip():
+            doc_json = json.loads(doc_proc.stdout)
+            doc_ok = bool(doc_json.get("db_healthy")) and int(doc_json.get("schema_version", 0)) >= 6
+        smoke_checks["frozen_cli_doctor_json"] = doc_ok
 
         # Sandbox install + uninstall script test (zero registry / shortcut side effects)
         sandbox_install = Path(tmp) / "installed_app"

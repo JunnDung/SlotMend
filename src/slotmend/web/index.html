@@ -147,6 +147,15 @@
           <div class="btn-row">
             <button id="btn-caldav-pull" type="submit" class="btn btn-secondary btn-small">Tải lịch (Chỉ đọc)</button>
             <button id="btn-remote-preview-push" type="button" class="btn btn-secondary btn-small">Xem diff cuộc hẹn vừa sửa</button>
+            <button id="btn-remote-queue-preview" type="button" class="btn btn-secondary btn-small">Hàng đợi nhiều lịch</button>
+          </div>
+
+          <div id="remote-queue-panel" class="remote-diff-panel hidden" role="region" aria-label="Hàng đợi đồng bộ nhiều lịch ngoài">
+            <div id="remote-queue-summary" class="event-meta"></div>
+            <div id="remote-queue-list" class="changes-list"></div>
+            <div class="btn-row">
+              <button id="btn-remote-queue-dryrun" type="button" class="btn btn-secondary btn-small">Chạy thử cả đợt (Dry-Run)</button>
+            </div>
           </div>
 
           <div id="remote-diff-panel" class="remote-diff-panel hidden" role="region" aria-label="Xem trước thay đổi đẩy lên lịch ngoài">
@@ -245,6 +254,7 @@
 
         <div id="proposal-warnings" class="alert alert-warn hidden" role="alert"></div>
         <div id="proposal-conflicts" class="alert alert-danger hidden" role="alert"></div>
+        <div id="proposal-free-slots" class="alert alert-free-slots hidden" role="region" aria-label="Gợi ý khung giờ trống thay thế"></div>
         <div id="proposal-clarification" class="alert alert-ask hidden" role="alert"></div>
 
         <div id="candidate-picker" class="candidate-picker hidden">

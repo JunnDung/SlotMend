@@ -387,8 +387,9 @@ function renderProposal(proposal) {
     warnBox.classList.add("hidden");
   }
 
-  // Conflicts
+  // Conflicts & alternative free-slot suggestions
   const confBox = $("proposal-conflicts");
+  const freeBox = $("proposal-free-slots");
   if (proposal.conflicts && proposal.conflicts.length) {
     confBox.innerHTML =
       "<strong>Cảnh báo xung đột lịch (không tự dời cuộc hẹn khác):</strong><ul>" +
@@ -397,6 +398,42 @@ function renderProposal(proposal) {
     confBox.classList.remove("hidden");
   } else {
     confBox.classList.add("hidden");
+  }
+
+  if (proposal.alternative_slots && proposal.alternative_slots.length) {
+    const chips = proposal.alternative_slots
+      .map(
+        (s) =>
+          `<span class="free-slot-chip" title="${escapeHtml(s.reason || "")}">${escapeHtml(s.display_label)}</span>`
+      )
+      .join("");
+    const replyHtml = proposal.suggested_reply_vi
+      ? `<div id="conflict-reply-preview" class="reply-draft-box">${escapeHtml(proposal.suggested_reply_vi)}</div>
+         <div class="btn-row" style="margin-top:8px;">
+           <button id="btn-copy-conflict-reply" type="button" class="btn btn-secondary btn-small">Chép tin nhắn gợi ý</button>
+         </div>`
+      : "";
+    freeBox.innerHTML =
+      `<strong>Khung giờ trống gần nhất (không trùng lịch khác):</strong>` +
+      `<div class="free-slots-list">${chips}</div>` +
+      replyHtml;
+    freeBox.classList.remove("hidden");
+    const copyBtn = $("btn-copy-conflict-reply");
+    if (copyBtn && proposal.suggested_reply_vi) {
+      copyBtn.addEventListener("click", async () => {
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(proposal.suggested_reply_vi);
+          }
+          showToast("Đã chép tin nhắn gợi ý khung giờ trống vào khay nhớ tạm.");
+        } catch {
+          showToast("Đã chọn mẫu tin nhắn gợi ý khung giờ trống.");
+        }
+      });
+    }
+  } else {
+    freeBox.classList.add("hidden");
+    freeBox.innerHTML = "";
   }
 
   // Clarification
@@ -1200,6 +1237,60 @@ function wireEvents() {
       }
     } catch (err) {
       showToast(`Lỗi hoàn tác lịch ngoài: ${err.message}`);
+    }
+  });
+
+  $("btn-remote-queue-preview").addEventListener("click", async () => {
+    const provider = $("remote-provider-select").value;
+    try {
+      const qRes = await apiJson("/api/integrations/queue/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider }),
+      });
+      state.lastRemoteQueue = qRes;
+      $("remote-queue-summary").textContent =
+        `Nguồn ${provider}: ${qRes.pending_count}/${qRes.total_linked} sự kiện liên kết có thay đổi cục bộ chờ duyệt.`;
+      if (!qRes.items.length) {
+        $("remote-queue-list").innerHTML = `<div class="event-meta">Không có thay đổi nào đang chờ đẩy.</div>`;
+      } else {
+        $("remote-queue-list").innerHTML = qRes.items
+          .map(
+            (it) =>
+              `<div class="event-meta">• ${escapeHtml(it.event_id)} (${it.changed_fields.length} trường đổi: ${it.changed_fields.map((f) => escapeHtml(f.field)).join(", ")})</div>`
+          )
+          .join("");
+      }
+      $("remote-queue-panel").classList.remove("hidden");
+      showToast(`Hàng đợi ${provider}: ${qRes.pending_count} sự kiện có thay đổi chờ duyệt.`);
+    } catch (err) {
+      showToast(`Lỗi xem hàng đợi đồng bộ: ${err.message}`);
+    }
+  });
+
+  $("btn-remote-queue-dryrun").addEventListener("click", async () => {
+    const q = state.lastRemoteQueue;
+    if (!q || !q.items || !q.items.length) {
+      showToast("Hàng đợi chưa có sự kiện nào thay đổi để chạy thử.");
+      return;
+    }
+    try {
+      const res = await apiJson("/api/integrations/queue/push", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          dry_run: true,
+          items: q.items.map((it) => ({
+            event_id: it.event_id,
+            approved_fields: it.changed_fields.map((f) => f.field),
+          })),
+        }),
+      });
+      showToast(
+        `Dry-Run cả đợt: ${res.dry_run_count} sự kiện hợp lệ sẵn sàng đẩy (chưa gửi ghi thực nào).`
+      );
+    } catch (err) {
+      showToast(`Lỗi Dry-Run cả đợt: ${err.message}`);
     }
   });
 }
