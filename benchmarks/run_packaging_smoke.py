@@ -259,6 +259,34 @@ def _measure_single_launch(exe_path: Path, db_path: Path, run_smoke: bool) -> tu
                                 and r_dm.json().get("action") == "DISMISSED"
                             )
                 smoke_checks["reminders_snooze_dismiss_api"] = rem_api_ok
+
+                # Verify v11 real-world typos ('19h3o') + contrastive anti-bleed inside frozen exe
+                r_v11 = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": (
+                            "Minh: Họp rà soát giao diện vẫn giữ 14h như cũ nha. "
+                            "Còn buổi Ăn tối nhóm sản phẩm thì chốt đổi sang 19h3o tại Quán Lụa Mới nhé."
+                        ),
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                v11_ok = False
+                if r_v11.status_code == 200:
+                    p11 = r_v11.json()
+                    ch11 = {
+                        fc["field"]: str(fc["after"] or "")
+                        for fc in p11.get("field_changes", [])
+                        if fc.get("kind") == "CHANGE"
+                    }
+                    v11_ok = (
+                        p11.get("outcome") == "PROPOSE_UPDATE"
+                        and p11.get("target_event_uid") == "demo-dinner-fri@slotmend.local"
+                        and ch11.get("start_at", "").startswith("2026-12-18T19:30")
+                        and ch11.get("location") == "Quán Lụa Mới"
+                    )
+                smoke_checks["v11_typos_and_anti_bleed_api"] = v11_ok
         return cold_ms, smoke_checks
     finally:
         proc.terminate()

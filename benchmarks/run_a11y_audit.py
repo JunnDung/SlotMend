@@ -720,6 +720,61 @@ def _audit_page(page: Page, base_url: str) -> list[A11yCheck]:
         )
     )
 
+    # Check 27: Batch queue 3-way drift audit button meets >=36px touch target, WCAG AA contrast & 0px @ 360px
+    cal_details = page.locator("#caldav-details")
+    if cal_details.get_attribute("open") is None:
+        cal_details.locator("summary").click()
+    page.locator("#btn-remote-queue-preview").click()
+    page.locator("#remote-queue-panel").wait_for(state="visible")
+    q_rec_ui = page.evaluate(
+        """() => {
+            const btn = document.getElementById('btn-remote-queue-reconcile-preview');
+            return {
+                exists: Boolean(btn),
+                height: btn ? Math.round(btn.getBoundingClientRect().height) : 0,
+                text: btn ? btn.textContent.trim() : '',
+            };
+        }"""
+    )
+    c_qrec = page.evaluate(CONTRAST_JS)
+    page.set_viewport_size({"width": 360, "height": 800})
+    page.wait_for_timeout(80)
+    qrec_overflow = int(page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth"))
+    page.set_viewport_size({"width": 1280, "height": 860})
+    checks.append(
+        A11yCheck(
+            "a11y_27_queue_reconcile_audit_button_touch_contrast_360px",
+            q_rec_ui["exists"] is True
+            and q_rec_ui["height"] >= 36
+            and "0 ghi" in q_rec_ui["text"]
+            and len(c_qrec["issues"]) == 0
+            and qrec_overflow <= 0,
+            f"{q_rec_ui} low_contrast={len(c_qrec['issues'])} overflow_360px={qrec_overflow}px",
+        )
+    )
+
+    # Check 28: All visible buttons inside external calendar sync drawer have accessible names & >=36px touch height
+    ext_btns = page.evaluate(
+        """() => {
+            const root = document.getElementById('caldav-details');
+            const btns = root ? Array.from(root.querySelectorAll('button')).filter((b) => b.offsetParent !== null) : [];
+            const bad = [];
+            for (const b of btns) {
+                const h = Math.round(b.getBoundingClientRect().height);
+                const label = (b.getAttribute('aria-label') || b.textContent || '').trim();
+                if (h < 36 || !label) bad.push({ id: b.id, h, label });
+            }
+            return { total: btns.length, bad };
+        }"""
+    )
+    checks.append(
+        A11yCheck(
+            "a11y_28_external_sync_drawer_buttons_touch_and_names",
+            ext_btns["total"] >= 5 and len(ext_btns["bad"]) == 0,
+            str(ext_btns),
+        )
+    )
+
     return checks
 
 

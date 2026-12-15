@@ -713,12 +713,58 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Chặn ngữ nghĩa khi 1 bên `CANCELLED` còn bên kia sửa trường khác | Chưa chặn | **`CONFLICT_STOPPED` (`status`) + kiểm định `2,000/2,000` property fuzz PASS** |
 | `accept_remote` phát hiện xung đột `RRULE` + đề xuất giờ trống | Chưa kiểm liên lịch `RRULE` | **Đạt (`rrule_conflicts=1`, `alt_slots=3`, `0` sửa lịch lặp)** |
 
-## 59. Cải tiến hậu-1.0 #59 (Chốt Đợt 14) — WCAG 2.1 AA `26/26` & Tái kiểm chứng `slotmend.exe` (`19/19` smoke, `20.02 MB`, `1.17s`, `schema v7`) + `SHA256SUMS.txt`
+## 59. Cải tiến hậu-1.0 #59 (`d558279`, Chốt Đợt 14) — WCAG 2.1 AA `26/26` & Tái kiểm chứng `slotmend.exe` (`19/19` smoke, `20.02 MB`, `1.17s`, `schema v7`) + `SHA256SUMS.txt`
 
 - **Lệnh tái hiện:** `python -m benchmarks.run_a11y_audit`, `.\scripts\build-windows-exe.ps1 -Mode onedir`, `python -m benchmarks.run_packaging_smoke`, và `python scripts/prepare_release.py`.
 - **Kết quả đo cuối Đợt 14:**
   - **WCAG 2.1 AA + Screen-Reader + Màn hình hẹp `360px` (Chrome thật):** **`24/24 → 26/26 PASS (100%)`** — xác minh nút **Hoãn 15p** / **Đã xong** cao `38px`, đủ `aria-label`, `0` lỗi tương phản, `0px` tràn ngang ở `360px`, và liên kết `aria-describedby="chat-paste-hint"` cho dán ảnh `Ctrl+V`.
   - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.02 MB`** (`43.03 MB` giải nén, `668` tệp), khởi động lạnh trung vị **`1,169.4 ms`** (`1,165.6 ms` min), **`19/19` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm `schema v7`, `slotmend.exe reminders --json`, và `/api/reminders/snooze` + `/dismiss`), xác minh `SHA256SUMS.txt` 100%.
+
+## 60. Cải tiến hậu-1.0 #60 (`06fde60`) — Bộ đo hội thoại đời thực `v11_realworld_chains` (24 ca) & Đối đầu `qwen3:1.7b`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_benchmark --dataset benchmarks/dataset_v11_realworld_chains.json --split all --include-ollama` và `pytest tests/test_v11_realworld_chains.py`.
+- **Kết quả đo trước → sau (24 hội thoại đời thực: lỗi gõ `19h3o`/`18g45`/`19gio30`/`k doi gio`, `day len 15p`, `lui lai 1 tieng ruoi`, `sang mai`, rút lại hủy đùa, chống lẫn 2 lịch):**
+
+| Phương án | Chọn sai cuộc hẹn | Đổi sai trường | Hỏi đúng lúc | Giải quyết đủ thông tin | Accuracy / Macro-F1 | Độ trễ TB |
+|---|---:|---:|---:|---:|---:|---:|
+| `rules_engine` Trước (`d558279`) | 2/24 | 11/19 | 3/4 | 10/20 | `0.708 / 0.765` | `0.54 ms` |
+| `last_message_baseline` | 9/24 | 8/19 | 3/4 | 12/20 | `0.625 / 0.422` | `0.93 ms` |
+| `ollama_local` (`qwen3:1.7b`, `127.0.0.1:11434`) | 2/24 | 17/19 | 1/4 | 3/20 | `0.500 / 0.286` | `1,278.17 ms` |
+| **`rules_engine` Sau #60 (`06fde60`, Mặc định)** | **`0/24`** | **`0/18`** | **`4/4 (100%)`** | **`20/20 (100%)`** | **`1.000 / 1.000`** | **`0.55 ms`** |
+
+- **Quyết định:** `rules_engine` thắng áp đảo (`20/20` vs `3/20`, nhanh hơn **`2,324×`**; tổng 150 hội thoại khó đối đầu trên 6 tập: `rules_engine` `114/114` vs `qwen3:1.7b` `22/114`) → giữ `rules_engine` làm mặc định. Tổng **11 bộ benchmark tiếng Việt (`dev`..`v11`): `286/286 (100%, 0 hồi quy)`**.
+
+## 61. Cải tiến hậu-1.0 #61 (`a0199c5`) — OCR cục bộ mở rộng 36 ảnh chụp cực khó (`30/30 → 36/36`: Night Shift vàng, JPEG `q=24` `330px`, tin nhắn thu hồi, nghiêng `-3.8°`, nền watermark)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_ocr_benchmark` và `pytest tests/test_local_ocr.py`.
+- **Kết quả đo trước → sau (100% offline trên Windows WinRT OCR):**
+
+| Chỉ số | Trước (`06fde60`) | Sau (`a0199c5`) |
+|---|---:|---:|
+| Khớp đề xuất đầu cuối (36 ảnh) | `33/36` (`91.7%`) | **`36/36 (100%)`** |
+| Tập 28 ảnh khó | `25/28` (`89.3%`) | **`28/28 (100%)`** |
+| CER trung bình toàn tập / tập khó | `0.1795` / `0.1890` | **`0.1609` / `0.1651` (`709.8 ms`/ảnh)** |
+| CER tin nhắn thu hồi (`ocr_33`) / nén `q=24` (`ocr_32`) | `0.4222` / `0.1809` | **`0.1111` (`3.8×`) / `0.0532` (`3.4×`)** |
+
+## 62. Cải tiến hậu-1.0 #62 (`4b8f9d1`) — Kiểm toán trôi dạt 3 chiều hàng loạt (`46/46`), Đẩy/Gộp đợt có Hoàn tác `batch_id` & Khóa TOCTOU `expected_live_etag` trên Web UI
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_integrations_benchmark` và `pytest tests/test_calendar_providers.py`.
+- **Kết quả đo trước → sau (100% mock HTTP cục bộ, `0` tài khoản thật):**
+
+| Chỉ số | Trước (`a0199c5`) | Sau (`4b8f9d1`) |
+|---|---:|---:|
+| Ma trận kiểm định an toàn 3 nhà cung cấp (`CalDAV` + `Google` + `Outlook`) | `40/40` (`1,613 ms`) | **`46/46 (100%, 2,215 ms)`** |
+| Số lần `GET` khi quét trôi dạt 4 sự kiện trên cùng lịch ngoài | N+1 gọi lẻ | **Đúng `1` lần `GET`, `0` ghi HTTP** |
+| Khóa TOCTOU trên Web UI (`expected_live_etag`) & `stop_on_conflict` đợt | Chưa truyền từ UI | **Dừng `CONFLICT_STOPPED` với `0` ghi HTTP + hoàn tác cả đợt `batch_id`** |
+
+## 63. Cải tiến hậu-1.0 #63 (Chốt Đợt 15) — Hiệu năng API, Chrome E2E `14/14` TOCTOU, WCAG `28/28` & Đóng gói `slotmend.exe` (`20/20` smoke, `20.03 MB`, `1.15s`) + `SHA256SUMS.txt`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_perf`, `pytest tests/test_e2e_playwright.py tests/test_a11y_audit.py`, `.\scripts\build-windows-exe.ps1 -Mode onedir`, `python -m benchmarks.run_packaging_smoke`, và `python scripts/prepare_release.py`.
+- **Kết quả đo cuối Đợt 15:**
+  - **Hiệu năng API SQLite WAL (`run_perf.py`):** `list_events` **`3.21 ms`**, `analyze` **`5.53 ms`**, `apply+undo` **`7.99 ms`**, `export` **`4.43 ms`** p50 (giữ nguyên/nhanh hơn mốc #51).
+  - **Trình duyệt thật Chrome:** Playwright E2E **`13/13 → 14/14 PASS`** (ca #14 xác minh trực tiếp khóa `expected_live_etag` dừng `0` `PATCH` khi lịch ngoài thay đổi giữa Preview và Merge + quét trôi dạt hàng đợi `0` ghi); WCAG 2.1 AA **`26/26 → 28/28 PASS`** (`0` lỗi tương phản, `>= 36px`, `0px` tràn ngang `360px`).
+  - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.03 MB`** (`43.04 MB` giải nén, `668` tệp), khởi động lạnh trung vị **`1,149.2 ms`** (`1,142.7 ms` min), **`20/20` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm `v11` `19h3o` + chống lẫn đa sự kiện), xác minh `SHA256SUMS.txt` 100%.
+
 
 
 
