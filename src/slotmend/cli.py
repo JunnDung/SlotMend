@@ -1,0 +1,36 @@
+"""CLI entrypoint for SlotMend."""
+
+from __future__ import annotations
+
+import argparse
+import os
+
+import uvicorn
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="slotmend",
+        description="SlotMend — Plans change. Your calendar should keep up.",
+    )
+    sub = parser.add_subparsers(dest="command")
+
+    serve_cmd = sub.add_parser("serve", help="Run local SlotMend web server on 127.0.0.1")
+    serve_cmd.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
+    serve_cmd.add_argument("--port", type=int, default=8000, help="Bind port (default: 8000)")
+    serve_cmd.add_argument("--db-path", default=None, help="Override SQLite database path")
+
+    args = parser.parse_args(argv)
+    if args.command == "serve" or args.command is None:
+        host = getattr(args, "host", "127.0.0.1")
+        port = getattr(args, "port", 8000)
+        db_path = getattr(args, "db_path", None)
+        if db_path:
+            os.environ["SLOTMEND_DB_PATH"] = db_path
+        uvicorn.run("slotmend.api.app:app", host=host, port=port, log_level="warning")
+        return 0
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

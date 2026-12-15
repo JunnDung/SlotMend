@@ -1,0 +1,283 @@
+"""Locked v1.0 data contracts shared across Calendar Core, Detection, API, and UI."""
+
+from __future__ import annotations
+
+from enum import StrEnum
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class EventStatus(StrEnum):
+    CONFIRMED = "CONFIRMED"
+    CANCELLED = "CANCELLED"
+
+
+class ImportIssueKind(StrEnum):
+    UNSUPPORTED = "UNSUPPORTED"
+    MALFORMED = "MALFORMED"
+
+
+class FieldKind(StrEnum):
+    CHANGE = "CHANGE"
+    KEEP = "KEEP"
+    ASK = "ASK"
+
+
+class ProposalOutcome(StrEnum):
+    PROPOSE_UPDATE = "PROPOSE_UPDATE"
+    PROPOSE_CANCEL = "PROPOSE_CANCEL"
+    NO_CHANGE = "NO_CHANGE"
+    NEEDS_CLARIFICATION = "NEEDS_CLARIFICATION"
+
+
+class EngineMode(StrEnum):
+    RULES = "rules"
+    OLLAMA = "ollama"
+    RULES_FALLBACK = "rules_fallback"
+
+
+class ApplyStatus(StrEnum):
+    APPLIED = "APPLIED"
+    ALREADY_APPLIED = "ALREADY_APPLIED"
+    MERGE_REQUIRED = "MERGE_REQUIRED"
+    CONFLICT_STOPPED = "CONFLICT_STOPPED"
+    REJECTED = "REJECTED"
+
+
+class UndoStatus(StrEnum):
+    UNDONE = "UNDONE"
+    CONFLICT_STOPPED = "CONFLICT_STOPPED"
+    NOTHING_TO_UNDO = "NOTHING_TO_UNDO"
+
+
+SnapshotValue = str | int | None
+
+
+class FixedReminder(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    trigger: str
+    description: str = ""
+    action: str = "DISPLAY"
+
+
+class CalendarEvent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    uid: str
+    summary: str
+    start_at: str
+    end_at: str
+    timezone: str
+    location: str = ""
+    notes: str = ""
+    status: EventStatus = EventStatus.CONFIRMED
+    is_recurring: bool = False
+    rrule: str | None = None
+    sequence: int = 0
+    version: int = 1
+    relative_reminder_minutes: int | None = None
+    fixed_reminders: list[FixedReminder] = Field(default_factory=list)
+    has_explicit_timezone: bool = True
+
+    def mutable_snapshot(self) -> dict[str, SnapshotValue]:
+        """Return fields tracked for 3-way merge and safe undo."""
+        return {
+            "summary": self.summary,
+            "start_at": self.start_at,
+            "end_at": self.end_at,
+            "location": self.location,
+            "notes": self.notes,
+            "status": self.status.value,
+            "relative_reminder_minutes": self.relative_reminder_minutes,
+        }
+
+
+class ImportIssue(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    uid: str | None = None
+    summary: str | None = None
+    kind: ImportIssueKind
+    code: str
+    message: str
+
+
+class ImportResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    imported_count: int = 0
+    updated_count: int = 0
+    unchanged_count: int = 0
+    unsupported_count: int = 0
+    malformed_count: int = 0
+    events: list[CalendarEvent] = Field(default_factory=list)
+    issues: list[ImportIssue] = Field(default_factory=list)
+
+
+class ChatEvidence(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    turn_index: int
+    speaker: str | None = None
+    quote: str
+
+
+class FieldChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    field: str
+    kind: FieldKind
+    before: SnapshotValue = None
+    after: SnapshotValue = None
+    display_before: str = ""
+    display_after: str = ""
+    evidence: list[ChatEvidence] = Field(default_factory=list)
+    reason: str = ""
+
+
+class ScheduleConflict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    conflicting_event_id: str
+    conflicting_event_uid: str
+    conflicting_summary: str
+    conflicting_start_at: str
+    conflicting_end_at: str
+    message: str
+
+
+class CandidateEventSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: str
+    uid: str
+    summary: str
+    start_at: str
+    location: str = ""
+    score: float
+    is_recurring: bool = False
+
+
+class AnalyzeChatRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    chat_text: str = Field(min_length=1)
+    reference_date: str | None = None
+    timezone: str | None = None
+    engine_mode: Literal["rules", "ollama"] = "rules"
+    target_event_id: str | None = None
+
+
+class Proposal(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    proposal_id: str
+    proposal_fingerprint: str
+    outcome: ProposalOutcome
+    engine_mode: EngineMode = EngineMode.RULES
+    target_event_id: str | None = None
+    target_event_uid: str | None = None
+    target_summary: str | None = None
+    base_version: int | None = None
+    base_snapshot: dict[str, SnapshotValue] = Field(default_factory=dict)
+    field_changes: list[FieldChange] = Field(default_factory=list)
+    clarification_question: str | None = None
+    clarification_reasons: list[str] = Field(default_factory=list)
+    conflicts: list[ScheduleConflict] = Field(default_factory=list)
+    candidates: list[CandidateEventSummary] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class ApplyProposalRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    proposal_id: str
+    approved_fields: list[str] | None = None
+    confirm_merge: bool = False
+
+
+class MergePreview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    base_snapshot: dict[str, SnapshotValue]
+    current_snapshot: dict[str, SnapshotValue]
+    proposed_snapshot: dict[str, SnapshotValue]
+    merged_snapshot: dict[str, SnapshotValue]
+    externally_modified_fields: list[str] = Field(default_factory=list)
+    proposed_fields: list[str] = Field(default_factory=list)
+    conflicting_fields: list[str] = Field(default_factory=list)
+
+
+class ApplyProposalResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: ApplyStatus
+    revision_id: str | None = None
+    event: CalendarEvent | None = None
+    merge_preview: MergePreview | None = None
+    message: str = ""
+
+
+class UndoRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    revision_id: str | None = None
+
+
+class UndoResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: UndoStatus
+    revision_id: str | None = None
+    event: CalendarEvent | None = None
+    conflicting_fields: list[str] = Field(default_factory=list)
+    message: str = ""
+
+
+class EventManualUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_version: int | None = None
+    summary: str | None = None
+    start_at: str | None = None
+    end_at: str | None = None
+    location: str | None = None
+    notes: str | None = None
+    status: EventStatus | None = None
+    relative_reminder_minutes: int | None = None
+
+
+class RevisionRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    revision_id: str
+    event_id: str
+    proposal_id: str | None = None
+    action: str
+    before_snapshot: dict[str, SnapshotValue]
+    after_snapshot: dict[str, SnapshotValue]
+    changed_fields: list[str]
+    created_at: str
+    undone: bool = False
+
+
+class ExportResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ics_content: str
+    filename: str
+    event_count: int
+    warning: str
+
+
+class HealthResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: str
+    version: str
+    local_only: bool = True
+    ollama_available: bool = False
+    default_engine: EngineMode = EngineMode.RULES
