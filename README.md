@@ -74,9 +74,14 @@ Mở trình duyệt tại `http://127.0.0.1:8000` và bấm **Nạp dữ liệu 
 ## Đóng gói file chạy độc lập Windows (không cần cài Python)
 
 ```powershell
-.\scripts\build-windows-exe.ps1
-# Xuất file độc lập tại D:\temp\slotmend-exe\slotmend.exe (~18.7 MB, khởi động lạnh ~2.9s)
+# Tạo cả bản 1-file (18.67 MB) và bản portable khởi động nhanh (18.64 MB zip, khởi động ~1.8s, 0 giải nén ổ C:)
+.\scripts\build-windows-exe.ps1 -Mode both
+
+# Cài bản portable vào %LOCALAPPDATA%\SlotMend + tạo lối tắt Start Menu
+.\scripts\install-windows-portable.ps1
 ```
+
+![Giao diện duyệt Đổi/Giữ/Cần hỏi của SlotMend (dữ liệu giả lập)](docs/assets/01-review-keep-vs-change.png)
 
 ## Lệnh kiểm thử, chất lượng & benchmark
 

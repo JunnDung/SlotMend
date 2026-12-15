@@ -173,6 +173,14 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | **`windows_winrt_ocr` (0 MB tải thêm, gói `en-US`)** | **8/8 (100%)** | 4/8 (50%) | **505 ms** |
 | **`auto` (`qwen3-vl:2b` retry + WinRT fallback)** | **8/8 (100%)** | **6/8 (75%)** *(7/8 sau chuẩn hóa `lũi`)* | 13,248 ms |
 
+## 15. Cải tiến hậu-1.0 #13 (`feat/exe-optimization-and-visual-demo`) — So sánh đóng gói Windows `onefile` vs `onedir`
+
+| Chế độ PyInstaller Windows | Dung lượng tải | Dung lượng giải nén | Khởi động lạnh → HTTP 200 | Giải nén `%TEMP%` ổ C:? |
+|---|---:|---:|---:|---|
+| `onefile` (`slotmend.exe`) | 18.67 MB | 18.67 MB (+temp) | 2,913.9 ms | Có (mỗi lần chạy) |
+| **`onedir` (`slotmend-windows-portable.zip`)** | **18.64 MB** | 36.35 MB | **1,808.9 ms (nhanh hơn 1.61×)** | **Không (0 giải nén ổ C:)** |
+
+
 
 
 

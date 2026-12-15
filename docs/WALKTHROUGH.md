@@ -35,9 +35,26 @@ flowchart LR
    - Bấm **Xuất bản sao .ics** (kèm cảnh báo nhập lại vào app khác có thể tạo trùng) hoặc đẩy có kiểm tra `If-Match` ETag khi bật quyền ghi CalDAV.
    - Bấm `?` để xem nhanh toàn bộ phím tắt.
 
-## 3. Đóng gói file chạy độc lập Windows (`slotmend.exe`)
+## 3. Ảnh chụp giao diện thực tế (100% dữ liệu giả lập tự soạn)
+
+### Phân tách ĐỔI / GIỮ / CẦN HỎI kèm căn cứ chat & ngày tuyệt đối
+![Màn hình duyệt Đổi/Giữ/Cần hỏi](assets/01-review-keep-vs-change.png)
+
+### Gộp 3 chiều khi người dùng sửa trường khác song song
+![Bảng xem trước gộp 3 chiều](assets/02-three-way-merge.png)
+
+### Cảnh báo xung đột lịch khác (không tự dời cuộc hẹn kia)
+![Cảnh báo xung đột lịch](assets/03-conflict-warning.png)
+
+### Hiển thị màn hình hẹp di động (`375px`, 0 tràn ngang)
+![Giao diện màn hình hẹp 375px](assets/04-mobile-375px.png)
+
+## 4. Đóng gói file chạy độc lập Windows (không cần cài Python)
 
 ```powershell
-.\scripts\build-windows-exe.ps1
-# Xuất file độc lập tại D:\temp\slotmend-exe\slotmend.exe (~18.7 MB, không cần cài Python)
+# Đóng gói cả bản 1-file (slotmend.exe) và bản khởi động nhanh (slotmend-windows-portable.zip)
+.\scripts\build-windows-exe.ps1 -Mode both
+
+# Cài bản portable vào %LOCALAPPDATA%\SlotMend và tạo lối tắt Start Menu (không cần quyền Admin)
+.\scripts\install-windows-portable.ps1
 ```
