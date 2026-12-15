@@ -420,16 +420,46 @@ kbd {
 
 textarea,
 input[type="text"],
+input[type="password"],
 input[type="date"],
 .select-input {
   width: 100%;
   padding: 8px 10px;
+  min-height: 40px;
   border: 1px solid var(--border);
   border-radius: 7px;
   font: inherit;
   font-size: 0.92rem;
   background: #fff;
   color: var(--text);
+}
+
+.drawer-body {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.reminder-item {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 9px;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.remote-diff-panel {
+  border: 1px solid var(--ask-border);
+  border-radius: 8px;
+  padding: 10px;
+  background: var(--ask-bg);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .meta-grid {

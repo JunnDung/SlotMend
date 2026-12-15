@@ -6,6 +6,7 @@ import socket
 import threading
 import time
 from collections.abc import Iterator
+from pathlib import Path
 
 import httpx
 import pytest
@@ -312,14 +313,16 @@ def test_e2e_schedule_conflict_warning_never_moves_other_event(page: Page) -> No
 def test_e2e_keyboard_only_flow_and_mobile_375px_zero_overflow(page: Page) -> None:
     _load_demo(page)
 
-    # '?' opens shortcuts dialog, Escape closes it
+    # '?' opens shortcuts dialog, Escape closes it and restores focus
     page.keyboard.press("Shift+?")
     page.locator("#shortcuts-dialog").wait_for(state="visible")
     page.keyboard.press("Escape")
     page.locator("#shortcuts-dialog").wait_for(state="hidden")
+    page.wait_for_function("() => document.activeElement?.id === 'btn-load-demo'")
 
     # '/' focuses search input
     page.keyboard.press("/")
+    page.wait_for_function("() => document.activeElement?.id === 'event-search-input'")
     assert page.evaluate("() => document.activeElement?.id") == "event-search-input"
 
     # Ctrl+Enter analyzes, Alt+A applies, Alt+Z undoes (all via keyboard!)
@@ -349,3 +352,119 @@ def test_e2e_keyboard_only_flow_and_mobile_375px_zero_overflow(page: Page) -> No
         "() => document.documentElement.scrollWidth - window.innerWidth"
     )
     assert overflow <= 0, f"Horizontal overflow detected at 375px: {overflow}px"
+
+
+@pytest.mark.e2e
+def test_e2e_encrypted_backup_export_wrong_passphrase_and_full_restore(
+    page: Page,
+    tmp_path: Path,
+) -> None:
+    _load_demo(page)
+
+    # Apply one real update so we have both updated event AND active Undo revision
+    page.locator("#chat-textarea").fill(
+        "Minh: Ăn tối nhóm sản phẩm giữ 19h, chốt đổi sang Quán Sao Lưu Mã Hóa nhé."
+    )
+    page.locator("#ref-date-input").fill("2026-12-15")
+    page.locator("#btn-analyze").click()
+    page.locator("#proposal-actions").wait_for(state="visible")
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        "() => document.getElementById('event-list').textContent.includes('Quán Sao Lưu Mã Hóa')"
+    )
+
+    # Open encrypted backup drawer and export .smbak
+    page.locator("#backup-details summary").click()
+    page.locator("#backup-passphrase").fill("MatKhauSieuBaoMat#2026")
+    with page.expect_download() as dl_info:
+        page.locator("#btn-backup-export").click()
+    backup_file = tmp_path / "slotmend-backup.smbak"
+    dl_info.value.save_as(str(backup_file))
+    assert backup_file.exists() and backup_file.stat().st_size > 100
+
+    # Wipe local database via API/UI (accept confirm dialog)
+    page.once("dialog", lambda d: d.accept())
+    page.locator("#btn-wipe").click()
+    page.wait_for_function(
+        "() => document.getElementById('event-list').textContent.includes('Chưa có lịch')"
+    )
+
+    # Attempt restore with WRONG passphrase -> clear error, 0 events restored
+    page.locator("#backup-passphrase").fill("SaiMatKhau12345")
+    page.locator("#backup-file-input").set_input_files(str(backup_file))
+    page.wait_for_function(
+        "() => document.getElementById('backup-status').textContent.includes('Khôi phục thất bại')"
+    )
+    assert page.locator("#event-list .event-item").count() == 0
+
+    # Restore with RIGHT passphrase -> updated event AND Undo history come back intact!
+    page.locator("#backup-passphrase").fill("MatKhauSieuBaoMat#2026")
+    page.locator("#backup-file-input").set_input_files(str(backup_file))
+    page.wait_for_function(
+        "() => document.getElementById('event-list').textContent.includes('Quán Sao Lưu Mã Hóa')"
+    )
+    assert not page.locator("#btn-undo").is_disabled()
+
+    # Undo STILL works after encrypted restore!
+    page.locator("#btn-undo").click()
+    page.wait_for_function(
+        "() => !document.getElementById('event-list').textContent.includes('Quán Sao Lưu Mã Hóa')"
+    )
+
+
+@pytest.mark.e2e
+def test_e2e_reminders_panel_and_msgraph_diff_preview_push_ui(page: Page) -> None:
+    from benchmarks.run_integrations_benchmark import _MsGraphState, _start_mock_msgraph
+
+    ms_state = _MsGraphState()
+    srv, ms_url = _start_mock_msgraph(ms_state)
+    try:
+        # 1. Pull from local mock Microsoft Graph / Outlook server via UI
+        page.locator("#caldav-details summary").click()
+        page.locator("#remote-provider-select").select_option("microsoft_graph")
+        page.locator("#caldav-url-input").fill(ms_url)
+        page.locator("#remote-bearer-input").fill("eyJ.FAKE_UI_TEST_TOKEN")
+        page.locator("#btn-caldav-pull").click()
+        page.wait_for_function(
+            "() => document.getElementById('event-list').textContent.includes('Ăn tối nhóm Outlook')"
+        )
+
+        # 2. Update venue + add relative reminder via chat -> check Reminders drawer updates!
+        page.locator("#chat-textarea").fill(
+            "Minh: Ăn tối nhóm Outlook giữ 19h đổi sang Quán Outlook Mới nhé, nhắc rời nhà trước 30 phút nha."
+        )
+        page.locator("#ref-date-input").fill("2026-12-15")
+        page.locator("#btn-analyze").click()
+        page.locator("#proposal-actions").wait_for(state="visible")
+        page.locator("#btn-apply").click()
+        page.wait_for_function(
+            "() => document.getElementById('event-list').textContent.includes('Quán Outlook Mới')"
+        )
+
+        page.locator("#reminders-details summary").click()
+        page.locator("#btn-check-reminders").click()
+        page.wait_for_function(
+            "() => document.getElementById('status-toast').textContent.includes('nhắc việc')"
+        )
+
+        # 3. Preview outbound diff -> verify Push stays disabled until allow_write is checked!
+        page.locator("#btn-remote-preview-push").click()
+        page.locator("#remote-diff-panel").wait_for(state="visible")
+        diff_text = page.locator("#remote-diff-panel").text_content() or ""
+        assert "Quán Cũ Outlook" in diff_text
+        assert "Quán Outlook Mới" in diff_text
+        assert page.locator("#btn-caldav-push-last").is_disabled()
+        assert ms_state.patch_count == 0
+
+        # 4. Check explicit write opt-in and confirm ETag-guarded push
+        page.locator("#caldav-allow-write").check()
+        assert not page.locator("#btn-caldav-push-last").is_disabled()
+        page.locator("#btn-caldav-push-last").click()
+        page.wait_for_function(
+            "() => document.getElementById('status-toast').textContent.includes('Outlook/Microsoft Graph')"
+        )
+        assert ms_state.patch_count == 1
+        assert ms_state.events["ms-evt-1"]["location"]["displayName"] == "Quán Outlook Mới"
+    finally:
+        srv.shutdown()
+        srv.server_close()

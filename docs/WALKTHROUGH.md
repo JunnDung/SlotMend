@@ -49,6 +49,12 @@ flowchart LR
 ### Hiển thị màn hình hẹp di động (`375px`, 0 tràn ngang)
 ![Giao diện màn hình hẹp 375px](assets/04-mobile-375px.png)
 
+### Nhắc việc cục bộ & Sao lưu/Khôi phục mã hóa AES-256-GCM (`.smbak`)
+![Ngăn nhắc việc sắp tới và sao lưu mã hóa .smbak](assets/05-reminders-and-encrypted-backup.png)
+
+### Xem trước diff trường trước khi đẩy lên lịch ngoài (CalDAV · Google · Outlook)
+![Xem trước diff trước khi đẩy lên Outlook/Microsoft Graph](assets/06-external-calendar-diff-preview.png)
+
 ## 4. Đóng gói file chạy độc lập Windows (không cần cài Python)
 
 ```powershell

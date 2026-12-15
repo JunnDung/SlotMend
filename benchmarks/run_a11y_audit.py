@@ -360,6 +360,39 @@ def _audit_page(page: Page, base_url: str) -> list[A11yCheck]:
         )
     )
 
+    # Check 14: Open Reminders, Encrypted Backup, and 3-Provider Sync drawers -> 0 contrast issues & 0px overflow at 360px
+    for drawer_sel in ("#reminders-details summary", "#backup-details summary", "#caldav-details summary"):
+        page.locator(drawer_sel).click()
+    page.locator("#remote-provider-select").select_option("microsoft_graph")
+    c_drawers = page.evaluate(CONTRAST_JS)
+    small_drawer_btns = page.evaluate(
+        """() => {
+            const bad = [];
+            for (const el of document.querySelectorAll('#reminders-details .btn, #backup-details .btn, #caldav-details .btn')) {
+                if (el.offsetParent === null) continue;
+                const r = el.getBoundingClientRect();
+                if (r.height < 36) bad.push({ id: el.id, h: Math.round(r.height) });
+            }
+            return bad;
+        }"""
+    )
+    page.set_viewport_size({"width": 360, "height": 800})
+    page.wait_for_timeout(80)
+    drawer_overflow = int(
+        page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth")
+    )
+    page.set_viewport_size({"width": 1280, "height": 860})
+    checks.append(
+        A11yCheck(
+            "a11y_14_tools_drawers_contrast_targets_360px",
+            len(c_drawers["issues"]) == 0 and len(small_drawer_btns) == 0 and drawer_overflow <= 0,
+            (
+                f"checked={c_drawers['checked']} low_contrast={len(c_drawers['issues'])} "
+                f"small_btns={len(small_drawer_btns)} overflow_360px={drawer_overflow}px"
+            ),
+        )
+    )
+
     return checks
 
 

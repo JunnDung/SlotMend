@@ -276,6 +276,18 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Đọc lịch Outlook (`SE Asia Standard Time`, `Tokyo Standard Time`, 7 chữ số thập phân giây, lọc HTML body, khóa cả ngày/lặp) | Không hỗ trợ (HTTP 422) | **Đạt 5/5 ca, 0 lộ Bearer token/tiêu đề trong log** |
 | Ghi ngược có duyệt Outlook (`PATCH` cập nhật + `POST /cancel` hủy + khóa lạc quan `If-Match` `412`) | Không hỗ trợ | **Đạt 100% (`allow_write` + `confirm_push`, HTTP `412` → `CONFLICT_STOPPED`)** |
 
+## 23. Cải tiến hậu-1.0 #21 (`feat/ui-reminders-backup-and-integrations`) — Giao diện người dùng cho Nhắc việc cục bộ, Sao lưu mã hóa `.smbak` & Xem diff 3 nhà cung cấp lịch + 8 ca Playwright E2E
+
+- **Lệnh tái hiện:** `pytest -v tests/test_e2e_playwright.py tests/test_a11y_audit.py` và `python -m benchmarks.run_a11y_audit`.
+- **Kết quả đo trước → sau trên Chrome thật:**
+
+| Chỉ số | Trước (`fe46b73`) | Sau (`feat/ui-reminders-backup-and-integrations`) |
+|---|---:|---:|
+| Tính năng #18/#19/#20 dùng trực tiếp được trên giao diện web (không cần gọi API) | 0/3 (chỉ có CalDAV cơ bản) | **3/3 (Nhắc việc + `.smbak` + CalDAV/Google/Outlook diff preview)** |
+| Số ca Playwright E2E trình duyệt thật tự động | 6 ca | **8 ca** (thêm khứ hồi `.smbak` + sai mật khẩu & luồng Nhắc việc + Outlook diff/push) |
+| Kiểm định WCAG 2.1 AA + Focus + Mobile (`360px` & `375px`) kể cả khi mở cả 3 ngăn mới | 13/13 | **14/14 (100%, 0 lỗi tương phản trên 338 lượt kiểm tra node, 0 nút `< 36px`, `0px` tràn ngang)** |
+| Ảnh chụp giao diện thật (dữ liệu giả) trong `docs/WALKTHROUGH.md` | 4 ảnh | **6 ảnh** (thêm ảnh Nhắc việc + `.smbak` và ảnh Outlook diff preview) |
+
 
 
 

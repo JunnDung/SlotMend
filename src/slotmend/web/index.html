@@ -62,12 +62,59 @@
         </ul>
       </details>
 
+      <details id="reminders-details" class="history-box">
+        <summary>Nhắc việc sắp tới (<span id="reminder-count">0</span>)</summary>
+        <div class="drawer-body">
+          <div class="btn-row">
+            <button id="btn-check-reminders" type="button" class="btn btn-secondary btn-small">Kiểm tra nhắc đến hạn</button>
+            <button id="btn-refresh-reminders" type="button" class="btn btn-secondary btn-small">Làm mới</button>
+          </div>
+          <label class="field-label">
+            <input id="reminder-toast-optin" type="checkbox" /> Gửi thông báo Windows Toast cục bộ khi có nhắc đến hạn
+          </label>
+          <ul id="reminder-list" class="revision-list" aria-label="Danh sách nhắc việc sắp tới">
+            <li class="event-meta">Chưa có nhắc việc nào trong 10 ngày tới.</li>
+          </ul>
+        </div>
+      </details>
+
+      <details id="backup-details" class="history-box">
+        <summary>Sao lưu &amp; khôi phục mã hóa (.smbak · AES-256-GCM)</summary>
+        <div class="drawer-body">
+          <label for="backup-passphrase" class="field-label">Mật khẩu bảo vệ bản sao lưu (tối thiểu 8 ký tự, không lưu)</label>
+          <input
+            id="backup-passphrase"
+            type="password"
+            autocomplete="new-password"
+            placeholder="Nhập mật khẩu để mã hóa hoặc giải mã..."
+          />
+          <div class="btn-row">
+            <button id="btn-backup-export" type="button" class="btn btn-secondary btn-small">Tạo sao lưu mã hóa (.smbak)</button>
+            <label id="backup-upload-label" class="btn btn-secondary btn-small file-btn" tabindex="0" role="button" aria-label="Chọn tệp sao lưu .smbak để khôi phục">
+              Khôi phục từ .smbak
+              <input id="backup-file-input" type="file" accept=".smbak,application/octet-stream" hidden />
+            </label>
+          </div>
+          <p id="backup-status" class="event-meta" aria-live="polite">
+            Bảo toàn toàn bộ lịch, lịch sử hoàn tác và liên kết. Mật khẩu chỉ dùng trong RAM.
+          </p>
+        </div>
+      </details>
+
       <details id="caldav-details" class="history-box">
-        <summary>Kết nối CalDAV tùy chọn (Đọc trước · Ghi có duyệt ETag)</summary>
-        <form id="caldav-form" class="chat-form" style="margin-top: 8px;">
-          <label for="caldav-url-input" class="field-label">URL lịch CalDAV (http/https)</label>
+        <summary>Kết nối lịch ngoài tùy chọn (CalDAV · Google · Outlook)</summary>
+        <form id="caldav-form" class="chat-form drawer-body">
+          <label for="remote-provider-select" class="field-label">Nhà cung cấp lịch</label>
+          <select id="remote-provider-select" class="select-input">
+            <option value="caldav">CalDAV (RFC 4791 · Nextcloud / Radicale / iCloud)</option>
+            <option value="google_calendar">Google Calendar v3 REST (Bearer Token)</option>
+            <option value="microsoft_graph">Outlook / Microsoft Graph v1.0 (Bearer Token)</option>
+          </select>
+
+          <label for="caldav-url-input" class="field-label">URL điểm cuối lịch (http/https)</label>
           <input id="caldav-url-input" type="text" placeholder="http://127.0.0.1:5232/user/calendar/" />
-          <div class="meta-grid">
+
+          <div id="caldav-basic-creds" class="meta-grid">
             <div>
               <label for="caldav-user-input" class="field-label">Tài khoản (tùy chọn)</label>
               <input id="caldav-user-input" type="text" autocomplete="off" />
@@ -77,12 +124,28 @@
               <input id="caldav-pass-input" type="password" autocomplete="off" />
             </div>
           </div>
-          <label class="field-label">
-            <input id="caldav-allow-write" type="checkbox" /> Cho phép đẩy bản đã duyệt lên CalDAV (mặc định chỉ đọc)
-          </label>
+
+          <div id="remote-token-wrap" class="hidden">
+            <label for="remote-bearer-input" class="field-label">Bearer Token OAuth (chỉ dùng trong RAM, không lưu)</label>
+            <input id="remote-bearer-input" type="password" autocomplete="off" placeholder="Dán access token tạm thời..." />
+          </div>
+
           <div class="btn-row">
             <button id="btn-caldav-pull" type="submit" class="btn btn-secondary btn-small">Tải lịch (Chỉ đọc)</button>
-            <button id="btn-caldav-push-last" type="button" class="btn btn-secondary btn-small">Đẩy cuộc hẹn vừa sửa (If-Match ETag)</button>
+            <button id="btn-remote-preview-push" type="button" class="btn btn-secondary btn-small">Xem diff cuộc hẹn vừa sửa</button>
+          </div>
+
+          <div id="remote-diff-panel" class="remote-diff-panel hidden" role="region" aria-label="Xem trước thay đổi đẩy lên lịch ngoài">
+            <div id="remote-diff-summary" class="event-meta"></div>
+            <div id="remote-diff-table-wrap" class="table-scroll"></div>
+            <label class="field-label">
+              <input id="caldav-allow-write" type="checkbox" /> Tôi xác nhận cho phép ghi ngược bản đã duyệt (mặc định chỉ đọc)
+            </label>
+            <div class="btn-row">
+              <button id="btn-caldav-push-last" type="button" class="btn btn-primary btn-small" disabled aria-disabled="true">
+                Xác nhận đẩy (If-Match ETag)
+              </button>
+            </div>
           </div>
         </form>
       </details>
