@@ -84,11 +84,21 @@
     - Nâng từ **`4/16 (0/12 đa sự kiện)`** lên **`16/16 (12/12 đa sự kiện + 4/4 chống tách nhầm đơn sự kiện, 2.28 ms/ca)`**, đưa tổng toàn bộ 7 tập đo tiếng Việt lên **`190/190 (100%)`**.
 41. **[ĐÃ XONG] Bộ 8 lệnh CLI ngoại tuyến đầy đủ (`import`, `list`, `search`, `stats`, `analyze`, `export`, `backup`, `doctor`) có `--json` & khóa an toàn `--yes` (`01ab201`):**
     - Tải lười FastAPI/Uvicorn (`slotmend doctor --json` chạy lạnh `613.7 ms`, không nạp web stack), khóa `--apply` bắt buộc `--yes`, bảo mật mật khẩu `.smbak` qua biến môi trường/prompt, 0 telemetry.
-42. **[ĐÃ XONG] Giao diện Web cho Đề xuất giờ trống + Hàng đợi đồng bộ đa lịch, WCAG 2.1 AA `20/20`, Chrome E2E `9/9` & Kiểm định `.exe` `13/13`:**
+42. **[ĐÃ XONG] Giao diện Web cho Đề xuất giờ trống + Hàng đợi đồng bộ đa lịch, WCAG 2.1 AA `20/20`, Chrome E2E `9/9` & Kiểm định `.exe` `13/13` (`1b6ead9`):**
     - Hiện chip khung giờ trống + nút 1-nhấp sao chép tin nhắn trả lời dưới cảnh báo xung đột, nút xem/chạy thử Dry-Run hàng đợi nhiều lịch ngay trên giao diện; đạt **`20/20` WCAG AA**, **`9/9` Playwright E2E**, và **`13/13` smoke test trực tiếp trên `slotmend.exe`** (`19.98 MB`, gồm `slotmend.exe doctor --json`).
+43. **[ĐÃ XONG] Xuất gói cập nhật chuẩn RFC 5546 iTIP (`METHOD:REQUEST`/`CANCEL`/`PUBLISH`, `RECURRENCE-ID`, chống tiêm CRLF) & `POST /api/calendar/export-itip` (`0fea084`):**
+    - Sinh tệp `.ics` iTIP đơn sự kiện giữ nguyên `UID`, tăng `SEQUENCE >= 1`, bảo toàn `VALARM` trên `REQUEST` và lược bỏ trên `CANCEL`, chặn sửa trực tiếp chuỗi `RRULE`, đạt **`14/14` kịch bản RFC 5546** (`0` lộ email/tiêu đề trong log).
+44. **[ĐÃ XONG] Bộ đo thành ngữ tiếng Việt `v8_idioms` (24 ca) + đối đầu trực tiếp `qwen3:1.7b` (Ollama) (`1c1eeb7`):**
+    - Hỗ trợ giờ `kém` (`8h kém 15 tối`), dịch giờ phân số (`nửa tiếng`, `1 tiếng rưỡi`), thay đổi thời lượng tương đối (`kéo dài thêm` / `rút ngắn bớt` + khóa `INVALID_DURATION_DELTA`), mốc `đầu tuần sau` / `giữa trưa` / `2 ngày nữa`, giữ nguyên `phòng cũ` và hỏi lại cụm mơ hồ (`cuối tuần này`, `sau giờ làm`, `chiều muộn`, `tuần sau`). Nâng `v8_idioms` từ **`1/19` (`acc=0.542`, `F1=0.353`) → `19/19` (`acc=1.000`, `F1=1.000`, `0.66 ms`/ca)**; `qwen3:1.7b` đạt `0/19`, `timely_ask=0/5`, `1,243.5 ms`/ca → tiếp tục giữ `rules_engine` làm mặc định. Tổng **8 bộ NLP: `214/214 (100%)`**.
+45. **[ĐÃ XONG] RFC 5546 iTIP hai chiều: Kiểm tra gói iTIP gửi tới (`METHOD:REQUEST`/`CANCEL`/`COUNTER`), khóa `SEQUENCE` đơn điệu, CLI `export-itip`/`inspect-itip` & nút `iTIP` trên Web UI (`4b35de2`):**
+    - Mở rộng ma trận kiểm định RFC 5546 từ **`14/14` → `24/24 (100%, 512.3 ms)`**: sinh `Proposal` chuẩn để người dùng xem `Đổi/Giữ/Cần hỏi` trước khi duyệt, chặn `SEQUENCE` cũ (`STALE_ITIP_SEQUENCE`), không tự tạo sự kiện khi `UID` lạ (`ITIP_UNKNOWN_UID`), chống lặp CRLF `\r\r\n` trên Windows, thêm 2 lệnh CLI (`11` lệnh tổng) có khóa `--yes`.
+46. **[ĐÃ XONG] Giao diện duyệt nhiều cuộc hẹn trong 1 đoạn chat + Kiểm tra tệp iTIP trên Web UI + Tăng cường OCR cục bộ `20/20` + WCAG `22/22` + E2E `11/11` (`4190ab4`):**
+    - Tách thẻ duyệt từng cuộc hẹn ngay trên Web UI (`POST /api/proposals/analyze-batch`), tải & kiểm tra tệp iTIP gửi tới (`POST /api/calendar/inspect-itip-file`), mở rộng tập đo OCR ảnh di động từ `14` lên **`20` ca** (thêm bong bóng màu Messenger, JPEG nén `q=35`, nghiêng `2.2°`, thành ngữ `v8` & ảnh 2 cuộc hẹn) nâng khớp đầu cuối từ **`17/20` → `20/20 (100%)`** (`avg_cer: 0.1734 → 0.1529`, tập 12 ảnh khó **`9/12 → 12/12`**), đạt **`22/22` WCAG 2.1 AA** và **`11/11` Playwright Chrome E2E**.
+47. **[ĐÃ XONG] Sửa chuẩn UTF-8 cho CLI Windows đóng băng & Tái kiểm chứng `slotmend.exe` (`15/15` smoke, `20.0 MB`, khởi động lạnh `1.15s`) + `SHA256SUMS.txt`:**
+    - Phát hiện và vá lỗi thật `cp1252` trên pipe Windows của `slotmend.exe` bằng `reconfigure(encoding="utf-8", errors="replace")` trong `cli.py`; mở rộng smoke test trực tiếp trên `slotmend.exe` từ `13/13` lên **`15/15 PASS`** (gồm API & CLI RFC 5546 iTIP + khóa `--yes`), tốc độ khởi động lạnh trung vị **`1,151.6 ms`** (`1,147.4 ms` min), và kiểm chứng `SHA256SUMS.txt` 100%.
 
 ## Còn mở cho giai đoạn tiếp theo
 
 - **Đo thời gian thao tác thực tế từ người dùng thật so với sửa tay:** Cần thử nghiệm có kiểm soát với người dùng tình nguyện trên dữ liệu giả.
-- **Đánh giá mô hình tiếng Việt cục bộ cỡ lớn hơn (7B–14B) trên phần cứng đủ VRAM:** So sánh công bằng trên cùng tập 126 hội thoại.
+- **Đánh giá mô hình tiếng Việt cục bộ cỡ lớn hơn (7B–14B) trên phần cứng đủ VRAM:** So sánh công bằng trên cùng tập 214 hội thoại (8 bộ).
 - **Tạo tag phát hành chính thức (`v1.1.0`) khi chủ dự án sẵn sàng công bố bản phát hành Windows.**

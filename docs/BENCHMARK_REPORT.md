@@ -552,6 +552,45 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Kiểm thử E2E trình duyệt thật Playwright (`tests/test_e2e_playwright.py`) | 8/8 | **`9/9 PASS`** (gồm sao chép tin nhắn gợi ý giờ trống & Dry-Run cả đợt `0` ghi HTTP trên UI) |
 | Gói đóng băng Windows `slotmend-windows-portable.zip` & kiểm định `.exe` | `19.95 MB`, `11/11` smoke | **`19.98 MB` (`1,151.7 ms` min / `1,275.0 ms` median), `13/13 PASS`** (gồm chạy trực tiếp `slotmend.exe doctor --json` & API `/free-slots` + `/analyze-batch`) |
 
+## 45. Cải tiến hậu-1.0 #43 & #45 (`0fea084`, `4b35de2`) — Chuẩn RFC 5546 iTIP hai chiều (Xuất `METHOD:REQUEST`/`CANCEL`/`PUBLISH` + Kiểm tra gói gửi tới `REQUEST`/`CANCEL`/`COUNTER` + Khóa `SEQUENCE` + CLI & Web UI)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_itip_benchmark` và `pytest tests/test_itip_rfc5546.py`.
+- **Lỗi thực tế đã vá thêm:** Khi lưu `.ics` bằng `Path.write_text` trên Windows, `\r\n` bị nhân đôi thành `\r\r\n` làm hỏng parser iCalendar; đã chuyển sang `write_bytes` trong `cli.py` và chuẩn hóa phòng thủ `\r\r\n → \r\n` trong `inspect_itip_to_proposal`.
+- **Kết quả đo trước → sau:**
+
+| Chỉ số | Trước (`1b6ead9`) | Sau #43 (`0fea084`, chỉ xuất) | Sau #45 (`4b35de2`, hai chiều + CLI + UI) |
+|---|---:|---:|---:|
+| Ma trận kiểm định RFC 5546 iTIP | 0/24 | 14/14 (chỉ chiều xuất) | **`24/24 (100%, 512.3 ms)`** |
+| Chặn `SEQUENCE` cũ (`§2.1.4`), không tự tạo `UID` lạ, khóa chuỗi `RRULE`, chống trùng & hoàn tác | Chưa có | Chỉ chiều xuất | **Đạt 100% + cảnh báo xung đột & gợi ý giờ trống khi gói iTIP trùng lịch** |
+| Quy đổi tương đương múi giờ (`Z` vs `+07:00` không tạo diff giả) & 0 lộ PII/email/comment trong log | Chưa có | 1/2 | **Đạt 100% cả 2 chiều xuất/nhập** |
+| Lệnh CLI ngoại tuyến (`export-itip`, `inspect-itip` có khóa `--apply --yes`) | 9 lệnh CLI | 9 lệnh CLI | **11 lệnh CLI (chặn exit `2` nếu thiếu `--yes`)** |
+
+## 46. Cải tiến hậu-1.0 #44 (`1c1eeb7`) — Bộ đo thành ngữ tiếng Việt `v8_idioms` (24 ca) & Đối đầu `qwen3:1.7b` (Ollama cục bộ)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_benchmark --dataset benchmarks/dataset_v8_idioms.json --split all --include-ollama` và `pytest tests/test_v8_idioms.py`.
+- **Kết quả đo trước → sau trên `v8_idioms` (24 hội thoại: giờ `kém`, dịch giờ `nửa tiếng`/`1 tiếng rưỡi`, kéo dài/rút ngắn thời lượng tương đối, `đầu tuần sau`/`giữa trưa`/`2 ngày nữa`, giữ `phòng cũ`, hỏi lại cụm mơ hồ `cuối tuần này`/`sau giờ làm`/`chiều muộn`/`tuần sau`):**
+
+| Bộ phân tích (`v8_idioms`, 24 ca) | `wrong_event` | `wrong_field` | `timely_ask` | `resolved` | Accuracy / Macro-F1 | Độ trễ TB |
+|---|---:|---:|---:|---:|---:|---:|
+| `rules_engine` Trước (`0fea084`) | 0/24 | 20/21 | 1/5 | 1/19 | `0.542 / 0.353` | `0.61 ms` |
+| `last_message_baseline` (Sau #44) | 3/24 | 3/19 | 5/5 | 16/19 | `0.875 / 0.842` | `1.15 ms` |
+| `ollama_local` (`qwen3:1.7b`, `127.0.0.1:11434`) | 0/24 | 23/23 | 0/5 | 0/19 | `0.708 / 0.283` | `1,243.54 ms` |
+| **`rules_engine` Sau #44 (`1c1eeb7`, Mặc định)** | **`0/24`** | **`0/19`** | **`5/5 (100%)`** | **`19/19 (100%)`** | **`1.000 / 1.000`** | **`0.66 ms`** |
+
+- **Quyết định:** `rules_engine` thắng tuyệt đối (`19/19` vs `0/19`, nhanh hơn **`1,884×`**) → **không** đưa LLM nhỏ làm mặc định. Tổng toàn bộ **8 bộ benchmark tiếng Việt (`dev`..`v8`): `214/214 (100%, 0 hồi quy)`**.
+
+## 47. Cải tiến hậu-1.0 #46 & #47 (`4190ab4` + bản đóng gói cuối Đợt 11) — Web UI Đa cuộc hẹn + Kiểm tra iTIP + OCR `20/20` + WCAG `22/22` + E2E `11/11` + Sửa UTF-8 CLI Windows & `.exe` `15/15`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_ocr_benchmark`, `pytest tests/test_a11y_audit.py tests/test_e2e_playwright.py`, `.\scripts\build-windows-exe.ps1 -Mode onedir`, `python -m benchmarks.run_packaging_smoke`, và `python scripts/prepare_release.py`.
+- **Kết quả đo trước → sau:**
+
+| Chỉ số | Trước Đợt 11 / Trước vá | Sau #46–#47 |
+|---|---:|---:|
+| OCR ảnh chụp di động cục bộ (20 ảnh gồm Messenger màu, JPEG `q=35`, nghiêng `2.2°`, thành ngữ `v8`, 2 cuộc hẹn/ảnh) | `17/20` (`hard: 9/12`, `avg_cer=0.1734`) | **`20/20 (100%)`** (`hard: 12/12`, `avg_cer=0.1529`, `hard_cer=0.1573`, `703.2 ms`/ảnh, 100% offline) |
+| Kiểm định WCAG 2.1 AA + Screen-Reader + `360px` trên Chrome thật | 20/20 | **`22/22 (100%)`** (thêm tablist duyệt đa cuộc hẹn & điều khiển iTIP: `0` lỗi tương phản, `>= 36px`, `0px` tràn ngang) |
+| Kiểm thử E2E trình duyệt thật Playwright (`tests/test_e2e_playwright.py`) | 9/9 | **`11/11 PASS`** (thêm duyệt tách 2 cuộc hẹn trên UI & khứ hồi xuất/nhập iTIP + Hoàn tác) |
+| Gói đóng băng Windows `slotmend-windows-portable.zip` + sửa UTF-8 `cli.py` + `SHA256SUMS.txt` | `19.98 MB`, `13/13` (lỗi `cp1252` pipe tiếng Việt) | **`20.0 MB` (`1,147.4 ms` min / `1,151.6 ms` median), `15/15 PASS`** (gồm API & CLI iTIP + khóa `--yes` + `0` lỗi UTF-8) |
+
 
 
 

@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 import webbrowser
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -614,6 +615,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        reconf = getattr(stream, "reconfigure", None)
+        if callable(reconf):
+            with suppress(Exception):
+                reconf(encoding="utf-8", errors="replace")
     parser = build_parser()
     args = parser.parse_args(argv)
     cmd = args.command
