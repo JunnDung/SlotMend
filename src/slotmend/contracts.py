@@ -108,6 +108,41 @@ class ImportIssue(BaseModel):
     message: str
 
 
+class CalendarConflictPair(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    event_a_id: str
+    event_a_uid: str
+    event_a_summary: str
+    event_b_id: str
+    event_b_uid: str
+    event_b_summary: str
+    overlap_start: str
+    overlap_end: str
+    overlap_minutes: int
+    message: str
+
+
+class CalendarStats(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    total_events: int = 0
+    active_events: int = 0
+    cancelled_events: int = 0
+    recurring_events: int = 0
+    detached_exceptions: int = 0
+    events_with_reminders: int = 0
+    floating_timezone_events: int = 0
+    total_scheduled_hours: float = 0.0
+    busiest_weekday: str = ""
+    events_by_weekday: dict[str, int] = Field(default_factory=dict)
+    timezones_used: list[str] = Field(default_factory=list)
+    conflict_count: int = 0
+    conflict_pairs: list[CalendarConflictPair] = Field(default_factory=list)
+    active_revisions_count: int = 0
+    total_revisions_count: int = 0
+
+
 class ImportResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -118,6 +153,7 @@ class ImportResult(BaseModel):
     malformed_count: int = 0
     events: list[CalendarEvent] = Field(default_factory=list)
     issues: list[ImportIssue] = Field(default_factory=list)
+    import_conflicts: list[CalendarConflictPair] = Field(default_factory=list)
 
 
 class ChatEvidence(BaseModel):

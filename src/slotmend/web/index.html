@@ -45,15 +45,29 @@
         <input
           id="event-search-input"
           type="search"
-          placeholder="Tìm cuộc hẹn theo tên hoặc địa điểm (phím /)..."
+          placeholder="Tìm cuộc hẹn theo tên hoặc địa điểm (hỗ trợ không dấu, phím /)..."
           autocomplete="off"
         />
+        <div class="btn-row filter-row" role="group" aria-label="Bộ lọc nhanh danh sách cuộc hẹn">
+          <button type="button" class="btn btn-secondary btn-small filter-chip is-active" data-filter="all" aria-pressed="true">Tất cả</button>
+          <button type="button" class="btn btn-secondary btn-small filter-chip" data-filter="active" aria-pressed="false">Hiệu lực</button>
+          <button type="button" class="btn btn-secondary btn-small filter-chip" data-filter="reminder" aria-pressed="false">Có nhắc</button>
+          <button type="button" class="btn btn-secondary btn-small filter-chip" data-filter="recurring" aria-pressed="false">Lặp lại</button>
+          <button type="button" class="btn btn-secondary btn-small filter-chip" data-filter="cancelled" aria-pressed="false">Đã hủy</button>
+        </div>
         <span id="event-count-status" class="event-meta" aria-live="polite"></span>
       </div>
 
       <ul id="event-list" class="event-list" aria-label="Danh sách cuộc hẹn">
         <li class="empty-state">Chưa có lịch. Hãy nhập tệp .ics cục bộ hoặc bấm "Nạp dữ liệu mẫu".</li>
       </ul>
+
+      <details id="stats-details" class="history-box">
+        <summary>Thống kê lịch cục bộ &amp; xung đột (<span id="stats-conflict-count">0</span> trùng giờ)</summary>
+        <div id="stats-body" class="drawer-body">
+          <p class="event-meta">Chưa có dữ liệu lịch để thống kê.</p>
+        </div>
+      </details>
 
       <details id="history-details" class="history-box">
         <summary>Lịch sử thay đổi &amp; hoàn tác (<span id="revision-count">0</span>)</summary>

@@ -18,6 +18,11 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from slotmend import __version__
+from slotmend.calendar_core.analytics import (
+    compute_calendar_stats,
+    detect_calendar_conflicts,
+    filter_events,
+)
 from slotmend.calendar_core.backup import (
     BackupAuthError,
     BackupError,
@@ -49,6 +54,7 @@ from slotmend.contracts import (
     CalDavPushRequest,
     CalDavPushResult,
     CalendarEvent,
+    CalendarStats,
     CheckRemindersRequest,
     CheckRemindersResult,
     EngineMode,
@@ -233,13 +239,15 @@ def create_app(
             default_timezone=default_timezone,
         )
         result = store.import_events(events, issues)
+        result.import_conflicts = detect_calendar_conflicts(store.list_events())
         logger.info(
-            "calendar_import imported=%d updated=%d unchanged=%d unsupported=%d malformed=%d",
+            "calendar_import imported=%d updated=%d unchanged=%d unsupported=%d malformed=%d conflicts=%d",
             result.imported_count,
             result.updated_count,
             result.unchanged_count,
             result.unsupported_count,
             result.malformed_count,
+            len(result.import_conflicts),
         )
         return result
 
@@ -248,7 +256,8 @@ def create_app(
         raw = load_demo_ics_bytes()
         events, issues = parse_ics_bytes(raw)
         result = store.import_events(events, issues)
-        logger.info("calendar_demo_loaded count=%d", len(result.events))
+        result.import_conflicts = detect_calendar_conflicts(store.list_events())
+        logger.info("calendar_demo_loaded count=%d conflicts=%d", len(result.events), len(result.import_conflicts))
         return result
 
     @app.get("/api/calendar/export", response_model=ExportResult)
@@ -290,6 +299,45 @@ def create_app(
     @app.get("/api/events", response_model=list[CalendarEvent])
     def list_events() -> list[CalendarEvent]:
         return store.list_events()
+
+    @app.get("/api/events/search", response_model=list[CalendarEvent])
+    def search_events(
+        q: str | None = None,
+        status: str | None = None,
+        from_date: str | None = None,
+        to_date: str | None = None,
+        recurring: bool | None = None,
+        has_reminder: bool | None = None,
+        timezone: str | None = None,
+    ) -> list[CalendarEvent]:
+        try:
+            matched = filter_events(
+                store.list_events(),
+                q=q,
+                status=status,
+                from_date=from_date,
+                to_date=to_date,
+                recurring=recurring,
+                has_reminder=has_reminder,
+                timezone=timezone,
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400, detail="Tham số ngày lọc không đúng định dạng YYYY-MM-DD."
+            ) from exc
+        logger.info("events_search matched=%d", len(matched))
+        return matched
+
+    @app.get("/api/calendar/stats", response_model=CalendarStats)
+    def calendar_stats() -> CalendarStats:
+        stats = compute_calendar_stats(store.list_events(), store.list_revisions())
+        logger.info(
+            "calendar_stats total=%d active=%d conflicts=%d",
+            stats.total_events,
+            stats.active_events,
+            stats.conflict_count,
+        )
+        return stats
 
     @app.patch("/api/events/{event_id}", response_model=CalendarEvent)
     def manual_update_event(event_id: str, req: EventManualUpdateRequest) -> CalendarEvent:
