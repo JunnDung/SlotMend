@@ -287,7 +287,12 @@ _MOBILE_META_LINE_RE = re.compile(
     re.IGNORECASE,
 )
 _INLINE_READ_RECEIPT_RE = re.compile(
-    r"\s+(?:[0-9oOuU]{1,2}[:•.]?[0-9oOuU]{2,3}\s+)?(?:[·•]\s*)?(?:(?:đã|da|dä|đä|oa|oä|0a)\s+)?(?:xem|gửi|gui|nhận|nhan|seen|sent|delivered)\s*$",
+    r"\s+(?:[0-9oOuU]{1,2}[:•.]?[0-9oOuU]{2,3}\s+)?(?:[·•]\s*)?(?:(?:đã|da|dä|đä|oa|oä|0a)\s+)?(?:xem|em|gửi|gui|nhận|nhan|seen|sent|delivered)\s*$|"
+    r"\s*[·•]\s*$",
+    re.IGNORECASE,
+)
+_STICKER_LINE_RE = re.compile(
+    r"^[^\wÀ-ỹ]{0,4}\[(?:sticker|gif|emoji|ảnh|anh|hình\s*ảnh|hinh\s*anh)\].*$",
     re.IGNORECASE,
 )
 _TRAILING_REACTION_ARTIFACT_RE = re.compile(r"(?<=[.!?])\s+[a-z]\s*$")
@@ -344,6 +349,14 @@ _OCR_GLITCH_REPLACEMENTS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bn[eưử]a\s+ti[eéế]ng\b", re.IGNORECASE), "nửa tiếng"),
     (re.compile(r"\bnhdng\b", re.IGNORECASE), "nhưng"),
     (re.compile(r"\bchuyén\b", re.IGNORECASE), "chuyển"),
+    (re.compile(r"\bTra\s+[Il1]di\b", re.IGNORECASE), "Trả lời"),
+    (
+        re.compile(
+            r"(\d{1,2}\s*(?:h|g|:)\s*\d{0,2})\s+[d0]\s+(?=qu[aá]n\b|ph[oò]ng\b|ti[eệ]m\b|nh[aà]\s*h[aà]ng\b|t[oò]a\b|s[aả]nh\b)",
+            re.IGNORECASE,
+        ),
+        r"\1 ở ",
+    ),
 ]
 
 
@@ -382,6 +395,8 @@ def _merge_wrapped_chat_lines(lines: list[str], *, strip_mobile_chrome: bool = T
             if _DATE_DIVIDER_LINE_RE.match(line):
                 continue
             if _REACTION_PILL_LINE_RE.match(line):
+                continue
+            if _STICKER_LINE_RE.match(line):
                 continue
             if has_speaker_lines and not seen_first_speaker:
                 if _SPEAKER_LINE_RE.match(line):
