@@ -206,6 +206,7 @@ class CalendarStore:
             relative_reminder_minutes=row["relative_reminder_minutes"],
             fixed_reminders=[FixedReminder.model_validate(x) for x in fixed_raw],
             has_explicit_timezone=bool(row["has_explicit_timezone"]),
+            source_calendar=str(row["source_calendar"] or "default"),
         )
 
     def _get_event_in_tx(self, conn: sqlite3.Connection, event_id: str) -> CalendarEvent | None:
@@ -250,8 +251,8 @@ class CalendarStore:
                             location, notes, status, is_recurring, rrule, exdates_json,
                             parent_uid, recurrence_id,
                             sequence, version, relative_reminder_minutes,
-                            fixed_reminders_json, has_explicit_timezone, updated_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
+                            fixed_reminders_json, has_explicit_timezone, source_calendar, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
                         """,
                         (
                             event_id,
@@ -272,6 +273,7 @@ class CalendarStore:
                             ev.relative_reminder_minutes,
                             fixed_json,
                             int(ev.has_explicit_timezone),
+                            ev.source_calendar or "default",
                             now,
                         ),
                     )
@@ -1050,8 +1052,8 @@ class CalendarStore:
                         location, notes, status, is_recurring, rrule, exdates_json,
                         parent_uid, recurrence_id, sequence, version,
                         relative_reminder_minutes, fixed_reminders_json,
-                        has_explicit_timezone, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        has_explicit_timezone, source_calendar, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         str(ev["id"]),
@@ -1073,6 +1075,7 @@ class CalendarStore:
                         ev.get("relative_reminder_minutes"),
                         str(ev.get("fixed_reminders_json", "[]") or "[]"),
                         int(bool(ev.get("has_explicit_timezone", 1))),
+                        str(ev.get("source_calendar", "default") or "default"),
                         str(ev.get("updated_at") or now),
                     ),
                 )

@@ -23,7 +23,7 @@ from pathlib import Path
 from slotmend.calendar_core.backup import decrypt_backup_payload
 from slotmend.contracts import StorageIntegrityReport, StorageRecoveryResult
 
-CURRENT_SCHEMA_VERSION = 4
+CURRENT_SCHEMA_VERSION = 5
 
 
 @dataclass(frozen=True)
@@ -175,11 +175,17 @@ def _m4_remote_push_audit(conn: sqlite3.Connection) -> None:
     )
 
 
+def _m5_source_calendar(conn: sqlite3.Connection) -> None:
+    if not _has_column(conn, "events", "source_calendar"):
+        conn.execute("ALTER TABLE events ADD COLUMN source_calendar TEXT NOT NULL DEFAULT 'default'")
+
+
 DEFAULT_MIGRATIONS: tuple[MigrationStep, ...] = (
     MigrationStep(1, "v1_base_tables", _m1_base_tables),
     MigrationStep(2, "v2_recurrence_and_exdates", _m2_recurrence_and_exdates),
     MigrationStep(3, "v3_provider_links_and_reminders", _m3_provider_links_and_reminders),
     MigrationStep(4, "v4_remote_push_audit", _m4_remote_push_audit),
+    MigrationStep(5, "v5_source_calendar", _m5_source_calendar),
 )
 
 

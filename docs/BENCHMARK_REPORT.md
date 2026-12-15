@@ -415,6 +415,18 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Đẩy từng trường có chọn lọc (`approved_fields=["location"]`) giữ nguyên ghi chú cục bộ không đẩy | Đẩy toàn bộ sự kiện | **Chỉ đẩy đúng trường đã tích duyệt; trường chưa chọn giữ nguyên bản gốc trên lịch ngoài** |
 | Luồng trình duyệt thật Playwright (`Dry-Run` → Duyệt đẩy → Hoàn tác lịch ngoài `If-Match`) | Chưa có Dry-Run & nút Hoàn tác trên UI | **PASS toàn luồng trên Chrome thật (0 lỗi console, WCAG AA `14/14`)** |
 
+## 34. Cải tiến hậu-1.0 #32 (`feat/multi-calendar-sources-and-rrule-dst-matrix`) — Gắn nhãn đa lịch (`source_calendar`, schema `v5`) & ma trận xung đột `RRULE` phức tạp / DST Bắc–Nam bán cầu
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_multical_dst_benchmark` và `pytest tests/test_multical_rrule_dst.py`.
+- **Kết quả đo trước → sau:**
+
+| Chỉ số | Trước (`98156c3`) | Sau (`feat/multi-calendar-sources-and-rrule-dst-matrix`) |
+|---|---:|---:|
+| Ma trận xung đột đa lịch + `RRULE` phức tạp + DST đa bán cầu (`14` ca) | Chưa có gắn nhãn nguồn lịch (`0/14`) | **`14/14 (100%, 746.6 ms gồm .smbak PBKDF2 600k)`** |
+| Khai triển `BYDAY=-1FR`, `BYDAY=2TU`, `BYSETPOS=-1`, `INTERVAL=2` & 2 chuỗi lặp đụng nhau | Chưa kiểm chứng đa lịch | **Đạt 100% (`0.2–3.7 ms`/kịch bản)** |
+| Chuyển giờ DST đồng thời Bắc & Nam bán cầu (`America/New_York`, `Europe/London`, `Australia/Sydney` vs `Asia/Ho_Chi_Minh`) + `EXDATE` qua DST | Chưa có Nam bán cầu & UK | **Đạt 100% (`4/4` ca DST Bắc–Nam bán cầu, 0 báo nhầm khi có `EXDATE`)** |
+| Bảo toàn `source_calendar` qua `schema v5`, lọc API `/api/events/search?source_calendar=...` & sao lưu `.smbak` | Chưa có | **Đạt 100%, hiển thị nhãn `[work ↔ personal]` trên xung đột liên lịch** |
+
 
 
 
