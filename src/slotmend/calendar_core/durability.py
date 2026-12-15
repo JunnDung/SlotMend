@@ -22,7 +22,7 @@ from pathlib import Path
 
 from slotmend.contracts import StorageIntegrityReport, StorageRecoveryResult
 
-CURRENT_SCHEMA_VERSION = 6
+CURRENT_SCHEMA_VERSION = 7
 
 
 @dataclass(frozen=True)
@@ -187,6 +187,19 @@ def _m6_remote_batch_id(conn: sqlite3.Connection) -> None:
     )
 
 
+def _m7_reminder_actions(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS reminder_actions (
+            reminder_key TEXT PRIMARY KEY,
+            action TEXT NOT NULL,
+            snooze_until TEXT,
+            updated_at TEXT NOT NULL
+        )
+        """
+    )
+
+
 DEFAULT_MIGRATIONS: tuple[MigrationStep, ...] = (
     MigrationStep(1, "v1_base_tables", _m1_base_tables),
     MigrationStep(2, "v2_recurrence_and_exdates", _m2_recurrence_and_exdates),
@@ -194,6 +207,7 @@ DEFAULT_MIGRATIONS: tuple[MigrationStep, ...] = (
     MigrationStep(4, "v4_remote_push_audit", _m4_remote_push_audit),
     MigrationStep(5, "v5_source_calendar", _m5_source_calendar),
     MigrationStep(6, "v6_remote_batch_id", _m6_remote_batch_id),
+    MigrationStep(7, "v7_reminder_actions", _m7_reminder_actions),
 )
 
 

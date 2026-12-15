@@ -12,9 +12,9 @@ from fastapi.testclient import TestClient
 from slotmend.api.app import create_app
 
 
-def test_reminder_benchmark_14_of_14_and_low_jitter() -> None:
+def test_reminder_benchmark_20_of_20_and_low_jitter() -> None:
     report = run_reminder_benchmark()
-    assert report["passed"] == 14, f"Reminder benchmark failures: {report['failures']}"
+    assert report["passed"] == 20, f"Reminder benchmark failures: {report['failures']}"
     assert report["failed"] == 0
     assert 0.0 <= float(report["live_jitter_ms"]) < 150.0  # type: ignore[arg-type]
 

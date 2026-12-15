@@ -714,6 +714,30 @@ class ScheduledReminder(BaseModel):
     kind: Literal["RELATIVE", "FIXED"] = "RELATIVE"
     seconds_until_fire: int
     already_fired: bool = False
+    snoozed_until: str | None = None
+
+
+class ReminderSnoozeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reminder_key: str = Field(min_length=1)
+    snooze_minutes: int = Field(default=15, ge=5, le=240)
+    now_iso: str | None = None
+
+
+class ReminderDismissRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reminder_key: str = Field(min_length=1)
+
+
+class ReminderActionResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reminder_key: str
+    action: Literal["SNOOZED", "DISMISSED"]
+    snoozed_until: str | None = None
+    message: str = ""
 
 
 class CheckRemindersRequest(BaseModel):

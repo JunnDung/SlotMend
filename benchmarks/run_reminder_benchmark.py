@@ -275,6 +275,179 @@ def run_reminder_benchmark() -> dict[str, object]:
         f"fired={fired_ok} jitter_ms={jitter_ms}",
     )
 
+    # 15. Snooze shifts fire_at cleanly without altering event or fixed VALARM
+    snooze_key = f"{ev1.uid}|{ev1.start_at}|RELATIVE|-30m"
+    snooze_target = "2026-04-10T18:45:00+07:00"
+    r15 = compute_upcoming_reminders(
+        [ev1],
+        datetime.fromisoformat("2026-04-10T18:45:00+07:00"),
+        window_minutes=0,
+        lookback_minutes=2,
+        reminder_actions={snooze_key: ("SNOOZED", snooze_target)},
+    )
+    record(
+        "rem_15_snooze_shifts_fire_time",
+        len(r15) == 1 and r15[0].fire_at == snooze_target and r15[0].snoozed_until == snooze_target,
+        f"fire_at={r15[0].fire_at if r15 else None}",
+    )
+
+    # 16. Dismiss suppresses current occurrence cleanly
+    r16 = compute_upcoming_reminders(
+        [ev1],
+        datetime.fromisoformat("2026-04-10T18:30:00+07:00"),
+        window_minutes=60,
+        lookback_minutes=5,
+        reminder_actions={snooze_key: ("DISMISSED", None)},
+    )
+    record("rem_16_dismiss_suppresses_occurrence", len(r16) == 0, f"remaining={len(r16)}")
+
+    # 17. Rescheduling event auto-rearms a previously dismissed relative reminder
+    ev1_moved = ev1.model_copy(
+        update={
+            "start_at": "2026-04-10T20:00:00+07:00",
+            "end_at": "2026-04-10T21:00:00+07:00",
+        }
+    )
+    r17 = compute_upcoming_reminders(
+        [ev1_moved],
+        datetime.fromisoformat("2026-04-10T19:30:00+07:00"),
+        window_minutes=0,
+        lookback_minutes=2,
+        reminder_actions={snooze_key: ("DISMISSED", None)},
+    )
+    record(
+        "rem_17_reschedule_auto_rearms_dismissed",
+        len(r17) == 1 and r17[0].fire_at == "2026-04-10T19:30:00+07:00",
+        f"count={len(r17)}",
+    )
+
+    # 18. SQLite schema v7 persistence + encrypted .smbak backup preserves snooze & dismiss
+    import tempfile
+
+    from slotmend.calendar_core.backup import decrypt_backup_payload, encrypt_backup_payload
+    from slotmend.calendar_core.store import CalendarStore
+
+    with tempfile.TemporaryDirectory() as tmp_s:
+        st1 = CalendarStore(Path(tmp_s) / "s1.db")
+        st2 = CalendarStore(Path(tmp_s) / "s2.db")
+        try:
+            st1.import_events([ev1], [])
+            st1.snooze_reminder(snooze_key, snooze_target)
+            st1.dismiss_reminder("other-key|dismissed")
+            blob = encrypt_backup_payload(st1.export_state_snapshot(), "BackupPass#2026")
+            st2.restore_state_snapshot(decrypt_backup_payload(blob, "BackupPass#2026"))
+            acts = st2.get_reminder_actions()
+            ok18 = (
+                st1.schema_version >= 7
+                and acts.get(snooze_key) == ("SNOOZED", snooze_target)
+                and acts.get("other-key|dismissed") == ("DISMISSED", None)
+            )
+            record("rem_18_schema_v7_and_smbak_roundtrip", ok18, f"schema_v={st1.schema_version} acts={len(acts)}")
+        finally:
+            st1.close()
+            st2.close()
+
+    # 19. API POST /api/reminders/snooze & /dismiss + zero PII in API logs
+    import logging
+
+    from fastapi.testclient import TestClient
+
+    from slotmend.api.app import create_app
+
+    log_lines: list[str] = []
+
+    class _BufHandler(logging.Handler):
+        def emit(self, rec: logging.LogRecord) -> None:
+            log_lines.append(self.format(rec))
+
+    api_log = logging.getLogger("slotmend.api")
+    bh = _BufHandler()
+    api_log.addHandler(bh)
+    api_log.setLevel(logging.INFO)
+    try:
+        with tempfile.TemporaryDirectory() as tmp_api, TestClient(
+            create_app(db_path=Path(tmp_api) / "api_rem.db")
+        ) as cli:
+            cli.post("/api/calendar/load-demo")
+            prop = cli.post(
+                "/api/proposals/analyze",
+                json={
+                    "chat_text": "Minh: Ăn tối nhóm sản phẩm giữ 19h, nhớ rời nhà trước 30 phút nhé.",
+                    "reference_date": "2026-12-15",
+                    "timezone": "Asia/Ho_Chi_Minh",
+                },
+            ).json()
+            cli.post("/api/proposals/apply", json={"proposal_id": prop["proposal_id"]})
+            up = cli.get(
+                "/api/reminders/upcoming",
+                params={"within_minutes": 120, "now_iso": "2026-12-18T18:00:00+07:00"},
+            ).json()
+            rel_key = next(r["reminder_key"] for r in up if r["kind"] == "RELATIVE")
+            sn = cli.post(
+                "/api/reminders/snooze",
+                json={"reminder_key": rel_key, "snooze_minutes": 20, "now_iso": "2026-12-18T18:30:00+07:00"},
+            )
+            due_sn = cli.post(
+                "/api/reminders/check-due",
+                json={"now_iso": "2026-12-18T18:50:00+07:00", "lookback_minutes": 2},
+            ).json()
+            dm = cli.post("/api/reminders/dismiss", json={"reminder_key": rel_key})
+            up_after = cli.get(
+                "/api/reminders/upcoming",
+                params={"within_minutes": 120, "now_iso": "2026-12-18T18:00:00+07:00"},
+            ).json()
+            joined = "\n".join(log_lines)
+            ok19 = (
+                sn.status_code == 200
+                and len(due_sn["due_reminders"]) == 1
+                and due_sn["due_reminders"][0]["snoozed_until"] == "2026-12-18T18:50:00+07:00"
+                and dm.status_code == 200
+                and all(r["reminder_key"] != rel_key for r in up_after)
+                and "Ăn tối nhóm sản phẩm" not in joined
+            )
+            record("rem_19_api_snooze_dismiss_zero_pii", ok19, f"due_snoozed={len(due_sn['due_reminders'])}")
+    finally:
+        api_log.removeHandler(bh)
+
+    # 20. Offline CLI `slotmend reminders` list -> --snooze -> --dismiss
+    from slotmend.cli import main as cli_main
+
+    with tempfile.TemporaryDirectory() as tmp_cli:
+        db_cli = Path(tmp_cli) / "cli_rem.db"
+        st_cli = CalendarStore(db_cli)
+        try:
+            st_cli.import_events([ev1], [])
+        finally:
+            st_cli.close()
+        rc_list = cli_main(
+            ["reminders", "--within-minutes", "120", "--now-iso", "2026-04-10T18:00:00+07:00", "--db-path", str(db_cli), "--json"]
+        )
+        rc_sn = cli_main(
+            [
+                "reminders",
+                "--snooze",
+                snooze_key,
+                "--minutes",
+                "15",
+                "--now-iso",
+                "2026-04-10T18:30:00+07:00",
+                "--db-path",
+                str(db_cli),
+                "--json",
+            ]
+        )
+        rc_dm = cli_main(["reminders", "--dismiss", snooze_key, "--db-path", str(db_cli), "--json"])
+        st_cli2 = CalendarStore(db_cli)
+        try:
+            acts_cli = st_cli2.get_reminder_actions()
+        finally:
+            st_cli2.close()
+        record(
+            "rem_20_cli_reminders_snooze_dismiss",
+            rc_list == 0 and rc_sn == 0 and rc_dm == 0 and acts_cli.get(snooze_key) == ("DISMISSED", None),
+            f"rc=({rc_list},{rc_sn},{rc_dm})",
+        )
+
     passed = sum(1 for r in results if r["passed"])
     failures = [r for r in results if not r["passed"]]
     return {
