@@ -12,23 +12,33 @@ SlotMend là tiện ích cá nhân chạy **cục bộ 100% trên localhost** gi
 - **Xuất bản sao có cảnh báo:** Chỉ xuất tệp `.ics` bản sao khi người dùng bấm xuất, kèm lưu ý rằng nhập lại bản sao vào ứng dụng lịch khác có thể gây trùng lặp (chưa phải đồng bộ hai chiều).
 - **Xóa sạch dữ liệu cục bộ:** Người dùng có thể xóa toàn bộ bản lịch làm việc và lịch sử hoàn tác bất cứ lúc nào.
 
-## Phạm vi & giới hạn bản 1.0
+## Phạm vi & năng lực hiện có (v1.0 + các cải tiến hậu-1.0)
 
 - **Được hỗ trợ:**
   - Nhập tệp `.ics` cục bộ (giữ nguyên `UID`, tăng `SEQUENCE`, phân biệt mục chưa hỗ trợ như `RRULE` với mục lỗi định dạng).
-  - Dán hội thoại tiếng Việt kèm ngày gửi tin làm mốc & múi giờ (`Asia/Ho_Chi_Minh` mặc định cho dữ liệu mẫu; không tự đoán ngầm khi thiếu múi giờ hoặc thiếu ngày mốc cho ngày tương đối).
-  - Đề xuất dời ngày/giờ, đổi địa điểm, hủy cuộc hẹn không lặp, thêm/cập nhật nhắc việc tương đối riêng biệt (không đụng nhắc cố định), hoặc trả **Không đổi** / **Cần hỏi**.
+  - Dán hội thoại tiếng Việt (hỗ trợ cả viết tắt, không dấu, dịch giờ tương đối như `"lùi lại 30 phút"`, `"sớm hơn 1 tiếng"`) kèm ngày gửi tin làm mốc & múi giờ (`Asia/Ho_Chi_Minh` mặc định cho dữ liệu mẫu; không tự đoán ngầm khi thiếu ngữ cảnh).
+  - **Nhập ảnh chụp chat từ điện thoại (OCR cục bộ):** Kéo-thả hoặc chọn ảnh PNG/JPEG/WebP để OCR 100% trên máy qua Ollama Vision (`qwen3-vl:2b`, `127.0.0.1`); văn bản luôn hiện ra để người dùng duyệt trước khi phân tích.
+  - Đề xuất dời ngày/giờ, đổi địa điểm, hủy cuộc hẹn không lặp, cập nhật nhắc việc tương đối riêng biệt (không đụng nhắc cố định), hoặc trả **Không đổi** / **Cần hỏi**.
+  - **Ngoại lệ 1 buổi cho lịch lặp (tùy chọn tường minh):** Mặc định giữ chuỗi `RRULE` ở chế độ chỉ đọc; khi người dùng chủ động chọn tách ngoại lệ 1 buổi, tạo `RECURRENCE-ID` hợp chuẩn RFC 5545 mà không đụng chuỗi gốc.
+  - **Kết nối CalDAV tùy chọn (RFC 4791):** Đọc trước (mặc định chỉ đọc) → chỉ đẩy cập nhật khi bật quyền ghi tường minh và khóa lạc quan `If-Match` ETag (dừng an toàn khi HTTP `412`).
   - Duyệt từng trường, gộp 3 chiều khi có chỉnh sửa song song ở trường khác, dừng an toàn khi xung đột cùng trường, hoàn tác có kiểm tra bản sửa mới, chống trùng khi dán lại cùng hội thoại.
-- **Giới hạn bản 1.0 (ngoài phạm vi):**
-  - Không tự đọc Zalo/email, không tự gửi tin, không đồng bộ trực tiếp Google/Outlook, không OCR ảnh.
-  - Không chỉnh chuỗi sự kiện lặp (`RRULE`/`RDATE` được giữ nguyên ở chế độ chỉ đọc).
+- **Giới hạn & nguyên tắc giữ nguyên:**
+  - Không tự đọc Zalo/email, không tự gửi tin, không telemetry, không gửi dữ liệu ra ngoài khi chưa có thao tác tường minh của người dùng.
   - Không tự tạo lịch mới nếu chưa tìm thấy cuộc hẹn cũ.
-  - Chế độ mặc định là **bộ quy tắc (`rules`)** vì đo trên tập `eval` độc lập cho thấy tốt hơn mô hình cục bộ nhỏ `qwen3:1.7b` (chi tiết trong [docs/BENCHMARK_REPORT.md](docs/BENCHMARK_REPORT.md)).
+  - Chế độ mặc định là **bộ quy tắc (`rules`)** vì đo trên tập `eval` độc lập (`19/19`, `0/28` chọn sai) thắng mô hình cục bộ nhỏ `qwen3:1.7b` (`7/19`). Chi tiết trong [docs/BENCHMARK_REPORT.md](docs/BENCHMARK_REPORT.md).
   - Chưa có số liệu thời gian thao tác thực tế từ người dùng thật so với sửa tay.
 
 ## Cài đặt & chạy từ checkout sạch (Windows / Linux / macOS)
 
 Yêu cầu: Python 3.11+.
+
+Khởi chạy nhanh 1 lệnh trên Windows:
+
+```powershell
+.\scripts\start-slotmend.ps1
+```
+
+Hoặc cài thủ công:
 
 ```powershell
 # 1. Tạo môi trường ảo cục bộ

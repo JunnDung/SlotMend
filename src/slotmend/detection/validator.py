@@ -123,6 +123,7 @@ def build_validated_proposal(
     reference_date_str: str | None,
     timezone_str: str | None,
     engine_mode: EngineMode = EngineMode.RULES,
+    detach_recurring_occurrence: bool = False,
 ) -> Proposal:
     """Step 3: Validate anchor date, timezone, ambiguity, conflicts, and produce a Proposal."""
     proposal_id = str(uuid.uuid4())
@@ -163,7 +164,7 @@ def build_validated_proposal(
             )
 
     # 3. Check match guards (recurring / ambiguous / no match)
-    if match.recurring_blocked and match.selected_event is not None:
+    if match.recurring_blocked and match.selected_event is not None and not detach_recurring_occurrence:
         ev = match.selected_event
         return Proposal(
             proposal_id=proposal_id,
@@ -179,6 +180,11 @@ def build_validated_proposal(
             clarification_question=match.reason,
             clarification_reasons=["RECURRING_UNSUPPORTED"],
             warnings=warnings,
+        )
+
+    if match.recurring_blocked and detach_recurring_occurrence:
+        warnings.append(
+            "Đang tách ngoại lệ đơn lẻ (RECURRENCE-ID) cho 1 buổi; chuỗi sự kiện lặp gốc (RRULE) sẽ được giữ nguyên hoàn toàn."
         )
 
     if match.ambiguous or match.no_match or match.selected_event is None:
@@ -438,6 +444,7 @@ def build_validated_proposal(
             target_event_id=target.id,
             target_event_uid=target.uid,
             target_summary=target.summary,
+            detach_recurring_occurrence=bool(target.is_recurring and detach_recurring_occurrence),
             base_version=target.version,
             base_snapshot=base_snap,
             field_changes=field_changes,
@@ -644,6 +651,7 @@ def build_validated_proposal(
         target_event_id=target.id,
         target_event_uid=target.uid,
         target_summary=target.summary,
+        detach_recurring_occurrence=bool(target.is_recurring and detach_recurring_occurrence),
         base_version=target.version,
         base_snapshot=base_snap,
         field_changes=field_changes,

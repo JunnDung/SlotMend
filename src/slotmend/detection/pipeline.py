@@ -49,4 +49,5 @@ def analyze_chat_against_calendar(
         reference_date_str=request.reference_date,
         timezone_str=request.timezone,
         engine_mode=engine_mode,
+        detach_recurring_occurrence=request.detach_recurring_occurrence,
     )

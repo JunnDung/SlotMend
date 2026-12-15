@@ -46,6 +46,8 @@ CREATE TABLE IF NOT EXISTS events (
     status TEXT NOT NULL DEFAULT 'CONFIRMED',
     is_recurring INTEGER NOT NULL DEFAULT 0,
     rrule TEXT,
+    parent_uid TEXT,
+    recurrence_id TEXT,
     sequence INTEGER NOT NULL DEFAULT 0,
     version INTEGER NOT NULL DEFAULT 1,
     relative_reminder_minutes INTEGER,
@@ -109,6 +111,15 @@ class CalendarStore:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
             conn.executescript(SCHEMA_SQL)
+            # Lightweight idempotent migration for existing local SQLite databases
+            cols = {
+                str(r["name"])
+                for r in conn.execute("PRAGMA table_info(events)").fetchall()
+            }
+            if "parent_uid" not in cols:
+                conn.execute("ALTER TABLE events ADD COLUMN parent_uid TEXT")
+            if "recurrence_id" not in cols:
+                conn.execute("ALTER TABLE events ADD COLUMN recurrence_id TEXT")
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -138,6 +149,8 @@ class CalendarStore:
             status=EventStatus(row["status"]),
             is_recurring=bool(row["is_recurring"]),
             rrule=row["rrule"],
+            parent_uid=row["parent_uid"],
+            recurrence_id=row["recurrence_id"],
             sequence=int(row["sequence"]),
             version=int(row["version"]),
             relative_reminder_minutes=row["relative_reminder_minutes"],
@@ -452,7 +465,7 @@ class CalendarStore:
                     message="Cuộc hẹn đích không còn tồn tại trong bản lịch làm việc.",
                 )
 
-            if current_ev.is_recurring:
+            if current_ev.is_recurring and not proposal.detach_recurring_occurrence:
                 return ApplyProposalResult(
                     status=ApplyStatus.REJECTED,
                     event=current_ev,
@@ -475,6 +488,81 @@ class CalendarStore:
                     status=ApplyStatus.REJECTED,
                     event=current_ev,
                     message="Không có trường thay đổi nào được chọn để duyệt.",
+                )
+
+            # Opt-in detached single-occurrence exception (RECURRENCE-ID): master RRULE stays untouched!
+            if current_ev.is_recurring and proposal.detach_recurring_occurrence:
+                occurrence_iso = current_ev.start_at
+                detached_uid = f"{current_ev.uid}#rec={occurrence_iso}"
+                existing_exc = conn.execute(
+                    "SELECT * FROM events WHERE uid = ?", (detached_uid,)
+                ).fetchone()
+                if existing_exc is not None:
+                    existing_ev = self._row_to_event(existing_exc)
+                    return ApplyProposalResult(
+                        status=ApplyStatus.ALREADY_APPLIED,
+                        event=existing_ev,
+                        message="Ngoại lệ đơn lẻ (RECURRENCE-ID) cho buổi này đã tồn tại; chuỗi lặp gốc vẫn giữ nguyên.",
+                    )
+                exc_snap = current_ev.mutable_snapshot()
+                for field in selected_fields:
+                    exc_snap[field] = change_map[field]
+                exc_id = str(uuid.uuid4())
+                now = _utc_now_iso()
+                conn.execute(
+                    """
+                    INSERT INTO events (
+                        id, uid, summary, start_at, end_at, timezone,
+                        location, notes, status, is_recurring, rrule,
+                        parent_uid, recurrence_id, sequence, version,
+                        relative_reminder_minutes, fixed_reminders_json,
+                        has_explicit_timezone, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?, 1, ?, ?, ?, ?)
+                    """,
+                    (
+                        exc_id,
+                        detached_uid,
+                        exc_snap["summary"],
+                        exc_snap["start_at"],
+                        exc_snap["end_at"],
+                        current_ev.timezone,
+                        exc_snap["location"],
+                        exc_snap["notes"],
+                        exc_snap["status"],
+                        current_ev.uid,
+                        occurrence_iso,
+                        current_ev.sequence + 1,
+                        exc_snap["relative_reminder_minutes"],
+                        json.dumps([f.model_dump() for f in current_ev.fixed_reminders]),
+                        int(current_ev.has_explicit_timezone),
+                        now,
+                    ),
+                )
+                rev_id = str(uuid.uuid4())
+                conn.execute(
+                    """
+                    INSERT INTO revisions (
+                        revision_id, event_id, proposal_id, action,
+                        before_snapshot_json, after_snapshot_json, changed_fields_json,
+                        created_at, undone
+                    ) VALUES (?, ?, ?, 'DETACH_EXCEPTION', ?, ?, ?, ?, 0)
+                    """,
+                    (
+                        rev_id,
+                        exc_id,
+                        proposal.proposal_id,
+                        json.dumps(current_ev.mutable_snapshot(), ensure_ascii=False),
+                        json.dumps(exc_snap, ensure_ascii=False),
+                        json.dumps(selected_fields),
+                        now,
+                    ),
+                )
+                created_exc = self._get_event_in_tx(conn, exc_id)
+                return ApplyProposalResult(
+                    status=ApplyStatus.APPLIED,
+                    revision_id=rev_id,
+                    event=created_exc,
+                    message="Đã tách ngoại lệ đơn lẻ (RECURRENCE-ID) và giữ nguyên hoàn toàn chuỗi sự kiện lặp gốc.",
                 )
 
             # Idempotency check 1: fingerprint already applied to this event

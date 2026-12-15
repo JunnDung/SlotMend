@@ -76,6 +76,8 @@ class CalendarEvent(BaseModel):
     status: EventStatus = EventStatus.CONFIRMED
     is_recurring: bool = False
     rrule: str | None = None
+    parent_uid: str | None = None
+    recurrence_id: str | None = None
     sequence: int = 0
     version: int = 1
     relative_reminder_minutes: int | None = None
@@ -169,6 +171,7 @@ class AnalyzeChatRequest(BaseModel):
     timezone: str | None = None
     engine_mode: Literal["rules", "ollama"] = "rules"
     target_event_id: str | None = None
+    detach_recurring_occurrence: bool = False
 
 
 class Proposal(BaseModel):
@@ -181,6 +184,7 @@ class Proposal(BaseModel):
     target_event_id: str | None = None
     target_event_uid: str | None = None
     target_summary: str | None = None
+    detach_recurring_occurrence: bool = False
     base_version: int | None = None
     base_snapshot: dict[str, SnapshotValue] = Field(default_factory=dict)
     field_changes: list[FieldChange] = Field(default_factory=list)
