@@ -7,6 +7,7 @@ import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -711,3 +712,82 @@ def test_e2e_remote_3way_drift_reconcile_and_accept_remote_ui(
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+@pytest.mark.e2e
+def test_e2e_clipboard_paste_image_ocr_and_reminder_snooze_dismiss(
+    page: Page, live_url: str
+) -> None:
+    """Real browser E2E: Ctrl+V paste PNG into chat textarea -> OCR -> apply relative reminder -> Snooze 15p -> Dismiss."""
+    import json as _json
+
+    page.goto(live_url, wait_until="networkidle")
+    page.locator("#btn-load-demo").click()
+    page.locator("#event-list li.event-item").first.wait_for(state="visible")
+
+    # Intercept local OCR endpoint deterministically (works identically on Ubuntu + Windows CI)
+    # while proving the real browser paste listener sends a valid multipart image upload.
+    ocr_uploads: list[str] = []
+
+    def _mock_ocr(route: Any) -> None:
+        ocr_uploads.append(route.request.headers.get("content-type", ""))
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=_json.dumps(
+                {
+                    "ok": True,
+                    "chat_text": "Minh: Ăn tối nhóm sản phẩm giữ 19h nhé, nhớ rời nhà trước 30 phút nha.",
+                    "model": "local_ocr_e2e",
+                    "warnings": ["Đã trích xuất hội thoại từ ảnh dán Ctrl+V."],
+                    "error": None,
+                },
+                ensure_ascii=False,
+            ),
+        )
+
+    page.route("**/api/ocr/extract-chat", _mock_ocr)
+
+    # Dispatch a real ClipboardEvent('paste') containing a synthetic 1x1 PNG file onto #chat-textarea
+    page.evaluate(
+        """() => {
+            const ta = document.getElementById('chat-textarea');
+            ta.value = '';
+            ta.focus();
+            const pngBytes = new Uint8Array([137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1,8,2,0,0,0,144,119,83,222]);
+            const file = new File([pngBytes], 'clipboard-chat.png', { type: 'image/png' });
+            const dt = new DataTransfer();
+            dt.items.add(file);
+            const ev = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
+            ta.dispatchEvent(ev);
+        }"""
+    )
+
+    page.wait_for_function(
+        "() => document.getElementById('chat-textarea').value.includes('rời nhà trước 30 phút')"
+    )
+    assert ocr_uploads and "multipart/form-data" in ocr_uploads[0]
+
+    # Analyze & apply the pasted chat to create a relative reminder
+    page.locator("#btn-analyze").click()
+    page.locator("#btn-apply").wait_for(state="visible")
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        "() => document.getElementById('event-list').textContent.includes('Nhắc tương đối: -30p')"
+    )
+
+    # Open reminders drawer -> Snooze 15p -> verify 'Đã hoãn' badge -> Dismiss -> verify removed
+    page.locator("#reminders-details summary").click()
+    snooze_btn = page.locator("#reminder-list .btn-rem-snooze").first
+    snooze_btn.wait_for(state="visible")
+    initial_rem_count = page.locator("#reminder-list li.reminder-item").count()
+    snooze_btn.click()
+    page.wait_for_function(
+        "() => document.getElementById('reminder-list').textContent.includes('Đã hoãn')"
+    )
+
+    dismiss_btn = page.locator("#reminder-list .btn-rem-dismiss").first
+    dismiss_btn.click()
+    page.wait_for_function(
+        f"() => document.querySelectorAll('#reminder-list li.reminder-item').length < {initial_rem_count}"
+    )
