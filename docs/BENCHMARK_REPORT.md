@@ -193,6 +193,24 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Cùng tồn tại Master `RRULE` + `RECURRENCE-ID` trong SQLite | Ghi đè trùng `UID` | **Bảo toàn tách biệt `uid#rec=...`** |
 | Độ trễ kiểm tra xung đột (p50) | 0.005 ms (không khai triển) | **0.155 ms** |
 
+## 17. Cải tiến hậu-1.0 #15 (`feat/fuzz-robustness-ics-and-nlp`) — Kiểm định Fuzz/Adversarial `.ics` + NLP tiếng Việt + DST/Timezone
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_fuzz_audit` (32 ca kiểm định chuyên biệt + 100 chuỗi fuzz ngẫu nhiên cố định seed, kiểm tra ReDoS `< 100 ms`).
+- **Các lỗi thực tế phát hiện ở baseline và đã sửa dứt điểm:**
+  1. **2 lỗi crash `ValueError` (HTTP 500):** ngày không tồn tại `29/02/2025` và rollover năm nhuận `29/02` sang năm không nhuận → chuyển thành `NEEDS_CLARIFICATION` (`INVALID_CALENDAR_DATE`).
+  2. **2 lỗi mất sạch `VEVENT` khi nhập `.ics`:** `VALARM` có `TRIGGER` hỏng và `TZID=UTC+07:00` chưa bọc ngoặc kép → tự tiền xử lý & cứu `VEVENT` kèm ghi rõ cảnh báo `MALFORMED_VALARM_SKIPPED`.
+  3. **2 lỗi DST (`America/New_York`):** giờ không tồn tại lúc chuyển giờ hè (`2026-03-08 02:30`) trước đây bị chấp nhận im lặng → nay chặn và hỏi lại (`DST_NONEXISTENT_TIME`); giờ lặp mùa đông (`2026-11-01 01:30`) nay gắn cảnh báo DST tường minh.
+  4. **4 lỗi Unicode/TZID thực tế:** Windows Outlook `SE Asia Standard Time` → chuẩn hóa `Asia/Ho_Chi_Minh`, `NUL` byte lọt vào `SUMMARY`, chữ số fullwidth `２０：３０` (IME di động) bị bỏ sót, ký tự ẩn `\u200b`/`\ufeff`/BiDi & tiếng Việt tổ hợp NFD (macOS/iOS) → chuẩn hóa `NFC` + lọc ký tự ẩn.
+- **Kết quả đo trước → sau:**
+
+| Chỉ số | Trước (`a149ea9`) | Sau (`feat/fuzz-robustness-ics-and-nlp`) |
+|---|---:|---:|
+| Ca fuzz & adversarial đạt | 21/32 (65.6%) | **32/32 (100.0%)** |
+| Số lần crash (`ValueError` không xử lý) | 2 | **0** |
+| Số ca mất sạch sự kiện `.ics` vì `VALARM`/`TZID` | 2 | **0** |
+| 100 chuỗi fuzz ngẫu nhiên + ReDoS 10k ký tự | 0 crash | **0 crash, max < 85 ms** |
+| Hồi quy trên toàn bộ 126 hội thoại NLP (`dev`–`v4`) | 0 lỗi | **0 lỗi (126/126)** |
+
 
 
 
