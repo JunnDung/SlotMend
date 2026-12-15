@@ -76,6 +76,7 @@ class CalendarEvent(BaseModel):
     status: EventStatus = EventStatus.CONFIRMED
     is_recurring: bool = False
     rrule: str | None = None
+    exdates: list[str] = Field(default_factory=list)
     parent_uid: str | None = None
     recurrence_id: str | None = None
     sequence: int = 0

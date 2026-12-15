@@ -180,6 +180,19 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | `onefile` (`slotmend.exe`) | 18.67 MB | 18.67 MB (+temp) | 2,913.9 ms | Có (mỗi lần chạy) |
 | **`onedir` (`slotmend-windows-portable.zip`)** | **18.64 MB** | 36.35 MB | **1,808.9 ms (nhanh hơn 1.61×)** | **Không (0 giải nén ổ C:)** |
 
+## 16. Cải tiến hậu-1.0 #14 (`feat/rrule-exdate-occurrence-conflicts`) — Khai triển `RRULE` + `EXDATE` + `RECURRENCE-ID` & phát hiện xung đột từng buổi lặp
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_rrule_benchmark` (16 kịch bản lặp chuẩn RFC 5545: `DAILY`/`WEEKLY`/`MONTHLY`, `INTERVAL`, `COUNT`, `UNTIL`, `BYDAY`, `BYMONTHDAY`, nhiều dòng `EXDATE`, `RECURRENCE-ID` dời giờ & hủy buổi, và giữ nguyên giờ địa phương qua mốc DST `America/New_York`).
+- **Kết quả đo trước → sau:**
+
+| Chỉ số | Trước (`aff77ff`) | Sau (`feat/rrule-exdate-occurrence-conflicts`) |
+|---|---:|---:|
+| Kịch bản xung đột lặp đạt | 9/16 (56.3%) | **16/16 (100.0%)** |
+| Phát hiện xung đột các buổi lặp tương lai | 0/7 (0.0%) | **7/7 (100.0%)** |
+| Bảo toàn `EXDATE` khi nhập → xuất `.ics` | `False` (mất `EXDATE`) | **`True` (bảo toàn 100%)** |
+| Cùng tồn tại Master `RRULE` + `RECURRENCE-ID` trong SQLite | Ghi đè trùng `UID` | **Bảo toàn tách biệt `uid#rec=...`** |
+| Độ trễ kiểm tra xung đột (p50) | 0.005 ms (không khai triển) | **0.155 ms** |
+
 
 
 

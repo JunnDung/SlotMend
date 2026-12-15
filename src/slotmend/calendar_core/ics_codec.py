@@ -63,6 +63,34 @@ def _to_aware_iso(dt_val: datetime, tz_name: str, has_explicit_tz: bool) -> str:
     return aware.isoformat()
 
 
+def _parse_exdates(component: object, default_tz: str) -> list[str]:
+    """Extract all EXDATE timestamps (single or multiple lines) as sorted aware ISO strings."""
+    raw = component.get("EXDATE")  # type: ignore[attr-defined]
+    if raw is None:
+        return []
+    entries = raw if isinstance(raw, list) else [raw]
+    result: list[str] = []
+    seen: set[str] = set()
+    for entry in entries:
+        dts = getattr(entry, "dts", None)
+        if not dts:
+            continue
+        for item in dts:
+            val = getattr(item, "dt", None)
+            if isinstance(val, datetime):
+                tz_name, has_tz = _extract_tz_name(val, entry, default_tz)
+                iso = _to_aware_iso(val, tz_name, has_tz)
+            elif isinstance(val, date):
+                zone = _get_zone(default_tz)
+                iso = datetime.combine(val, time(0, 0), tzinfo=zone).isoformat()
+            else:
+                continue
+            if iso not in seen:
+                seen.add(iso)
+                result.append(iso)
+    return sorted(result)
+
+
 def _parse_valarms(component: object) -> tuple[int | None, list[FixedReminder]]:
     relative_minutes: int | None = None
     fixed: list[FixedReminder] = []
@@ -270,14 +298,31 @@ def parse_ics_bytes(
         rrule_prop = comp.get("RRULE")
         rdate_prop = comp.get("RDATE")
         recurrence_id_prop = comp.get("RECURRENCE-ID")
-        is_recurring = any(p is not None for p in (rrule_prop, rdate_prop, recurrence_id_prop))
+
+        parent_uid: str | None = None
+        recurrence_id_iso: str | None = None
+        effective_uid = uid
+
+        if recurrence_id_prop is not None and rrule_prop is None and rdate_prop is None:
+            rec_val = getattr(recurrence_id_prop, "dt", None)
+            if isinstance(rec_val, datetime):
+                rec_tz, rec_has_tz = _extract_tz_name(rec_val, recurrence_id_prop, tz_name)
+                recurrence_id_iso = _to_aware_iso(rec_val, rec_tz, rec_has_tz)
+            elif isinstance(rec_val, date):
+                zone = _get_zone(tz_name)
+                recurrence_id_iso = datetime.combine(rec_val, time(0, 0), tzinfo=zone).isoformat()
+            if recurrence_id_iso is not None:
+                parent_uid = uid
+                effective_uid = f"{uid}#rec={recurrence_id_iso}"
+
+        is_recurring = any(p is not None for p in (rrule_prop, rdate_prop))
         rrule_str: str | None = None
         if rrule_prop is not None:
             rrule_str = rrule_prop.to_ical().decode("utf-8", errors="replace")
         elif rdate_prop is not None:
             rrule_str = "RDATE"
-        elif recurrence_id_prop is not None:
-            rrule_str = "RECURRENCE-ID"
+
+        exdates = _parse_exdates(comp, tz_name)
 
         if is_recurring:
             issues.append(
@@ -305,7 +350,7 @@ def parse_ics_bytes(
         events.append(
             CalendarEvent(
                 id=f"evt-{idx + 1}",
-                uid=uid,
+                uid=effective_uid,
                 summary=summary or "(Không có tiêu đề)",
                 start_at=start_iso,
                 end_at=end_iso,
@@ -315,6 +360,9 @@ def parse_ics_bytes(
                 status=status,
                 is_recurring=is_recurring,
                 rrule=rrule_str,
+                exdates=exdates,
+                parent_uid=parent_uid,
+                recurrence_id=recurrence_id_iso,
                 sequence=sequence,
                 version=1,
                 relative_reminder_minutes=relative_minutes,
@@ -356,6 +404,12 @@ def export_ics_copy(events: list[CalendarEvent]) -> ExportResult:
                     parts[k.strip()] = v.strip().split(",") if "," in v else v.strip()
             if parts:
                 vevent.add("rrule", parts)
+        if ev.exdates:
+            for ex_iso in ev.exdates:
+                try:
+                    vevent.add("exdate", datetime.fromisoformat(ex_iso))
+                except ValueError:
+                    continue
 
         if ev.relative_reminder_minutes is not None:
             alarm = Alarm()

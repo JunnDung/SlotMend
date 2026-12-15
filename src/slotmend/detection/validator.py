@@ -8,6 +8,7 @@ import uuid
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from slotmend.calendar_core.recurrence import expand_event_occurrences
 from slotmend.contracts import (
     CalendarEvent,
     ChatEvidence,
@@ -92,23 +93,41 @@ def _find_schedule_conflicts(
 ) -> list[ScheduleConflict]:
     new_start = datetime.fromisoformat(new_start_iso)
     new_end = datetime.fromisoformat(new_end_iso)
+
+    # Map parent master UID -> overridden RECURRENCE-ID datetimes (including CANCELLED overrides)
+    overrides_by_parent: dict[str, set[datetime]] = {}
+    for ev in all_events:
+        if ev.parent_uid and ev.recurrence_id:
+            try:
+                rec_dt = datetime.fromisoformat(ev.recurrence_id)
+                overrides_by_parent.setdefault(ev.parent_uid, set()).add(rec_dt)
+            except ValueError:
+                continue
+
     conflicts: list[ScheduleConflict] = []
     for other in all_events:
         if other.id == target_event.id or other.status == EventStatus.CANCELLED:
             continue
-        o_start = datetime.fromisoformat(other.start_at)
-        o_end = datetime.fromisoformat(other.end_at)
-        if new_start < o_end and new_end > o_start:
+        occurrences = expand_event_occurrences(
+            other,
+            window_start=new_start,
+            window_end=new_end,
+            overridden_recurrence_ids=overrides_by_parent.get(other.uid),
+        )
+        for occ_start, occ_end in occurrences:
+            occ_start_iso = occ_start.isoformat()
+            occ_end_iso = occ_end.isoformat()
+            recur_tag = " [lịch lặp]" if other.is_recurring else ""
             conflicts.append(
                 ScheduleConflict(
                     conflicting_event_id=other.id,
                     conflicting_event_uid=other.uid,
                     conflicting_summary=other.summary,
-                    conflicting_start_at=other.start_at,
-                    conflicting_end_at=other.end_at,
+                    conflicting_start_at=occ_start_iso,
+                    conflicting_end_at=occ_end_iso,
                     message=(
-                        f"Trùng giờ với '{other.summary}' "
-                        f"({format_vn_datetime(other.start_at)} – {datetime.fromisoformat(other.end_at).strftime('%H:%M')}). "
+                        f"Trùng giờ với '{other.summary}'{recur_tag} "
+                        f"({format_vn_datetime(occ_start_iso)} – {occ_end.strftime('%H:%M')}). "
                         "SlotMend không tự dời cuộc hẹn khác."
                     ),
                 )
