@@ -295,6 +295,15 @@ _STICKER_LINE_RE = re.compile(
     r"^[^\wÀ-ỹ]{0,4}\[(?:sticker|gif|emoji|ảnh|anh|hình\s*ảnh|hinh\s*anh)\].*$",
     re.IGNORECASE,
 )
+_INPUT_BAR_LINE_RE = re.compile(
+    r"^(?:nh[aậ]p\s+tin\s+nh[aắ]n|g[oõ]\s+tin\s+nh[aắ]n|so[aạ]n\s+tin\s+nh[aắ]n|type\s+a\s+message|message\.\.\.).*$|"
+    r"^(?:g[uử]i|gti|send)\s*$",
+    re.IGNORECASE,
+)
+_INLINE_INPUT_BAR_RE = re.compile(
+    r"\s+(?:nh[aậ]p\s+tin\s+nh[aắ]n|g[oõ]\s+tin\s+nh[aắ]n|type\s+a\s+message)(?:\.{0,3}\s*(?:g[uử]i|gti|send)?)?\s*$",
+    re.IGNORECASE,
+)
 _TRAILING_REACTION_ARTIFACT_RE = re.compile(r"(?<=[.!?])\s+[a-z]\s*$")
 _DATE_DIVIDER_LINE_RE = re.compile(
     r"^(?:h[oô]m\s+nay|h[oô]m\s+qua|ch[uư]a\s+[dđ][oọ]c|th[uứ]\s+\w+,\s*\d{1,2}/\d{1,2}(?:/\d{2,4})?)"
@@ -349,6 +358,9 @@ _OCR_GLITCH_REPLACEMENTS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bn[eưử]a\s+ti[eéế]ng\b", re.IGNORECASE), "nửa tiếng"),
     (re.compile(r"\bnhdng\b", re.IGNORECASE), "nhưng"),
     (re.compile(r"\bchuyén\b", re.IGNORECASE), "chuyển"),
+    (re.compile(r"\btrén\b", re.IGNORECASE), "trên"),
+    (re.compile(r"\bbdt\b", re.IGNORECASE), "bớt"),
+    (re.compile(r"\b([12])\s+[Il]h\b"), r"\g<1>1h"),
     (re.compile(r"\bTra\s+[Il1]di\b", re.IGNORECASE), "Trả lời"),
     (
         re.compile(
@@ -382,7 +394,7 @@ def _merge_wrapped_chat_lines(lines: list[str], *, strip_mobile_chrome: bool = T
     seen_first_speaker = False
 
     for raw in lines:
-        line = raw.strip()
+        line = raw.strip().translate(_NON_VN_OCR_DIACRITIC_TABLE)
         if not line:
             continue
         if strip_mobile_chrome:
@@ -398,6 +410,11 @@ def _merge_wrapped_chat_lines(lines: list[str], *, strip_mobile_chrome: bool = T
                 continue
             if _STICKER_LINE_RE.match(line):
                 continue
+            if _INPUT_BAR_LINE_RE.match(line):
+                continue
+            line = _INLINE_INPUT_BAR_RE.sub("", line).strip()
+            if not line:
+                continue
             if has_speaker_lines and not seen_first_speaker:
                 if _SPEAKER_LINE_RE.match(line):
                     seen_first_speaker = True
@@ -411,7 +428,9 @@ def _merge_wrapped_chat_lines(lines: list[str], *, strip_mobile_chrome: bool = T
 
     if strip_mobile_chrome:
         filtered = [
-            _TRAILING_REACTION_ARTIFACT_RE.sub("", _INLINE_READ_RECEIPT_RE.sub("", ln)).strip()
+            _TRAILING_REACTION_ARTIFACT_RE.sub(
+                "", _INLINE_INPUT_BAR_RE.sub("", _INLINE_READ_RECEIPT_RE.sub("", ln))
+            ).strip()
             for ln in filtered
         ]
         filtered = [ln for ln in filtered if ln]
