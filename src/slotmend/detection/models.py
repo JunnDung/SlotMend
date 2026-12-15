@@ -46,6 +46,7 @@ class ExtractedTime:
 class ExtractedDuration:
     minutes: int
     raw_phrase: str = ""
+    is_delta: bool = False
     confirmed: bool = False
     evidence: ChatEvidence | None = None
 
