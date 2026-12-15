@@ -265,6 +265,17 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Dung lượng bản sao lưu mã hóa (bộ lịch mẫu) | 3,321 B JSON thô | **1,345 B `.smbak` (nén `0.405×`, 0 lộ văn bản gốc)** |
 | Độ trễ mã hóa / giải mã (PBKDF2 600k vòng) | — | **`250.5 ms` / `249.8 ms`** |
 
+## 22. Cải tiến hậu-1.0 #20 (`feat/microsoft-graph-calendar-adapter`) — Adapter lịch Outlook / Microsoft Graph v1.0 (Đọc trước · Xem diff · Ghi có duyệt `If-Match`)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_integrations_benchmark` (15 bài kiểm định an toàn trên 3 máy chủ mock cục bộ `caldav` + `google_calendar` + `microsoft_graph`, tuyệt đối không kết nối tài khoản thật).
+- **Kết quả đo trước → sau:**
+
+| Chỉ số | Trước (`3879021`) | Sau (`feat/microsoft-graph-calendar-adapter`) |
+|---|---:|---:|
+| Ma trận an toàn 3 nhà cung cấp (`CalDAV` + `Google` + `Outlook/Graph`) | 10/15 (66.7%) | **15/15 (100.0%, `544.6 ms` toàn bộ 15 ca)** |
+| Đọc lịch Outlook (`SE Asia Standard Time`, `Tokyo Standard Time`, 7 chữ số thập phân giây, lọc HTML body, khóa cả ngày/lặp) | Không hỗ trợ (HTTP 422) | **Đạt 5/5 ca, 0 lộ Bearer token/tiêu đề trong log** |
+| Ghi ngược có duyệt Outlook (`PATCH` cập nhật + `POST /cancel` hủy + khóa lạc quan `If-Match` `412`) | Không hỗ trợ | **Đạt 100% (`allow_write` + `confirm_push`, HTTP `412` → `CONFLICT_STOPPED`)** |
+
 
 
 

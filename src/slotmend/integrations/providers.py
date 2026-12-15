@@ -3,6 +3,7 @@
 Supported providers:
 - `caldav`: Standard RFC 4791 CalDAV (Nextcloud, Radicale, Baikal, iCloud, Fastmail, etc.)
 - `google_calendar`: Google Calendar v3 REST format (requires user-supplied OAuth bearer token; never auto-connects)
+- `microsoft_graph`: Microsoft Graph / Outlook Calendar v1.0 REST format (requires user-supplied OAuth bearer token; maps Windows TZIDs; never auto-connects)
 
 Privacy invariants:
 - Never connects without explicit user action.
@@ -12,6 +13,8 @@ Privacy invariants:
 
 from __future__ import annotations
 
+import html
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -20,6 +23,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 
+from slotmend.calendar_core.ics_codec import resolve_tzid_name
 from slotmend.contracts import (
     CalendarEvent,
     EventStatus,
@@ -33,6 +37,9 @@ from slotmend.integrations.caldav_client import (
     push_event_to_caldav,
     validate_caldav_url,
 )
+
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+_FRAC_SECONDS_RE = re.compile(r"(\.\d{6})\d+")
 
 
 @dataclass(slots=True)
@@ -133,6 +140,141 @@ def _parse_google_item(
     return PulledRemoteItem(event=ev, provider="google_calendar", remote_href=remote_href, remote_etag=etag), issue
 
 
+def _strip_html_text(raw: str) -> str:
+    if not raw:
+        return ""
+    no_tags = _HTML_TAG_RE.sub(" ", raw)
+    unescaped = html.unescape(no_tags)
+    return " ".join(unescaped.split()).strip()
+
+
+def _parse_graph_datetime(
+    raw_dt: str,
+    tz_raw: str | None,
+    default_timezone: str,
+) -> tuple[str, str]:
+    """Parse Microsoft Graph dateTime + Windows/IANA timeZone into offset-aware ISO-8601."""
+    tz_name = resolve_tzid_name(str(tz_raw or "")) or default_timezone
+    normalized = _FRAC_SECONDS_RE.sub(r"\1", raw_dt.strip()).replace("Z", "+00:00")
+    dt = datetime.fromisoformat(normalized)
+    zone = ZoneInfo(tz_name)
+    dt = dt.replace(tzinfo=zone) if dt.tzinfo is None else dt.astimezone(zone)
+    return dt.isoformat(), tz_name
+
+
+def _parse_microsoft_graph_item(
+    item: dict[str, Any],
+    base_events_url: str,
+    default_timezone: str,
+) -> tuple[PulledRemoteItem | None, ImportIssue | None]:
+    ev_id = str(item.get("id", "") or "").strip()
+    uid = str(item.get("iCalUId", "") or ev_id).strip()
+    summary = str(item.get("subject", "") or "(Không có tiêu đề)").strip()
+    if not ev_id or not uid:
+        return None, ImportIssue(
+            kind=ImportIssueKind.MALFORMED,
+            code="MSGRAPH_MISSING_ID",
+            message="Sự kiện Outlook/Microsoft Graph thiếu id/iCalUId.",
+        )
+
+    if bool(item.get("isAllDay")):
+        return None, ImportIssue(
+            uid=uid,
+            summary=summary,
+            kind=ImportIssueKind.UNSUPPORTED,
+            code="ALL_DAY_EVENT",
+            message="Sự kiện cả ngày Outlook chưa hỗ trợ chỉnh sửa tự động.",
+        )
+
+    start_obj = item.get("start") or {}
+    end_obj = item.get("end") or {}
+    start_dt_raw = start_obj.get("dateTime")
+    end_dt_raw = end_obj.get("dateTime")
+    if not start_dt_raw or not end_dt_raw:
+        return None, ImportIssue(
+            uid=uid,
+            summary=summary,
+            kind=ImportIssueKind.MALFORMED,
+            code="INVALID_DATETIME",
+            message="Sự kiện Outlook thiếu thời gian bắt đầu/kết thúc.",
+        )
+
+    try:
+        start_iso, tz_name = _parse_graph_datetime(
+            str(start_dt_raw), start_obj.get("timeZone"), default_timezone
+        )
+        end_iso, _ = _parse_graph_datetime(
+            str(end_dt_raw), end_obj.get("timeZone") or start_obj.get("timeZone"), tz_name
+        )
+    except ValueError:
+        return None, ImportIssue(
+            uid=uid,
+            summary=summary,
+            kind=ImportIssueKind.MALFORMED,
+            code="INVALID_DATETIME",
+            message="Thời gian sự kiện Outlook không hợp lệ.",
+        )
+
+    ev_type = str(item.get("type", "") or "").lower()
+    recurrence_obj = item.get("recurrence")
+    is_recurring = bool(recurrence_obj) or ev_type == "seriesmaster" or bool(item.get("seriesMasterId"))
+    rrule: str | None = None
+    if isinstance(recurrence_obj, dict):
+        pattern = recurrence_obj.get("pattern") or {}
+        ptype = str(pattern.get("type", "") or "").upper()
+        if ptype:
+            rrule = f"FREQ={ptype}"
+
+    issue: ImportIssue | None = None
+    if is_recurring:
+        issue = ImportIssue(
+            uid=uid,
+            summary=summary,
+            kind=ImportIssueKind.UNSUPPORTED,
+            code="RECURRING_EVENT",
+            message="Sự kiện lặp lại Outlook được nhập ở chế độ chỉ đọc.",
+        )
+
+    status = EventStatus.CANCELLED if bool(item.get("isCancelled")) else EventStatus.CONFIRMED
+    loc_obj = item.get("location") or {}
+    location = str(loc_obj.get("displayName", "") or "").strip() if isinstance(loc_obj, dict) else ""
+
+    body_obj = item.get("body") or {}
+    notes = ""
+    if isinstance(body_obj, dict):
+        raw_content = str(body_obj.get("content", "") or "")
+        content_type = str(body_obj.get("contentType", "text") or "text").lower()
+        notes = _strip_html_text(raw_content) if content_type == "html" else raw_content.strip()
+
+    ev = CalendarEvent(
+        id=f"msgraph-{ev_id}",
+        uid=uid,
+        summary=summary,
+        start_at=start_iso,
+        end_at=end_iso,
+        timezone=tz_name,
+        location=location,
+        notes=notes,
+        status=status,
+        is_recurring=is_recurring,
+        rrule=rrule,
+        sequence=0,
+        version=1,
+        has_explicit_timezone=True,
+    )
+    remote_href = f"{base_events_url.rstrip('/')}/{quote(ev_id, safe='')}"
+    etag = str(item.get("@odata.etag", "") or item.get("changeKey", "") or "").strip()
+    return (
+        PulledRemoteItem(
+            event=ev,
+            provider="microsoft_graph",
+            remote_href=remote_href,
+            remote_etag=etag,
+        ),
+        issue,
+    )
+
+
 def pull_remote_calendar(
     provider: str,
     endpoint_url: str,
@@ -188,6 +330,29 @@ def pull_remote_calendar(
             if pulled_item is not None:
                 items.append(pulled_item)
         return RemotePullOutput(items=items, issues=issues, is_read_only_feed=False)
+
+    if provider == "microsoft_graph":
+        url = validate_caldav_url(endpoint_url)
+        headers_ms: dict[str, str] = {"Accept": "application/json"}
+        if bearer_token:
+            headers_ms["Authorization"] = f"Bearer {bearer_token}"
+        with httpx.Client(trust_env=False, timeout=timeout_s, follow_redirects=False) as client:
+            resp = client.get(url, headers=headers_ms)
+            if resp.status_code != 200:
+                raise RuntimeError(f"Microsoft Graph trả về HTTP {resp.status_code}.")
+            payload = resp.json()
+
+        ms_items: list[PulledRemoteItem] = []
+        ms_issues: list[ImportIssue] = []
+        for raw_item in payload.get("value", []):
+            if not isinstance(raw_item, dict):
+                continue
+            pulled_item, issue = _parse_microsoft_graph_item(raw_item, url, default_timezone)
+            if issue is not None:
+                ms_issues.append(issue)
+            if pulled_item is not None:
+                ms_items.append(pulled_item)
+        return RemotePullOutput(items=ms_items, issues=ms_issues, is_read_only_feed=False)
 
     raise ValueError(f"Nhà cung cấp lịch '{provider}' không được hỗ trợ.")
 
@@ -288,6 +453,65 @@ def push_remote_event(
             status="APPLIED",
             new_etag=new_etag or remote_etag,
             message="Đã đẩy bản đã duyệt lên Google Calendar an toàn (khớp ETag).",
+        )
+
+    if provider == "microsoft_graph":
+        href = validate_caldav_url(remote_href)
+        headers_ms: dict[str, str] = {"Content-Type": "application/json", "Accept": "application/json"}
+        if bearer_token:
+            headers_ms["Authorization"] = f"Bearer {bearer_token}"
+        if remote_etag:
+            headers_ms["If-Match"] = remote_etag
+
+        with httpx.Client(trust_env=False, timeout=timeout_s, follow_redirects=False) as client:
+            if event.status == EventStatus.CANCELLED:
+                cancel_url = f"{href.rstrip('/')}/cancel"
+                resp = client.post(
+                    cancel_url,
+                    json={"comment": "Đã hủy sau khi duyệt trong SlotMend."},
+                    headers=headers_ms,
+                )
+            else:
+                start_dt = datetime.fromisoformat(event.start_at)
+                end_dt = datetime.fromisoformat(event.end_at)
+                body_ms: dict[str, Any] = {
+                    "subject": event.summary,
+                    "location": {"displayName": event.location},
+                    "body": {"contentType": "text", "content": event.notes},
+                    "start": {
+                        "dateTime": start_dt.replace(tzinfo=None).isoformat(),
+                        "timeZone": event.timezone,
+                    },
+                    "end": {
+                        "dateTime": end_dt.replace(tzinfo=None).isoformat(),
+                        "timeZone": event.timezone,
+                    },
+                }
+                resp = client.patch(href, json=body_ms, headers=headers_ms)
+
+        if resp.status_code == 412:
+            return CalDavPushOutput(
+                status="CONFLICT_STOPPED",
+                message=(
+                    "Sự kiện trên Outlook/Microsoft Graph đã thay đổi sau lần tải về "
+                    "(HTTP 412 ETag không khớp). Đã dừng đẩy để tránh ghi đè dữ liệu mới hơn."
+                ),
+            )
+        if resp.status_code not in (200, 202, 204):
+            return CalDavPushOutput(
+                status="REJECTED",
+                message=f"Microsoft Graph từ chối cập nhật (HTTP {resp.status_code}).",
+            )
+        new_etag = resp.headers.get("ETag")
+        if not new_etag and resp.status_code == 200:
+            try:
+                new_etag = str(resp.json().get("@odata.etag", "") or remote_etag)
+            except Exception:
+                new_etag = remote_etag
+        return CalDavPushOutput(
+            status="APPLIED",
+            new_etag=new_etag or remote_etag,
+            message="Đã đẩy bản đã duyệt lên Outlook/Microsoft Graph an toàn (khớp ETag).",
         )
 
     return CalDavPushOutput(status="REJECTED", message=f"Nhà cung cấp '{provider}' không được hỗ trợ.")

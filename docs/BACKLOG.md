@@ -38,8 +38,10 @@
     - Nâng kết quả kiểm định trình duyệt thật từ **`8/12 → 13/13 (100%)`**: 0 lỗi tương phản trên 206 node (Đề xuất + Gộp 3 chiều), 0 nút `< 36px`, `0px` tràn ngang ở `360px` & `375px`, `skip-link` nhảy tiêu điểm vào `<main>`, khôi phục tiêu điểm tường minh cho `<dialog>` và `#merge-panel`, trạng thái `disabled`/`aria-disabled` đồng bộ cho nút Hoàn tác và Duyệt & Lưu.
 18. **[ĐÃ XONG] Bộ lập lịch nhắc việc cục bộ (nhắc tương đối, nhắc cố định chỉ đọc, chống báo trùng SQLite & Windows Toast tùy chọn) (`5b22b40`):**
     - Đạt **`14/14`** kịch bản (đổi giờ tự dời giờ nhắc, hủy tự tắt nhắc, `RRULE`/`EXDATE`/`RECURRENCE-ID`/DST), sai lệch thời điểm thực **`6.6 ms`**, thêm API `GET /api/reminders/upcoming` & `POST /api/reminders/check-due`, 0 telemetry.
-19. **[ĐÃ XONG] Sao lưu & khôi phục mã hóa cục bộ AES-256-GCM + PBKDF2-HMAC-SHA256 (`.smbak`, `POST /api/backup/export` & `/restore`):**
+19. **[ĐÃ XONG] Sao lưu & khôi phục mã hóa cục bộ AES-256-GCM + PBKDF2-HMAC-SHA256 (`.smbak`, `POST /api/backup/export` & `/restore`) (`3879021`):**
     - Bảo toàn 100% sự kiện, lịch sử hoàn tác, dấu vân tay chống trùng và liên kết lịch ngoài; đạt **`10/10`** bài kiểm tra kháng sửa đổi/cắt cụt/rollback nguyên tử, nén `0.405×`, mã hóa/giải mã `~250 ms`, 0 lộ mật khẩu/tiêu đề trong log.
+20. **[ĐÃ XONG] Adapter lịch thật Outlook / Microsoft Graph v1.0 & ma trận kiểm định 3 nhà cung cấp (`caldav` + `google_calendar` + `microsoft_graph`, 100% mock-tested):**
+    - Hỗ trợ đọc trước với quy đổi Windows TZID (`SE Asia Standard Time`, `Tokyo Standard Time`...), lọc HTML body an toàn, cô lập sự kiện cả ngày/lặp, xem trước diff, ghi ngược có duyệt (`PATCH` + `POST /cancel`) với khóa lạc quan `If-Match` (`412` dừng an toàn); đạt **`15/15`** ca trên 3 nhà cung cấp (từ `10/15`), 0 kết nối tài khoản thật, 0 lộ token trong log.
 
 ## Còn mở cho giai đoạn tiếp theo
 
