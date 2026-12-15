@@ -18,7 +18,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from contextlib import suppress
+from difflib import SequenceMatcher
 from pathlib import Path
 
 import httpx
@@ -28,6 +30,7 @@ from slotmend.contracts import OcrExtractResult
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 DEFAULT_OCR_MODEL = "qwen3-vl:2b"
 MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MiB
+MAX_BATCH_IMAGES = 10
 
 OCR_PROMPT = (
     "Read all Vietnamese chat messages in this image verbatim, one line per message "
@@ -43,40 +46,124 @@ OCR_RETRY_PROMPT = (
 WINRT_OCR_PS_SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
 $ImgPath = $env:SLOTMEND_OCR_TMP_PATH
-Add-Type -AssemblyName System.Runtime.WindowsRuntime
-[Windows.Storage.StorageFile, Windows.Storage, ContentType=WindowsRuntime] | Out-Null
-[Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType=WindowsRuntime] | Out-Null
-[Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType=WindowsRuntime] | Out-Null
+$PreprocessedPath = $null
 
-$asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
-    $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
-})[0]
+try {
+    Add-Type -AssemblyName System.Drawing
+    $srcBmp = [System.Drawing.Bitmap]::new($ImgPath)
+    try {
+        $w = $srcBmp.Width
+        $h = $srcBmp.Height
+        # Fast 16x16 grid luminance probe to detect dark-mode chat themes
+        $sumLuma = 0.0
+        $samples = 0
+        $stepX = [Math]::Max(1, [int]($w / 16))
+        $stepY = [Math]::Max(1, [int]($h / 16))
+        for ($y = 0; $y -lt $h; $y += $stepY) {
+            for ($x = 0; $x -lt $w; $x += $stepX) {
+                $px = $srcBmp.GetPixel($x, $y)
+                $sumLuma += (0.299 * $px.R + 0.587 * $px.G + 0.114 * $px.B)
+                $samples++
+            }
+        }
+        $avgLuma = if ($samples -gt 0) { $sumLuma / $samples } else { 255.0 }
+        $isDark = ($avgLuma -lt 120.0)
+        $scale = if ($w -lt 680) { 2 } else { 1 }
 
-function Await-WinRT($winRtTask, $resultType) {
-    $netTask = $asTaskGeneric.MakeGenericMethod($resultType).Invoke($null, @($winRtTask))
-    $netTask.Wait(-1) | Out-Null
-    return $netTask.Result
-}
-
-$file = Await-WinRT ([Windows.Storage.StorageFile]::GetFileFromPathAsync($ImgPath)) ([Windows.Storage.StorageFile])
-$stream = Await-WinRT ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
-$decoder = Await-WinRT ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
-$bitmap = Await-WinRT ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
-
-$engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
-if ($null -eq $engine) {
-    $langs = [Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages
-    if ($langs.Count -gt 0) {
-        $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($langs[0])
+        if ($isDark -or $scale -gt 1) {
+            $dstW = [int]($w * $scale)
+            $dstH = [int]($h * $scale)
+            $dstBmp = [System.Drawing.Bitmap]::new($dstW, $dstH, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+            try {
+                $g = [System.Drawing.Graphics]::FromImage($dstBmp)
+                try {
+                    $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+                    $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
+                    $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+                    $rect = [System.Drawing.Rectangle]::new(0, 0, $dstW, $dstH)
+                    if ($isDark) {
+                        # Convert dark-mode UI to crisp dark-on-light grayscale while preserving diacritic strokes
+                        $c = 1.10
+                        $rw = -0.299 * $c
+                        $gw = -0.587 * $c
+                        $bw = -0.114 * $c
+                        $offset = 1.05
+                        $matrix = [System.Drawing.Imaging.ColorMatrix]::new(@(
+                            [float[]]@($rw, $rw, $rw, 0, 0),
+                            [float[]]@($gw, $gw, $gw, 0, 0),
+                            [float[]]@($bw, $bw, $bw, 0, 0),
+                            [float[]]@(0,   0,   0,   1, 0),
+                            [float[]]@($offset, $offset, $offset, 0, 1)
+                        ))
+                        $attrs = [System.Drawing.Imaging.ImageAttributes]::new()
+                        try {
+                            $attrs.SetColorMatrix($matrix)
+                            $g.DrawImage($srcBmp, $rect, 0, 0, $w, $h, [System.Drawing.GraphicsUnit]::Pixel, $attrs)
+                        } finally {
+                            $attrs.Dispose()
+                        }
+                    } else {
+                        $g.DrawImage($srcBmp, $rect, 0, 0, $w, $h, [System.Drawing.GraphicsUnit]::Pixel)
+                    }
+                } finally {
+                    $g.Dispose()
+                }
+                $PreprocessedPath = "$ImgPath.prep.png"
+                $dstBmp.Save($PreprocessedPath, [System.Drawing.Imaging.ImageFormat]::Png)
+            } finally {
+                $dstBmp.Dispose()
+            }
+        }
+    } finally {
+        $srcBmp.Dispose()
     }
+} catch {
+    # Fallback cleanly to raw input path if GDI+ preprocessing is unavailable
+    $PreprocessedPath = $null
 }
-if ($null -eq $engine) {
-    exit 2
-}
-$result = Await-WinRT ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-foreach ($line in $result.Lines) {
-    Write-Output $line.Text
+
+$TargetPath = if ($PreprocessedPath -and (Test-Path $PreprocessedPath)) { $PreprocessedPath } else { $ImgPath }
+
+try {
+    Add-Type -AssemblyName System.Runtime.WindowsRuntime
+    [Windows.Storage.StorageFile, Windows.Storage, ContentType=WindowsRuntime] | Out-Null
+    [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType=WindowsRuntime] | Out-Null
+    [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType=WindowsRuntime] | Out-Null
+
+    $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+        $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
+    })[0]
+
+    function Await-WinRT($winRtTask, $resultType) {
+        $netTask = $asTaskGeneric.MakeGenericMethod($resultType).Invoke($null, @($winRtTask))
+        $netTask.Wait(-1) | Out-Null
+        return $netTask.Result
+    }
+
+    $file = Await-WinRT ([Windows.Storage.StorageFile]::GetFileFromPathAsync($TargetPath)) ([Windows.Storage.StorageFile])
+    $stream = Await-WinRT ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+    $decoder = Await-WinRT ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+    $bitmap = Await-WinRT ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+
+    $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+    if ($null -eq $engine) {
+        $langs = [Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages
+        if ($langs.Count -gt 0) {
+            $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($langs[0])
+        }
+    }
+    if ($null -eq $engine) {
+        exit 2
+    }
+    $result = Await-WinRT ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
+    [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+    foreach ($line in $result.Lines) {
+        Write-Output $line.Text
+    }
+} finally {
+    if ($PreprocessedPath -and (Test-Path $PreprocessedPath)) {
+        Remove-Item -LiteralPath $PreprocessedPath -Force -ErrorAction SilentlyContinue
+    }
 }
 """
 
@@ -178,9 +265,19 @@ _SPEAKER_LINE_RE = re.compile(
     r"^(?!\d{1,2}:\d{2}\b)(?=[A-Za-zÀ-ỹ0-9_.\- ]*[A-Za-zÀ-ỹ])[A-Za-zÀ-ỹ0-9_.\- ]{1,24}\s*:\s*\S"
 )
 _MOBILE_META_LINE_RE = re.compile(
-    r"^\d{1,2}:\d{2}\s*(?:[·•.\-]\s*)?(?:(?:đã|da|dä|đä|dã)\s*)?(?:xem|gửi|gui|nhận|nhan|seen|sent|delivered)?\s*$",
+    r"^\d{1,2}:?\d{2}\s*(?:[·•.\-]\s*)?(?:(?:đã|da|dä|đä|oa|oä|0a|dã)\s*)?(?:xem|gửi|gui|nhận|nhan|seen|sent|delivered)?\s*$",
     re.IGNORECASE,
 )
+_INLINE_READ_RECEIPT_RE = re.compile(
+    r"\s*(?:\d{1,2}:?\d{2}\s*)?[·•]\s*(?:(?:đã|da|dä|đä|oa|oä|0a)\s*)?(?:xem|gửi|gui|nhận|nhan|seen|sent|delivered)\s*$",
+    re.IGNORECASE,
+)
+_DATE_DIVIDER_LINE_RE = re.compile(
+    r"^(?:h[oô]m\s+nay|h[oô]m\s+qua|ch[uư]a\s+[dđ][oọ]c|th[uứ]\s+\w+,\s*\d{1,2}/\d{1,2}(?:/\d{2,4})?)"
+    r"(?:\s*[·•\-]\s*(?:ch[uư]a\s+[dđ][oọ]c|unread|h[oô]m\s+nay))?\s*$",
+    re.IGNORECASE,
+)
+_REACTION_PILL_LINE_RE = re.compile(r"^[\W_a-zA-Z]{0,2}\s*\d{1,2}\s*$")
 _STATUS_BAR_LINE_RE = re.compile(
     r"^\d{1,2}:\d{2}\s+(?:5g|4g|lte|wi-?fi|\d{1,3}%|[A-Za-zÀ-ỹ0-9\s%]{1,36})$",
     re.IGNORECASE,
@@ -214,6 +311,7 @@ _OCR_GLITCH_REPLACEMENTS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\btrd[do]c\b", re.IGNORECASE), "trước"),
     (re.compile(r"\bbudi\b", re.IGNORECASE), "buổi"),
     (re.compile(r"\brdi\s+nha\b", re.IGNORECASE), "rời nhà"),
+    (re.compile(r"(\d{1,2})\s+h\s*(\d{2})\b", re.IGNORECASE), r"\1h\2"),
     (re.compile(r"(\d{1,2})\s*gid\b", re.IGNORECASE), r"\1 giờ"),
     (re.compile(r"\bch6t\b", re.IGNORECASE), "chốt"),
     (re.compile(r"\bh6p\b", re.IGNORECASE), "họp"),
@@ -237,7 +335,7 @@ def _clean_ocr_text(raw: str) -> str:
 
 
 def _merge_wrapped_chat_lines(lines: list[str], *, strip_mobile_chrome: bool = True) -> str:
-    """Filter mobile status-bar/read-receipt chrome and re-join wrapped chat bubbles."""
+    """Filter mobile status-bar/read-receipt/date-divider/reaction chrome and re-join wrapped bubbles."""
     filtered: list[str] = []
     has_speaker_lines = any(_SPEAKER_LINE_RE.match(ln.strip()) for ln in lines)
     seen_first_speaker = False
@@ -247,7 +345,14 @@ def _merge_wrapped_chat_lines(lines: list[str], *, strip_mobile_chrome: bool = T
         if not line:
             continue
         if strip_mobile_chrome:
+            line = _INLINE_READ_RECEIPT_RE.sub("", line).strip()
+            if not line:
+                continue
             if _MOBILE_META_LINE_RE.match(line):
+                continue
+            if _DATE_DIVIDER_LINE_RE.match(line):
+                continue
+            if _REACTION_PILL_LINE_RE.match(line):
                 continue
             if has_speaker_lines and not seen_first_speaker:
                 if _SPEAKER_LINE_RE.match(line):
@@ -262,6 +367,57 @@ def _merge_wrapped_chat_lines(lines: list[str], *, strip_mobile_chrome: bool = T
 
     joined = "\n".join(filtered)
     return _normalize_latin_ocr_glitches(joined)
+
+
+def _fold_ocr_line(line: str) -> str:
+    nfkd = unicodedata.normalize("NFKD", line.replace("đ", "d").replace("Đ", "D"))
+    folded = "".join(ch for ch in nfkd if unicodedata.category(ch) != "Mn").lower()
+    return re.sub(r"[^a-z0-9:]+", " ", folded).strip()
+
+
+def _lines_similar(a: str, b: str, threshold: float = 0.72) -> bool:
+    fa = _fold_ocr_line(a)
+    fb = _fold_ocr_line(b)
+    if not fa or not fb:
+        return fa == fb
+    if fa == fb:
+        return True
+    return SequenceMatcher(None, fa, fb).ratio() >= threshold
+
+
+def stitch_ocr_transcripts(parts: list[str]) -> tuple[str, int]:
+    """Merge ordered multi-screenshot transcripts while deduplicating overlapping boundary lines."""
+    merged: list[str] = []
+    deduped = 0
+
+    for part in parts:
+        lines = [ln.strip() for ln in part.splitlines() if ln.strip()]
+        if not lines:
+            continue
+        if not merged:
+            merged.extend(lines)
+            continue
+
+        # Find the longest suffix of `merged` matching a prefix of `lines`
+        max_k = min(6, len(merged), len(lines))
+        overlap = 0
+        for k in range(max_k, 0, -1):
+            if all(_lines_similar(merged[-k + i], lines[i]) for i in range(k)):
+                overlap = k
+                break
+
+        if overlap > 0:
+            deduped += overlap
+            merged.extend(lines[overlap:])
+        else:
+            # Guard against a single repeated boundary line with a leading status artifact
+            skip = 0
+            while skip < len(lines) and merged and _lines_similar(merged[-1], lines[skip]):
+                skip += 1
+                deduped += 1
+            merged.extend(lines[skip:])
+
+    return "\n".join(merged), deduped
 
 
 def extract_chat_with_tesseract_ocr(
@@ -536,4 +692,67 @@ def extract_chat_from_image(
         ok=False,
         model=model,
         error="Không đọc được dòng hội thoại nào từ ảnh chụp. Vui lòng thử ảnh rõ nét hơn hoặc dán chữ thủ công.",
+    )
+
+
+def extract_chat_from_images(
+    images: list[bytes],
+    *,
+    engine: str = "auto",
+    timeout_s: float = 25.0,
+) -> OcrExtractResult:
+    """Transcribe multiple ordered chat screenshots locally and stitch overlapping lines."""
+    if not images:
+        return OcrExtractResult(
+            ok=False,
+            model=get_ocr_config()[1],
+            error="Chưa chọn ảnh chụp hội thoại nào để đọc OCR.",
+        )
+    if len(images) > MAX_BATCH_IMAGES:
+        return OcrExtractResult(
+            ok=False,
+            model=get_ocr_config()[1],
+            error=f"Chỉ hỗ trợ ghép tối đa {MAX_BATCH_IMAGES} ảnh chụp mỗi lần để đảm bảo tốc độ xử lý cục bộ.",
+        )
+
+    if len(images) == 1:
+        return extract_chat_from_image(images[0], engine=engine, timeout_s=timeout_s)
+
+    parts: list[str] = []
+    models_used: list[str] = []
+    warnings: list[str] = []
+    failed_indices: list[int] = []
+
+    for idx, raw in enumerate(images, start=1):
+        res = extract_chat_from_image(raw, engine=engine, timeout_s=timeout_s)
+        if res.ok and res.chat_text.strip():
+            parts.append(res.chat_text)
+            if res.model not in models_used:
+                models_used.append(res.model)
+        else:
+            failed_indices.append(idx)
+
+    if not parts:
+        return OcrExtractResult(
+            ok=False,
+            model=models_used[0] if models_used else get_ocr_config()[1],
+            error="Không đọc được văn bản từ bất kỳ ảnh chụp nào trong lô ảnh đã chọn.",
+        )
+
+    stitched, deduped = stitch_ocr_transcripts(parts)
+    if failed_indices:
+        warnings.append(
+            f"Bỏ qua ảnh #{', #'.join(str(i) for i in failed_indices)} do không trích xuất được chữ."
+        )
+    summary = f"Đã ghép cục bộ {len(parts)}/{len(images)} ảnh chụp hội thoại"
+    if deduped > 0:
+        summary += f" (tự động loại bỏ {deduped} dòng chồng lặp ở phần nối ảnh)"
+    summary += ". Vui lòng kiểm tra nhanh trước khi bấm Phân tích đề xuất."
+    warnings.insert(0, summary)
+
+    return OcrExtractResult(
+        ok=True,
+        chat_text=stitched,
+        model="+".join(models_used),
+        warnings=warnings,
     )

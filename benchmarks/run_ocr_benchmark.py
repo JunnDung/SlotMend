@@ -34,6 +34,11 @@ class SyntheticOcrCase:
     expected_outcome: str
     expected_field_contains: dict[str, str]
     reference_date: str = "2026-12-15"
+    theme: str = "light"  # "light" | "dark" | "dark_low_contrast"
+    compact: bool = False
+    date_divider: str | None = None
+    reaction_pill: str | None = None
+    screenshot_slices: tuple[tuple[int, int], ...] | None = None  # (start, end) slices into messages
 
 
 CASES: list[SyntheticOcrCase] = [
@@ -112,6 +117,80 @@ CASES: list[SyntheticOcrCase] = [
         expected_outcome="NEEDS_CLARIFICATION",
         expected_field_contains={},
     ),
+    SyntheticOcrCase(
+        case_id="ocr_09_dark_mode_zalo",
+        header_title="Nhóm Sản Phẩm",
+        messages=[
+            ("Minh", "Tối thứ Sáu ăn tối nhóm sản phẩm đổi sang 20h nhé.", "19:02"),
+            ("Lan", "Ok chốt 20h tại Quán Mùa Thu nha.", "19:05"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T20:00", "location": "Mùa Thu"},
+        theme="dark",
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_10_dark_low_contrast_noise",
+        header_title="Họp Giao Diện",
+        messages=[
+            ("Huy", "Họp rà soát giao diện dời sang thứ Sáu 16h nhé mọi người.", "10:12"),
+            ("An", "Ok chốt thứ Sáu 16h tại Phòng 402.", "10:15"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T16:00", "location": "402"},
+        theme="dark_low_contrast",
+        date_divider="Hôm nay · Chưa đọc",
+        reaction_pill="👍 3",
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_11_compact_small_font",
+        header_title="Kỹ Thuật",
+        messages=[
+            ("An", "Gọi điện đối tác kỹ thuật đổi sang 21h30 nhé.", "18:20"),
+            ("Minh", "Ok chốt 21h30.", "18:22"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T21:30"},
+        compact=True,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_12_date_divider_and_reply_banner",
+        header_title="Họp Giao Diện",
+        messages=[
+            ("Lan", "Họp rà soát giao diện chuyển sang Zoom nhé, vẫn giữ 14h.", "08:30"),
+            ("Huy", "Ok chốt họp Zoom lúc 14h.", "08:32"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"location": "Zoom"},
+        date_divider="Thứ Ba, 15/12/2026",
+        reaction_pill="❤️ 2",
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_13_stitched_two_screenshots",
+        header_title="Nhóm Sản Phẩm",
+        messages=[
+            ("Huy", "Tối thứ Sáu ăn tối nhóm sản phẩm dời sang 20h được không?", "17:01"),
+            ("Minh", "Mình bận sau 20h, hay vẫn giữ 19h nhé.", "17:04"),
+            ("Lan", "Vậy giữ 19h nhưng đổi qua Quán Hoa Sứ cho rộng.", "17:07"),
+            ("Huy", "Ok chốt 19h ở Quán Hoa Sứ nhé.", "17:09"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"location": "Hoa Sứ"},
+        screenshot_slices=((0, 3), (2, 4)),
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_14_stitched_three_dark_screenshots",
+        header_title="Kỹ Thuật",
+        messages=[
+            ("An", "Gọi điện đối tác kỹ thuật tối thứ Sáu lùi lại 30 phút nhé.", "18:00"),
+            ("Huy", "Nhắc trước 45 phút để chuẩn bị tài liệu nha.", "18:02"),
+            ("Minh", "Ok chốt lùi 30 phút và nhắc trước 45 phút.", "18:04"),
+            ("An", "Đã ghi nhận, hẹn cả nhóm 21h nhé.", "18:05"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T21:00", "relative_reminder_minutes": "45"},
+        theme="dark",
+        screenshot_slices=((0, 2), (1, 3), (2, 4)),
+    ),
 ]
 
 
@@ -132,34 +211,67 @@ def _levenshtein(a: str, b: str) -> int:
     return prev[-1]
 
 
-def _render_chat_html(case: SyntheticOcrCase) -> str:
+def _render_chat_html(
+    case: SyntheticOcrCase,
+    messages: list[tuple[str, str, str]] | None = None,
+) -> str:
+    msgs = messages if messages is not None else case.messages
     bubbles = []
-    for idx, (speaker, text, btime) in enumerate(case.messages):
+    if case.date_divider:
+        bubbles.append(f'<div class="date-sep"><span>{case.date_divider}</span></div>')
+    for idx, (speaker, text, btime) in enumerate(msgs):
         side = "right" if idx % 2 == 1 else "left"
+        react = (
+            f'<div class="react">{case.reaction_pill}</div>'
+            if case.reaction_pill and idx == len(msgs) - 1
+            else ""
+        )
         bubbles.append(
             f"""
             <div class="msg {side}">
               <div class="bubble">
                 <div class="txt">{speaker}: {text}</div>
                 <div class="meta">{btime} · Đã xem</div>
+                {react}
               </div>
             </div>
             """
         )
+
+    if case.theme == "dark":
+        body_bg, header_bg, header_fg = "#0f172a", "#1e293b", "#f8fafc"
+        bub_l_bg, bub_r_bg, txt_fg, meta_fg = "#1f2937", "#1e3a5f", "#f1f5f9", "#94a3b8"
+        sep_bg, sep_fg = "#334155", "#cbd5e1"
+    elif case.theme == "dark_low_contrast":
+        body_bg, header_bg, header_fg = "#18181b", "#27272a", "#a1a1aa"
+        bub_l_bg, bub_r_bg, txt_fg, meta_fg = "#27272a", "#263240", "#9ca3af", "#71717a"
+        sep_bg, sep_fg = "#27272a", "#71717a"
+    else:
+        body_bg, header_bg, header_fg = "#e8eef5", "#145da0", "#ffffff"
+        bub_l_bg, bub_r_bg, txt_fg, meta_fg = "#ffffff", "#dbeafe", "#111827", "#64748b"
+        sep_bg, sep_fg = "#cbd5e1", "#334155"
+
+    width_px = 360 if case.compact else 460
+    font_px = 12 if case.compact else 18
+    pad_px = "7px 9px" if case.compact else "12px 14px"
+
     return f"""<!DOCTYPE html>
 <html lang="vi"><head><meta charset="utf-8" />
 <style>
-  body {{ margin: 0; background: #e8eef5; font-family: "Segoe UI", Arial, sans-serif; width: 460px; }}
-  .status-bar {{ background: #145da0; color: #fff; font-size: 13px; padding: 6px 14px; display: flex; justify-content: space-between; }}
-  .chat-header {{ background: #145da0; color: #fff; padding: 8px 14px 12px; font-weight: 700; font-size: 17px; }}
-  .body {{ padding: 16px 14px 22px; display: flex; flex-direction: column; gap: 12px; }}
+  body {{ margin: 0; background: {body_bg}; font-family: "Segoe UI", Arial, sans-serif; width: {width_px}px; }}
+  .status-bar {{ background: {header_bg}; color: {header_fg}; font-size: 12px; padding: 6px 14px; display: flex; justify-content: space-between; }}
+  .chat-header {{ background: {header_bg}; color: {header_fg}; padding: 8px 14px 12px; font-weight: 700; font-size: 16px; }}
+  .body {{ padding: 14px 12px 20px; display: flex; flex-direction: column; gap: 10px; }}
+  .date-sep {{ text-align: center; margin: 2px 0; }}
+  .date-sep span {{ background: {sep_bg}; color: {sep_fg}; font-size: 11px; padding: 3px 10px; border-radius: 99px; }}
   .msg {{ display: flex; }}
   .msg.left {{ justify-content: flex-start; }}
   .msg.right {{ justify-content: flex-end; }}
-  .bubble {{ background: #fff; color: #111827; padding: 12px 14px; border-radius: 12px; max-width: 92%; box-shadow: 0 1px 2px rgba(0,0,0,0.08); }}
-  .msg.right .bubble {{ background: #dbeafe; }}
-  .txt {{ font-size: 18px; line-height: 1.45; }}
-  .meta {{ font-size: 11px; color: #64748b; margin-top: 4px; text-align: right; }}
+  .bubble {{ background: {bub_l_bg}; color: {txt_fg}; padding: {pad_px}; border-radius: 12px; max-width: 92%; box-shadow: 0 1px 2px rgba(0,0,0,0.12); }}
+  .msg.right .bubble {{ background: {bub_r_bg}; }}
+  .txt {{ font-size: {font_px}px; line-height: 1.45; }}
+  .meta {{ font-size: 10px; color: {meta_fg}; margin-top: 4px; text-align: right; }}
+  .react {{ font-size: 11px; color: {meta_fg}; margin-top: 3px; }}
 </style></head>
 <body>
   <div class="status-bar"><span>09:41</span><span>5G 98%</span></div>
@@ -181,30 +293,47 @@ def _launch_browser(pw: Any) -> Browser:
     raise RuntimeError("No local browser found to render synthetic OCR screenshots")
 
 
-def run_ocr_benchmark(engine: str = "winrt") -> dict[str, Any]:
+def run_ocr_benchmark(engine: str = "winrt", use_batch_stitch: bool = True) -> dict[str, Any]:
     events, _ = parse_ics_bytes(load_demo_ics_bytes())
     rows: list[dict[str, Any]] = []
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
-        img_paths: dict[str, Path] = {}
+        img_paths: dict[str, list[Path]] = {}
         with sync_playwright() as pw:
             browser = _launch_browser(pw)
-            ctx = browser.new_context(viewport={"width": 460, "height": 520}, device_scale_factor=2)
-            page = ctx.new_page()
             for case in CASES:
-                page.set_content(_render_chat_html(case), wait_until="load")
-                out = tmp_dir / f"{case.case_id}.png"
-                page.screenshot(path=str(out), full_page=True)
-                img_paths[case.case_id] = out
-            ctx.close()
+                scale = 1 if case.compact else 2
+                width = 360 if case.compact else 460
+                ctx = browser.new_context(viewport={"width": width, "height": 520}, device_scale_factor=scale)
+                page = ctx.new_page()
+                slices = case.screenshot_slices or ((0, len(case.messages)),)
+                paths: list[Path] = []
+                for idx, (s_start, s_end) in enumerate(slices):
+                    page.set_content(_render_chat_html(case, case.messages[s_start:s_end]), wait_until="load")
+                    out = tmp_dir / f"{case.case_id}_p{idx}.png"
+                    page.screenshot(path=str(out), full_page=True)
+                    paths.append(out)
+                img_paths[case.case_id] = paths
+                ctx.close()
             browser.close()
 
         for case in CASES:
-            raw_bytes = img_paths[case.case_id].read_bytes()
+            raw_list = [p.read_bytes() for p in img_paths[case.case_id]]
             expected_text = "\n".join(f"{spk}: {txt}" for spk, txt, _ in case.messages)
             t0 = time.perf_counter()
-            res = extract_chat_from_image(raw_bytes, engine=engine)
+            if len(raw_list) == 1:
+                res = extract_chat_from_image(raw_list[0], engine=engine)
+            elif use_batch_stitch:
+                from slotmend.ocr.vision_ocr import extract_chat_from_images
+
+                res = extract_chat_from_images(raw_list, engine=engine)
+            else:
+                parts = [extract_chat_from_image(b, engine=engine) for b in raw_list]
+                ok_parts = [p.chat_text for p in parts if p.ok and p.chat_text]
+                res = parts[0].model_copy(
+                    update={"ok": bool(ok_parts), "chat_text": "\n".join(ok_parts)}
+                )
             ms = round((time.perf_counter() - t0) * 1000, 1)
 
             cer = (
@@ -227,9 +356,11 @@ def run_ocr_benchmark(engine: str = "winrt") -> dict[str, Any]:
                 if got_outcome == case.expected_outcome:
                     e2e_ok = True
                     by_field = {fc.field: str(fc.after or "") for fc in prop.field_changes if fc.kind.value == "CHANGE"}
+
                     def _fold(s: str) -> str:
                         n = unicodedata.normalize("NFKD", s.replace("đ", "d").replace("Đ", "D"))
                         return "".join(c for c in n if unicodedata.category(c) != "Mn").lower()
+
                     for field, needle in case.expected_field_contains.items():
                         if _fold(needle) not in _fold(by_field.get(field, "")):
                             e2e_ok = False
@@ -238,6 +369,8 @@ def run_ocr_benchmark(engine: str = "winrt") -> dict[str, Any]:
             rows.append(
                 {
                     "case_id": case.case_id,
+                    "theme": case.theme,
+                    "parts": len(raw_list),
                     "ocr_ok": res.ok,
                     "model": res.model,
                     "latency_ms": ms,
@@ -245,7 +378,7 @@ def run_ocr_benchmark(engine: str = "winrt") -> dict[str, Any]:
                     "e2e_match": e2e_ok,
                     "expected_outcome": case.expected_outcome,
                     "got_outcome": got_outcome,
-                    "extracted_preview": res.chat_text[:120],
+                    "extracted_preview": res.chat_text[:140],
                 }
             )
 
@@ -253,12 +386,17 @@ def run_ocr_benchmark(engine: str = "winrt") -> dict[str, Any]:
     e2e_count = sum(1 for r in rows if r["e2e_match"])
     avg_cer = round(sum(r["cer"] for r in rows) / max(1, len(rows)), 4)
     avg_ms = round(sum(r["latency_ms"] for r in rows) / max(1, len(rows)), 1)
+    hard_rows = [r for r in rows if int(r["case_id"].split("_")[1]) >= 9]
+    hard_cer = round(sum(r["cer"] for r in hard_rows) / max(1, len(hard_rows)), 4)
+    hard_e2e = sum(1 for r in hard_rows if r["e2e_match"])
     return {
         "engine": engine,
         "total": len(rows),
         "ocr_extracted": ocr_ok_count,
         "e2e_proposal_matched": e2e_count,
         "avg_cer": avg_cer,
+        "hard_subset_e2e": f"{hard_e2e}/{len(hard_rows)}",
+        "hard_subset_avg_cer": hard_cer,
         "avg_latency_ms": avg_ms,
         "cases": rows,
     }

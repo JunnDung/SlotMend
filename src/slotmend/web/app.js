@@ -637,13 +637,24 @@ function wireEvents() {
     }
   });
 
-  async function handleOcrImageFile(file) {
-    if (!file) return;
-    showToast("Đang đọc ảnh chụp hội thoại cục bộ...");
+  async function handleOcrImageFiles(fileList) {
+    const files = Array.from(fileList || []).filter((f) => f && f.type.startsWith("image/"));
+    if (!files.length) return;
+    const isBatch = files.length > 1;
+    showToast(
+      isBatch
+        ? `Đang đọc và ghép ${files.length} ảnh chụp hội thoại cục bộ...`
+        : "Đang đọc ảnh chụp hội thoại cục bộ..."
+    );
     const fd = new FormData();
-    fd.append("file", file);
+    if (isBatch) {
+      files.forEach((f) => fd.append("files", f));
+    } else {
+      fd.append("file", files[0]);
+    }
     try {
-      const res = await apiJson("/api/ocr/extract-chat", { method: "POST", body: fd });
+      const endpoint = isBatch ? "/api/ocr/extract-batch" : "/api/ocr/extract-chat";
+      const res = await apiJson(endpoint, { method: "POST", body: fd });
       if (!res.ok) {
         showToast(res.error || "Không thể đọc ảnh chụp.");
         return;
@@ -660,8 +671,7 @@ function wireEvents() {
   }
 
   $("ocr-file-input").addEventListener("change", async (e) => {
-    const file = e.target.files?.[0];
-    await handleOcrImageFile(file);
+    await handleOcrImageFiles(e.target.files);
     e.target.value = "";
   });
 
@@ -669,10 +679,10 @@ function wireEvents() {
     e.preventDefault();
   });
   $("chat-textarea").addEventListener("drop", async (e) => {
-    const file = e.dataTransfer?.files?.[0];
-    if (file && file.type.startsWith("image/")) {
+    const imgs = Array.from(e.dataTransfer?.files || []).filter((f) => f.type.startsWith("image/"));
+    if (imgs.length) {
       e.preventDefault();
-      await handleOcrImageFile(file);
+      await handleOcrImageFiles(imgs);
     }
   });
 

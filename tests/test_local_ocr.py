@@ -171,3 +171,101 @@ def test_tesseract_eng_only_emits_diacritic_warning(
     assert res.ok is True
     assert res.model == "tesseract:eng"
     assert any("vie" in w for w in res.warnings)
+
+
+def test_ocr_stitch_deduplicates_overlapping_screenshots_and_noise() -> None:
+    from slotmend.ocr.vision_ocr import _merge_wrapped_chat_lines, stitch_ocr_transcripts
+
+    cleaned = _merge_wrapped_chat_lines(
+        [
+            "09:41 5G 98%",
+            "Nhóm Sản Phẩm",
+            "Thứ Ba, 15/12/2026",
+            "Hôm nay · Chưa đọc",
+            "Minh: Gọi điện đối tác đổi sang 21 h30 nhé. 1820 • oa xem",
+            "👍 3",
+            "Lan: Ok chốt 21h30.",
+            "18:22 · Đã xem",
+        ]
+    )
+    assert "21h30" in cleaned
+    assert "Chưa đọc" not in cleaned
+    assert "oa xem" not in cleaned
+    assert "👍" not in cleaned
+
+    part1 = (
+        "Huy: Tối thứ Sáu ăn tối nhóm sản phẩm dời sang 20h được không?\n"
+        "Minh: Mình bận sau 20h, hay vẫn giữ 19h nhé.\n"
+        "Lan: Vậy giữ 19h nhưng đổi qua Quán Hoa Sứ."
+    )
+    part2 = (
+        "Lan: Vay giu 19h nhung doi qua Quan Hoa Su.\n"
+        "Huy: Ok chốt 19h ở Quán Hoa Sứ nhé."
+    )
+    stitched, deduped = stitch_ocr_transcripts([part1, part2])
+    assert deduped == 1
+    assert stitched.count("Quán Hoa Sứ") == 2  # once from Lan (part1), once from Huy (part2)
+    assert len(stitched.splitlines()) == 4
+
+
+def test_api_ocr_extract_batch_and_offline_health(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import logging
+
+    from fastapi.testclient import TestClient
+
+    from slotmend.api import app as api_module
+    from slotmend.contracts import OcrExtractResult
+    from slotmend.ocr import vision_ocr
+
+    caplog.set_level(logging.INFO)
+    monkeypatch.setattr(api_module, "is_ollama_available", lambda: False)
+    monkeypatch.setattr(api_module, "is_vision_ocr_available", lambda: True)
+
+    seq = iter(
+        [
+            OcrExtractResult(
+                ok=True,
+                chat_text="Minh: Ăn tối giữ 19h nhé.\nLan: Đổi qua Quán Mùa Thu.",
+                model="windows_winrt_ocr",
+            ),
+            OcrExtractResult(
+                ok=True,
+                chat_text="Lan: Doi qua Quan Mua Thu.\nHuy: Ok chốt Quán Mùa Thu nha.",
+                model="windows_winrt_ocr",
+            ),
+        ]
+    )
+    monkeypatch.setattr(vision_ocr, "extract_chat_from_image", lambda raw, **kw: next(seq))
+
+    client = TestClient(api_module.create_app(db_path=tmp_path / "ocr_batch.db"))
+    health = client.get("/api/health").json()
+    assert health["ollama_available"] is False
+    assert health["ocr_available"] is True
+
+    resp = client.post(
+        "/api/ocr/extract-batch",
+        files=[
+            ("files", ("part1.png", TINY_PNG, "image/png")),
+            ("files", ("part2.png", TINY_PNG, "image/png")),
+        ],
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["ok"] is True
+    assert len(body["chat_text"].splitlines()) == 3
+    assert "Quán Mùa Thu" in body["chat_text"]
+    assert any("1 dòng chồng lặp" in w for w in body["warnings"])
+    # Privacy: never log chat contents
+    assert "Quán Mùa Thu" not in caplog.text
+
+    # Guardrail: reject >10 screenshots
+    too_many = client.post(
+        "/api/ocr/extract-batch",
+        files=[("files", (f"p{i}.png", TINY_PNG, "image/png")) for i in range(11)],
+    )
+    assert too_many.status_code == 200
+    assert too_many.json()["ok"] is False
