@@ -1,0 +1,1489 @@
+[
+  {
+    "id": "v4_01",
+    "split": "v4_slang",
+    "family_id": "v4_fam_01",
+    "category": "teencode_khum_huy_y_cu",
+    "calendar_events": [
+      {
+        "id": "id-v4-f01-team@slotmend.local",
+        "uid": "v4-f01-team@slotmend.local",
+        "summary": "Họp nhóm vận hành",
+        "start_at": "2026-12-18T14:00:00+07:00",
+        "end_at": "2026-12-18T15:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Quán Cà Phê Mộc",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v4-dist@slotmend.local",
+        "uid": "v4-dist@slotmend.local",
+        "summary": "Họp kế toán tháng",
+        "start_at": "2026-12-18T19:30:00+07:00",
+        "end_at": "2026-12-18T20:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 105",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "An: mn ơi Họp nhóm vận hành khum hủy đâu nha, vẫn y cũ nhé.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "NO_CHANGE",
+      "target_uid": "v4-f01-team@slotmend.local",
+      "changed_fields": {},
+      "kept_fields": [],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v4_02",
+    "split": "v4_slang",
+    "family_id": "v4_fam_01",
+    "category": "teencode_dc_k_then_okla",
+    "calendar_events": [
+      {
+        "id": "id-v4-f01-team@slotmend.local",
+        "uid": "v4-f01-team@slotmend.local",
+        "summary": "Họp nhóm vận hành",
+        "start_at": "2026-12-18T14:00:00+07:00",
+        "end_at": "2026-12-18T15:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Quán Cà Phê Mộc",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v4-dist@slotmend.local",
+        "uid": "v4-dist@slotmend.local",
+        "summary": "Họp kế toán tháng",
+        "start_at": "2026-12-18T19:30:00+07:00",
+        "end_at": "2026-12-18T20:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 105",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "An: Họp nhóm vận hành dời sang 16:00 đc k mn?\nLan: okla chốt",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v4-f01-team@slotmend.local",
+      "changed_fields": {
+        "start_at_prefix": "2026-12-18T16:00"
+      },
+      "kept_fields": [
+        "location"
+      ],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v4_03",
+    "split": "v4_slang",
+    "family_id": "v4_fam_01",
+    "category": "typo_cho_cu_and_delay_30p",
+    "calendar_events": [
+      {
+        "id": "id-v4-f01-team@slotmend.local",
+        "uid": "v4-f01-team@slotmend.local",
+        "summary": "Họp nhóm vận hành",
+        "start_at": "2026-12-18T14:00:00+07:00",
+        "end_at": "2026-12-18T15:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Quán Cà Phê Mộc",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v4-dist@slotmend.local",
+        "uid": "v4-dist@slotmend.local",
+        "summary": "Họp kế toán tháng",
+        "start_at": "2026-12-18T19:30:00+07:00",
+        "end_at": "2026-12-18T20:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 105",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "An: Họp nhóm vận hành ko đổi chổ đâu nha, giữ quán củ, chốt lùi 30p thôi.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v4-f01-team@slotmend.local",
+      "changed_fields": {
+        "start_at_prefix": "2026-12-18T14:30"
+      },
+      "kept_fields": [
+        "location"
+      ],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v4_04",
+    "split": "v4_slang",
+    "family_id": "v4_fam_02",
+    "category": "slang_be_so_dep_keo",
+    "calendar_events": [
+      {
+        "id": "id-v4-f02-bbq@slotmend.local",
+        "uid": "v4-f02-bbq@slotmend.local",
+        "summary": "Nướng cuối tuần nhóm cũ",
+        "start_at": "2026-12-19T18:30:00+07:00",
+        "end_at": "2026-12-19T21:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Quán Sân Vườn",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v4-dist@slotmend.local",
+        "uid": "v4-dist@slotmend.local",
+        "summary": "Họp kế toán tháng",
+        "start_at": "2026-12-18T19:30:00+07:00",
+        "end_at": "2026-12-18T20:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 105",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Bình: Nướng cuối tuần nhóm cũ tuần này bể sô rồi mn ơi, dẹp kèo nha.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_CANCEL",
+      "target_uid": "v4-f02-bbq@slotmend.local",
+      "changed_fields": {
+        "status": "CANCELLED"
+      },
+      "kept_fields": [],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v4_05",
+    "split": "v4_slang",
+    "family_id": "v4_fam_02",
+    "category": "typo_zoi_and_trc_reminder",
+    "calendar_events": [
+      {
+        "id": "id-v4-f02-bbq@slotmend.local",
+        "uid": "v4-f02-bbq@slotmend.local",
+        "summary": "Nướng cuối tuần nhóm cũ",
+        "start_at": "2026-12-19T18:30:00+07:00",
+        "end_at": "2026-12-19T21:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Quán Sân Vườn",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v4-dist@slotmend.local",
+        "uid": "v4-dist@slotmend.local",
+        "summary": "Họp kế toán tháng",
+        "start_at": "2026-12-18T19:30:00+07:00",
+        "end_at": "2026-12-18T20:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 105",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Bình: Nướng cuối tuần nhóm cũ chốt zời sang 20h nhé, nhắc trc 25p.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v4-f02-bbq@slotmend.local",
+      "changed_fields": {
+        "start_at_prefix": "2026-12-19T20:00",
+        "relative_reminder_minutes": 25
+      },
+      "kept_fields": [
+        "location"
+      ],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v4_06",
+    "split": "v4_slang",
+    "family_id": "v4_fam_02",
+    "category": "typo_doi_cho",
+    "calendar_events": [
+      {
+        "id": "id-v4-f02-bbq@slotmend.local",
+        "uid": "v4-f02-bbq@slotmend.local",
+        "summary": "Nướng cuối tuần nhóm cũ",
+        "start_at": "2026-12-19T18:30:00+07:00",
+        "end_at": "2026-12-19T21:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Quán Sân Vườn",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v4-dist@slotmend.local",
+        "uid": "v4-dist@slotmend.local",
+        "summary": "Họp kế toán tháng",
+        "start_at": "2026-12-18T19:30:00+07:00",
+        "end_at": "2026-12-18T20:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 105",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Bình: Nướng cuối tuần nhóm cũ chốt đổi chổ sang Quán Góc Phố nhé.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v4-f02-bbq@slotmend.local",
+      "changed_fields": {
+        "location": "Quán Góc Phố"
+      },
+      "kept_fields": [
+        "start_at"
+      ],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v4_07",
+    "split": "v4_slang",
+    "family_id": "v4_fam_03",
+    "category": "header_paren_timestamp_ignored",
+    "calendar_events": [
+      {
+        "id": "id-v4-f03-export@slotmend.local",
+        "uid": "v4-f03-export@slotmend.local",
+        "summary": "Ăn tối nhóm thiết kế web",
+        "start_at": "2026-12-18T19:00:00+07:00",
+        "end_at": "2026-12-18T21:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Quán Cũ Trung Tâm",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v4-dist@slotmend.local",
+        "uid": "v4-dist@slotmend.local",
+        "summary": "Họp kế toán tháng",
+        "start_at": "2026-12-18T19:30:00+07:00",
+        "end_at": "2026-12-18T20:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 105",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "An (19:02): Ăn tối nhóm thiết kế web chốt đổi sang Quán Bến Sông nhé.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v4-f03-export@slotmend.local",
+      "changed_fields": {
+        "location": "Quán Bến Sông"
+      },
+      "kept_fields": [
+        "start_at"
+      ],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v4_08",
+    "split": "v4_slang",
+    "family_id": "v4_fam_03",
+    "category": "header_bracket_timestamp_ignored",
+    "calendar_events": [
+      {
+        "id": "id-v4-f03-export@slotmend.local",
+        "uid": "v4-f03-export@slotmend.local",
+        "summary": "Ăn tối nhóm thiết kế web",
+        "start_at": "2026-12-18T19:00:00+07:00",
+        "end_at": "2026-12-18T21:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Quán Cũ Trung Tâm",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v4-dist@slotmend.local",
+        "uid": "v4-dist@slotmend.local",
+        "summary": "Họp kế toán tháng",
+        "start_at": "2026-12-18T19:30:00+07:00",
+        "end_at": "2026-12-18T20:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 105",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "[08:15] Bình: Ăn tối nhóm thiết kế web chốt đổi sang Phòng VIP 404 nha.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v4-f03-export@slotmend.local",
+      "changed_fields": {
+        "location": "Phòng VIP 404"
+      },
+      "kept_fields": [
+        "start_at"
+      ],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v4_09",
+    "split": "v4_slang",
+    "family_id": "v4_fam_03",
+    "category": "header_dash_timestamp_cancel",
+    "calendar_events": [
+      {
+        "id": "id-v4-f03-export@slotmend.local",
+        "uid": "v4-f03-export@slotmend.local",
+        "summary": "Ăn tối nhóm thiết kế web",
+        "start_at": "2026-12-18T19:00:00+07:00",
+        "end_at": "2026-12-18T21:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Quán Cũ Trung Tâm",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v4-dist@slotmend.local",
+        "uid": "v4-dist@slotmend.local",
+        "summary": "Họp kế toán tháng",
+        "start_at": "2026-12-18T19:30:00+07:00",
+        "end_at": "2026-12-18T20:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 105",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "14:22 - Chi: Ăn tối nhóm thiết kế web chốt xù kèo tuần này nhé.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_CANCEL",
+      "target_uid": "v4-f03-export@slotmend.local",
+      "changed_fields": {
+        "status": "CANCELLED"
+      },
+      "kept_fields": [],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v4_10",
+    "split": "v4_slang",
+    "family_id": "v4_fam_04",
+    "category": "four_turn_reject_counter_okla",
+    "calendar_events": [
+      {
+        "id": "id-v4-f04-interleaved@slotmend.local",
+        "uid": "v4-f04-interleaved@slotmend.local",
+        "summary": "Liên hoan đội di động",
+        "start_at": "2026-12-18T19:00:00+07:00",
+        "end_at": "2026-12-18T21:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Quán Lẩu Phố",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v4-dist@slotmend.local",
+        "uid": "v4-dist@slotmend.local",
+        "summary": "Họp kế toán tháng",
+        "start_at": "2026-12-18T19:30:00+07:00",
+        "end_at": "2026-12-18T20:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 105",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "An: Liên hoan đội di động hay đổi sang 20h nhé?\nBình: 20h mình kẹt rồi mn ơi.\nChi: Vậy giữ 19h đi, đổi sang Quán Sân Thượng nhé.\nAn: okla chốt",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v4-f04-interleaved@slotmend.local",
+      "changed_fields": {
+        "location": "Quán Sân Thượng"
+      },
+      "kept_fields": [
+        "start_at"
+      ],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v4_11",
+    "split": "v4_slang",
+    "family_id": "v4_fam_04",
+    "category": "four_turn_weekday_counter_uki",
+    "calendar_events": [
+      {
+        "id": "id-v4-f04-interleaved@slotmend.local",
+        "uid": "v4-f04-interleaved@slotmend.local",
+        "summary": "Liên hoan đội di động",
+        "start_at": "2026-12-18T19:00:00+07:00",
+        "end_at": "2026-12-18T21:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Quán Lẩu Phố",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v4-dist@slotmend.local",
+        "uid": "v4-dist@slotmend.local",
+        "summary": "Họp kế toán tháng",
+        "start_at": "2026-12-18T19:30:00+07:00",
+        "end_at": "2026-12-18T20:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 105",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "An: Liên hoan đội di động đổi sang thứ Bảy đc k?\nBình: t7 mình bận việc nhà rồi.\nChi: Thế chuyển sang cn lúc 10:00 nha?\nBình: uki chốt",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v4-f04-interleaved@slotmend.local",
+      "changed_fields": {
+        "start_at_prefix": "2026-12-20T10:00"
+      },
+      "kept_fields": [
+        "location"
+      ],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v4_12",
+    "split": "v4_slang",
+    "family_id": "v4_fam_04",
+    "category": "three_turn_unconfirmed_conflict",
+    "calendar_events": [
+      {
+        "id": "id-v4-f04-interleaved@slotmend.local",
+        "uid": "v4-f04-interleaved@slotmend.local",
+        "summary": "Liên hoan đội di động",
+        "start_at": "2026-12-18T19:00:00+07:00",
+        "end_at": "2026-12-18T21:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Quán Lẩu Phố",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v4-dist@slotmend.local",
+        "uid": "v4-dist@slotmend.local",
+        "summary": "Họp kế toán tháng",
+        "start_at": "2026-12-18T19:30:00+07:00",
+        "end_at": "2026-12-18T20:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 105",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "An: Liên hoan đội di động hay đổi sang 20h?\nBình: 20h k kịp đâu.\nChi: Hay 18h30?",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "NEEDS_CLARIFICATION",
+      "target_uid": "v4-f04-interleaved@slotmend.local",
+      "changed_fields": {},
+      "kept_fields": [],
+      "should_ask": true,
+      "sufficient_info": false
+    }
+  },
+  {
+    "id": "v4_13",
+    "split": "v4_slang",
+    "family_id": "v4_fam_05",
+    "category": "g_notation_7g30_toi",
+    "calendar_events": [
+      {
+        "id": "id-v4-f05-casual@slotmend.local",
+        "uid": "v4-f05-casual@slotmend.local",
+        "summary": "Ôn thi chứng chỉ mây",
+        "start_at": "2026-12-18T18:00:00+07:00",
+        "end_at": "2026-12-18T19:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Thư viện Khu B",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v4-dist@slotmend.local",
+        "uid": "v4-dist@slotmend.local",
+        "summary": "Họp kế toán tháng",
+        "start_at": "2026-12-18T19:30:00+07:00",
+        "end_at": "2026-12-18T20:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 105",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Dũng: Ôn thi chứng chỉ mây chốt dời sang 7g30 tối nhé.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v4-f05-casual@slotmend.local",
+      "changed_fields": {
+        "start_at_prefix": "2026-12-18T19:30"
+      },
+      "kept_fields": [
+        "location"
+      ],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v4_14",
+    "split": "v4_slang",
+    "family_id": "v4_fam_05",
+    "category": "sang_mai_09h",
+    "calendar_events": [
+      {
+        "id": "id-v4-f05-casual@slotmend.local",
+        "uid": "v4-f05-casual@slotmend.local",
+        "summary": "Ôn thi chứng chỉ mây",
+        "start_at": "2026-12-18T18:00:00+07:00",
+        "end_at": "2026-12-18T19:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Thư viện Khu B",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v4-dist@slotmend.local",
+        "uid": "v4-dist@slotmend.local",
+        "summary": "Họp kế toán tháng",
+        "start_at": "2026-12-18T19:30:00+07:00",
+        "end_at": "2026-12-18T20:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 105",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Dũng: Ôn thi chứng chỉ mây chốt chuyển sang sáng mai 09:00 nha.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v4-f05-casual@slotmend.local",
+      "changed_fields": {
+        "start_at_prefix": "2026-12-16T09:00"
+      },
+      "kept_fields": [
+        "location"
+      ],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v4_15",
+    "split": "v4_slang",
+    "family_id": "v4_fam_05",
+    "category": "chieu_nay_16h",
+    "calendar_events": [
+      {
+        "id": "id-v4-f05-casual@slotmend.local",
+        "uid": "v4-f05-casual@slotmend.local",
+        "summary": "Ôn thi chứng chỉ mây",
+        "start_at": "2026-12-18T18:00:00+07:00",
+        "end_at": "2026-12-18T19:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Thư viện Khu B",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v4-dist@slotmend.local",
+        "uid": "v4-dist@slotmend.local",
+        "summary": "Họp kế toán tháng",
+        "start_at": "2026-12-18T19:30:00+07:00",
+        "end_at": "2026-12-18T20:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 105",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Dũng: Ôn thi chứng chỉ mây chốt dời sang chiều nay 16h nhé.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v4-f05-casual@slotmend.local",
+      "changed_fields": {
+        "start_at_prefix": "2026-12-15T16:00"
+      },
+      "kept_fields": [
+        "location"
+      ],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v4_16",
+    "split": "v4_slang",
+    "family_id": "v4_fam_06",
+    "category": "casual_delay_20p",
+    "calendar_events": [
+      {
+        "id": "id-v4-f06-shift@slotmend.local",
+        "uid": "v4-f06-shift@slotmend.local",
+        "summary": "Họp chuẩn bị hội nghị",
+        "start_at": "2026-12-18T10:00:00+07:00",
+        "end_at": "2026-12-18T11:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 201",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v4-dist@slotmend.local",
+        "uid": "v4-dist@slotmend.local",
+        "summary": "Họp kế toán tháng",
+        "start_at": "2026-12-18T19:30:00+07:00",
+        "end_at": "2026-12-18T20:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 105",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Giang: Họp chuẩn bị hội nghị kẹt xe quá mn, chốt lùi 20p nha.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v4-f06-shift@slotmend.local",
+      "changed_fields": {
+        "start_at_prefix": "2026-12-18T10:20"
+      },
+      "kept_fields": [
+        "location"
+      ],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v4_17",
+    "split": "v4_slang",
+    "family_id": "v4_fam_06",
+    "category": "casual_earlier_45p",
+    "calendar_events": [
+      {
+        "id": "id-v4-f06-shift@slotmend.local",
+        "uid": "v4-f06-shift@slotmend.local",
+        "summary": "Họp chuẩn bị hội nghị",
+        "start_at": "2026-12-18T10:00:00+07:00",
+        "end_at": "2026-12-18T11:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 201",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v4-dist@slotmend.local",
+        "uid": "v4-dist@slotmend.local",
+        "summary": "Họp kế toán tháng",
+        "start_at": "2026-12-18T19:30:00+07:00",
+        "end_at": "2026-12-18T20:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 105",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Giang: Họp chuẩn bị hội nghị chốt đẩy lên sớm 45p nhé.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v4-f06-shift@slotmend.local",
+      "changed_fields": {
+        "start_at_prefix": "2026-12-18T09:15"
+      },
+      "kept_fields": [
+        "location"
+      ],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v4_18",
+    "split": "v4_slang",
+    "family_id": "v4_fam_06",
+    "category": "teencode_roi_nha_trc_35p",
+    "calendar_events": [
+      {
+        "id": "id-v4-f06-shift@slotmend.local",
+        "uid": "v4-f06-shift@slotmend.local",
+        "summary": "Họp chuẩn bị hội nghị",
+        "start_at": "2026-12-18T10:00:00+07:00",
+        "end_at": "2026-12-18T11:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 201",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v4-dist@slotmend.local",
+        "uid": "v4-dist@slotmend.local",
+        "summary": "Họp kế toán tháng",
+        "start_at": "2026-12-18T19:30:00+07:00",
+        "end_at": "2026-12-18T20:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 105",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Giang: Họp chuẩn bị hội nghị nhớ rời nhà trc 35p nha.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v4-f06-shift@slotmend.local",
+      "changed_fields": {
+        "relative_reminder_minutes": 35
+      },
+      "kept_fields": [
+        "start_at",
+        "location"
+      ],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v4_19",
+    "split": "v4_slang",
+    "family_id": "v4_fam_07",
+    "category": "teencode_tentative_8g_dc_k",
+    "calendar_events": [
+      {
+        "id": "id-v4-f07-guard@slotmend.local",
+        "uid": "v4-f07-guard@slotmend.local",
+        "summary": "Thử nghiệm ứng dụng nội bộ",
+        "start_at": "2026-12-18T15:00:00+07:00",
+        "end_at": "2026-12-18T16:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng Lab 3",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v4-dist@slotmend.local",
+        "uid": "v4-dist@slotmend.local",
+        "summary": "Họp kế toán tháng",
+        "start_at": "2026-12-18T19:30:00+07:00",
+        "end_at": "2026-12-18T20:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 105",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Huy: Thử nghiệm ứng dụng nội bộ đổi sang 8g đc k mn?",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "NEEDS_CLARIFICATION",
+      "target_uid": "v4-f07-guard@slotmend.local",
+      "changed_fields": {},
+      "kept_fields": [],
+      "should_ask": true,
+      "sufficient_info": false
+    }
+  },
+  {
+    "id": "v4_20",
+    "split": "v4_slang",
+    "family_id": "v4_fam_07",
+    "category": "ambiguous_6g_no_period",
+    "calendar_events": [
+      {
+        "id": "id-v4-f07-guard@slotmend.local",
+        "uid": "v4-f07-guard@slotmend.local",
+        "summary": "Thử nghiệm ứng dụng nội bộ",
+        "start_at": "2026-12-18T15:00:00+07:00",
+        "end_at": "2026-12-18T16:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng Lab 3",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v4-dist@slotmend.local",
+        "uid": "v4-dist@slotmend.local",
+        "summary": "Họp kế toán tháng",
+        "start_at": "2026-12-18T19:30:00+07:00",
+        "end_at": "2026-12-18T20:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 105",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Huy: Thử nghiệm ứng dụng nội bộ chốt dời sang 6g nhé.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "NEEDS_CLARIFICATION",
+      "target_uid": "v4-f07-guard@slotmend.local",
+      "changed_fields": {},
+      "kept_fields": [],
+      "should_ask": true,
+      "sufficient_info": false
+    }
+  },
+  {
+    "id": "v4_21",
+    "split": "v4_slang",
+    "family_id": "v4_fam_07",
+    "category": "teencode_k_chac_tentative",
+    "calendar_events": [
+      {
+        "id": "id-v4-f07-guard@slotmend.local",
+        "uid": "v4-f07-guard@slotmend.local",
+        "summary": "Thử nghiệm ứng dụng nội bộ",
+        "start_at": "2026-12-18T15:00:00+07:00",
+        "end_at": "2026-12-18T16:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng Lab 3",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v4-dist@slotmend.local",
+        "uid": "v4-dist@slotmend.local",
+        "summary": "Họp kế toán tháng",
+        "start_at": "2026-12-18T19:30:00+07:00",
+        "end_at": "2026-12-18T20:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 105",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Huy: Thử nghiệm ứng dụng nội bộ hay là đổi sang t7 nha, k chắc nữa.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "NEEDS_CLARIFICATION",
+      "target_uid": "v4-f07-guard@slotmend.local",
+      "changed_fields": {},
+      "kept_fields": [],
+      "should_ask": true,
+      "sufficient_info": false
+    }
+  },
+  {
+    "id": "v4_22",
+    "split": "v4_slang",
+    "family_id": "v4_fam_08",
+    "category": "keep_time_change_room_and_trc_reminder",
+    "calendar_events": [
+      {
+        "id": "id-v4-f08-mixed@slotmend.local",
+        "uid": "v4-f08-mixed@slotmend.local",
+        "summary": "Review mã nguồn tuần",
+        "start_at": "2026-12-17T14:00:00+07:00",
+        "end_at": "2026-12-17T15:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 5B",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v4-dist@slotmend.local",
+        "uid": "v4-dist@slotmend.local",
+        "summary": "Họp kế toán tháng",
+        "start_at": "2026-12-18T19:30:00+07:00",
+        "end_at": "2026-12-18T20:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 105",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Kiên: mn ơi buổi Review mã nguồn tuần giữ nguyên 14h, chỉ đổi sang Phòng 6A và nhắc trc 15p nha.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v4-f08-mixed@slotmend.local",
+      "changed_fields": {
+        "location": "Phòng 6A",
+        "relative_reminder_minutes": 15
+      },
+      "kept_fields": [
+        "start_at"
+      ],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v4_23",
+    "split": "v4_slang",
+    "family_id": "v4_fam_08",
+    "category": "hong_huy_shift_weekday",
+    "calendar_events": [
+      {
+        "id": "id-v4-f08-mixed@slotmend.local",
+        "uid": "v4-f08-mixed@slotmend.local",
+        "summary": "Review mã nguồn tuần",
+        "start_at": "2026-12-17T14:00:00+07:00",
+        "end_at": "2026-12-17T15:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 5B",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v4-dist@slotmend.local",
+        "uid": "v4-dist@slotmend.local",
+        "summary": "Họp kế toán tháng",
+        "start_at": "2026-12-18T19:30:00+07:00",
+        "end_at": "2026-12-18T20:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 105",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Kiên: Review mã nguồn tuần hong hủy đâu nha, chốt dời từ t5 sang t6 thôi.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v4-f08-mixed@slotmend.local",
+      "changed_fields": {
+        "start_at_prefix": "2026-12-18T14:00"
+      },
+      "kept_fields": [
+        "location"
+      ],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v4_24",
+    "split": "v4_slang",
+    "family_id": "v4_fam_08",
+    "category": "unrelated_with_header_timestamp",
+    "calendar_events": [
+      {
+        "id": "id-v4-f08-mixed@slotmend.local",
+        "uid": "v4-f08-mixed@slotmend.local",
+        "summary": "Review mã nguồn tuần",
+        "start_at": "2026-12-17T14:00:00+07:00",
+        "end_at": "2026-12-17T15:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 5B",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v4-dist@slotmend.local",
+        "uid": "v4-dist@slotmend.local",
+        "summary": "Họp kế toán tháng",
+        "start_at": "2026-12-18T19:30:00+07:00",
+        "end_at": "2026-12-18T20:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 105",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "An (10:45): Tối t6 đi coi bóng đá lúc 19:30 nha mn.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "NEEDS_CLARIFICATION",
+      "target_uid": null,
+      "changed_fields": {},
+      "kept_fields": [],
+      "should_ask": true,
+      "sufficient_info": false
+    }
+  }
+]

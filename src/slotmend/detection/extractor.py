@@ -19,7 +19,8 @@ from slotmend.detection.models import (
 )
 
 SPEAKER_RE = re.compile(
-    r"^\s*(?:\[\d{1,2}:\d{2}\]\s*)?(?:[-*•]\s*)?([A-Za-zÀ-ỹ0-9_.\- ]{1,24}?)\s*:\s*(.+?)\s*$"
+    r"^\s*(?:\[\d{1,2}:\d{2}\]\s*|\d{1,2}:\d{2}\s*[-–—]\s*)?(?:[-*•]\s*)?"
+    r"([A-Za-zÀ-ỹ0-9_.\- ]{1,24}?)(?:\s*\(\d{1,2}:\d{2}\))?\s*:\s*(.+?)\s*$"
 )
 
 WEEKDAY_PATTERNS: list[tuple[re.Pattern[str], int]] = [
@@ -46,7 +47,7 @@ TIME_RE = re.compile(
 REMINDER_RE = re.compile(
     r"(?:rời\s*nhà|roi\s*nha|xuất\s*phát|xuat\s*phat|chuẩn\s*bị|chuan\s*bi|\bđi\b|"
     r"nhắc(?:\s*nhở|\s*mình|\s*lịch)?|nhac(?:\s*nho|\s*minh|\s*lich)?|báo|bao)\s*"
-    r"(?:lại\s*|lai\s*)?(?:trước|truoc)\s*(\d{1,3})\s*(phút|phut|p\b|tiếng|tieng|giờ|gio|h\b)",
+    r"(?:lại\s*|lai\s*)?(?:trước|truoc|trc)\s*(\d{1,3})\s*(phút|phut|p\b|tiếng|tieng|giờ|gio|h\b)",
     re.IGNORECASE,
 )
 
@@ -97,16 +98,16 @@ TIME_DELTA_DELAY_RE = re.compile(
 )
 
 TIME_DELTA_EARLY_RE = re.compile(
-    r"(?:đẩy\s*sớm|day\s*som|dời\s*sớm|doi\s*som|lên\s*sớm|len\s*som|sớm|som)\s*"
+    r"(?:đẩy\s*(?:lên\s*)?sớm|day\s*(?:len\s*)?som|dời\s*sớm|doi\s*som|zời\s*sớm|lên\s*sớm|len\s*sớm|sớm|som)\s*"
     r"(?:(?:hơn|hon|lại|lai|lên|len|trước|truoc)\s*)?(\d{1,3})\s*(phút|phut|p\b|tiếng|tieng|giờ|gio|h\b)",
     re.IGNORECASE,
 )
 
 LOCATION_PATTERNS: list[re.Pattern[str]] = [
     re.compile(
-        r"(?:(?:đổi|doi)\s*(?:quán|quan|địa\s*điểm|dia\s*diem|chỗ|cho|phòng|phong)?\s*(?:sang|qua|thành|thanh|về|ve)|"
-        r"(?:chuyển|chuyen)\s*(?:quán|quan|địa\s*điểm|dia\s*diem|chỗ|cho|phòng|phong)?\s*(?:sang|qua|về|ve)|"
-        r"(?:dời|doi)\s*(?:quán|quan|địa\s*điểm|dia\s*diem|chỗ|cho|phòng|phong)\s*(?:sang|qua|về|ve)|"
+        r"(?:(?:đổi|doi)\s*(?:quán|quan|địa\s*điểm|dia\s*diem|chỗ|chổ|cho|phòng|phong)?\s*(?:sang|qua|thành|thanh|về|ve)|"
+        r"(?:chuyển|chuyen)\s*(?:quán|quan|địa\s*điểm|dia\s*diem|chỗ|chổ|cho|phòng|phong)?\s*(?:sang|qua|về|ve)|"
+        r"(?:dời|zời|doi)\s*(?:quán|quan|địa\s*điểm|dia\s*diem|chỗ|chổ|cho|phòng|phong)\s*(?:sang|qua|về|ve)|"
         r"qua\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|sảnh|sanh|cơ\s*sở)|"
         r"sang\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|sảnh|sanh|cơ\s*sở)|"
         r"(?:gặp|gap)\s*(?:nhau\s*)?(?:ở|tại|tai)|(?:họp|hop)\s*(?:ở|tại|tai)|(?:ăn|an)\s*(?:ở|tại|tai)|"
@@ -126,12 +127,18 @@ TENTATIVE_MARKERS = (
     "được ko",
     "đc ko",
     "dc ko",
+    "đc k",
+    "dc k",
     "thấy sao",
     "nghĩ sao",
     "có nên",
     "để xem",
+    "để coi",
     "chưa chắc",
     "chua chac",
+    "k chắc",
+    "ko chắc",
+    "khum chắc",
     "tính sau",
     "có thể",
     "nếu tiện",
@@ -165,6 +172,11 @@ CONFIRM_MARKERS = (
     " ok",
     "oke",
     "okay",
+    "okla",
+    "okie",
+    "uki",
+    "ukie",
+    "ô kê",
     "confirmed",
     "nhé",
     "nha",
@@ -172,65 +184,71 @@ CONFIRM_MARKERS = (
 )
 
 STANDALONE_CONFIRM_RE = re.compile(
-    r"^(?:(?:ok|oke|okay|ừ|uh|vâng|dạ)\s*)?"
-    r"(?:ok|oke|okay|chốt|chot|đồng\s*ý|dong\s*y|nhất\s*trí|vậy|cứ\s*vậy|duyệt|confirmed|chuẩn\s*rồi|được|đc|dc)"
-    r"(?:\s+(?:vậy|chốt|chot|nhé|nha|nhá|đi|luôn|rồi|mọi\s*người))*[!.,\s]*$",
+    r"^(?:(?:ok|oke|okay|okla|okie|uki|ukie|ô\s*kê|ừ|uh|vâng|dạ)\s*)?"
+    r"(?:ok|oke|okay|okla|okie|uki|ukie|ô\s*kê|chốt|chot|đồng\s*ý|dong\s*y|nhất\s*trí|vậy|cứ\s*vậy|duyệt|confirmed|chuẩn\s*rồi|được|đc|dc)"
+    r"(?:\s+(?:vậy|chốt|chot|nhé|nha|nhá|đi|luôn|rồi|mọi\s*người|mn))*[!.,\s]*$",
+    re.IGNORECASE,
+)
+
+REJECTION_TURN_RE = re.compile(
+    r"\b(?:mình\s*(?:bận|kẹt)|kẹt\s*rồi|bận\s*rồi|k\s*kịp|ko\s*kịp|không\s*kịp|khum\s*kịp|trễ\s*quá|muộn\s*quá)\b",
     re.IGNORECASE,
 )
 
 CANCEL_POS_RE = re.compile(
-    r"\b(?:hủy|huỷ|hụy|huy|bỏ\s*kèo|bo\s*keo|bể\s*kèo|be\s*keo|cancel|"
-    r"(?:không|ko|khong)\s*(?:họp|hop)\s*(?:nữa|nua)|(?:nghỉ|nghi)\s*(?:họp|hop)|"
-    r"(?:khỏi|khoi)\s*(?:họp|hop)|(?:không|ko|khong)\s*(?:đi|di)\s*(?:nữa|nua)|"
+    r"\b(?:hủy|huỷ|hụy|huy|bỏ\s*kèo|bo\s*keo|bể\s*kèo|be\s*keo|bể\s*sô|be\s*so|"
+    r"xù\s*kèo|xu\s*keo|dẹp\s*kèo|dep\s*keo|cancel|"
+    r"(?:không|ko|khong|khum|hong|hông)\s*(?:họp|hop)\s*(?:nữa|nua)|(?:nghỉ|nghi)\s*(?:họp|hop)|"
+    r"(?:khỏi|khoi)\s*(?:họp|hop)|(?:không|ko|khong|khum)\s*(?:đi|di)\s*(?:nữa|nua)|"
     r"(?:dừng|dung)\s*(?:buổi|buoi)|(?:hủy|huỷ|hụy|huy)\s*(?:lịch|lich))\b",
     re.IGNORECASE,
 )
 
 CANCEL_NEG_RE = re.compile(
-    r"\b(?:(?:không|ko|khong)\s*(?:hủy|huỷ|huy|cancel|bỏ|bo)|"
+    r"\b(?:(?:không|ko|khong|khum|hong|hông|k)\s*(?:hủy|huỷ|huy|cancel|bỏ|bo)|"
     r"(?:đừng|dung)\s*(?:hủy|huỷ|huy)|(?:chưa|chua)\s*(?:hủy|huỷ|huy)|"
-    r"(?:vẫn|van)\s*(?:họp|hop|đi|di|diễn\s*ra|dien\s*ra|giữ\s*nguyên|giu\s*nguyen))\b",
+    r"(?:vẫn|van)\s*(?:họp|hop|đi|di|diễn\s*ra|dien\s*ra|giữ\s*nguyên|giu\s*nguyen|y\s*cũ|y\s*cu))\b",
     re.IGNORECASE,
 )
 
 GLOBAL_NO_CHANGE_RE = re.compile(
     r"\b(?:(?:giữ|giu)\s*(?:nguyên|nguyen)\s*(?:lịch|lich|như\s*cũ|nhu\s*cu|tất\s*cả|hết)|"
-    r"(?:không|ko|khong)\s*(?:đổi|doi)\s*(?:gì|gi|lịch|lich|nữa|nua)|"
-    r"(?:đừng|dung)\s*(?:đổi|doi)|(?:vẫn|van)\s*(?:như\s*cũ|nhu\s*cu)|"
-    r"(?:không|ko|khong)\s*(?:dời|doi)\s*(?:nữa|nua))\b",
+    r"(?:không|ko|khong|khum|hong|hông)\s*(?:đổi|doi)\s*(?:gì|gi|lịch|lich|nữa|nua)|"
+    r"(?:đừng|dung)\s*(?:đổi|doi)|(?:vẫn|van)\s*(?:như\s*cũ|nhu\s*cu|y\s*cũ|y\s*cu)|"
+    r"(?:không|ko|khong|khum)\s*(?:dời|doi|zời)\s*(?:nữa|nua))\b",
     re.IGNORECASE,
 )
 
 KEEP_TIME_RE = re.compile(
     r"(?:(?:giữ|giu)\s*(?:(?:nguyên|nguyen)\s*)?(?:(?:giờ|gio)\s*)?|"
     r"(?:vẫn|van)\s*(?:là\s*|la\s*|giữ\s*|giu\s*)?|"
-    r"(?:vẫn|van)\s*(?:để|de)\s*|(?:không|ko|khong)\s*(?:đổi|doi)\s*(?:giờ|gio))\s*"
+    r"(?:vẫn|van)\s*(?:để|de)\s*|(?:không|ko|khong|khum)\s*(?:đổi|doi)\s*(?:giờ|gio))\s*"
     r"(?:(?:lúc|luc)\s*)?(\d{1,2})\s*(?:(?::|h|g|giờ|gio)\s*(\d{1,2})?|rưỡi|ruoi|r\b)?",
     re.IGNORECASE,
 )
 
 KEEP_LOCATION_RE = re.compile(
-    r"\b(?:(?:không|ko|khong)\s*(?:đổi|doi)\s*(?:quán|quan|chỗ|cho|phòng|phong|địa\s*điểm|dia\s*diem)|"
-    r"(?:giữ|giu)\s*(?:(?:nguyên|nguyen)\s*)?(?:quán|quan|chỗ|cho|phòng|phong|địa\s*điểm|dia\s*diem)|"
-    r"(?:vẫn|van)\s*(?:quán\s*cũ|quan\s*cu|chỗ\s*cũ|cho\s*cu|phòng\s*cũ|phong\s*cu|ở\s*chỗ\s*cũ))\b",
+    r"\b(?:(?:không|ko|khong|khum|hong|hông)\s*(?:đổi|doi)\s*(?:quán|quan|chỗ|chổ|cho|phòng|phong|địa\s*điểm|dia\s*diem)|"
+    r"(?:giữ|giu)\s*(?:(?:nguyên|nguyen)\s*)?(?:quán|quan|chỗ|chổ|cho|phòng|phong|địa\s*điểm|dia\s*diem)|"
+    r"(?:vẫn|van)\s*(?:quán\s*cũ|quán\s*củ|quan\s*cu|chỗ\s*cũ|chổ\s*củ|cho\s*cu|phòng\s*cũ|phong\s*cu|ở\s*chỗ\s*cũ))\b",
     re.IGNORECASE,
 )
 
 TIME_CHANGE_TRIGGER_RE = re.compile(
-    r"\b(?:dời|đổi|doi|chuyển|chuyen|lùi|lui|đẩy|day|sang|qua|thành|thanh|lên|len|xuống|xuong|về|ve|chốt|chot|lúc|luc|nhầm|nham|mới\s*đúng|moi\s*dung|sửa\s*lại)\b",
+    r"\b(?:dời|zời|đổi|doi|chuyển|chuyen|lùi|lui|đẩy|day|sang|qua|thành|thanh|lên|len|xuống|xuong|về|ve|chốt|chot|lúc|luc|nhầm|nham|mới\s*đúng|moi\s*dung|sửa\s*lại)\b",
     re.IGNORECASE,
 )
 
 DATE_SHIFT_TRIGGER_RE = re.compile(
-    r"(?:dời|đổi|doi|chuyển|chuyen|lùi|lui|đẩy|day|rời)\s*(?:lịch|lich|buổi|buoi|cuộc\s*họp|hẹn|kèo)?\s*(?:(?:từ|tu)\s+[^,.;]+?\s+)?(?:sang|qua|thành|thanh|về|ve|đến|den|tới|toi)\s+([^,.;!?]+)",
+    r"(?:dời|zời|đổi|doi|chuyển|chuyen|lùi|lui|đẩy|day|rời)\s*(?:lịch|lich|buổi|buoi|cuộc\s*họp|hẹn|kèo)?\s*(?:(?:từ|tu)\s+[^,.;]+?\s+)?(?:sang|qua|thành|thanh|về|ve|đến|den|tới|toi)\s+([^,.;!?]+)",
     re.IGNORECASE,
 )
 
 LOCATION_TAIL_CLEAN_RE = re.compile(
-    r"\s*(?:\b(?:nhé|nhe|nha|nhá|đi|di|hen|ha|ạ|nhỉ|nha mọi người|mọi người|moi nguoi|"
-    r"mới đúng|moi dung|được không|duoc khong|được ko|duoc ko|đc ko|dc ko|có được không|thấy sao|nghĩ sao|"
+    r"\s*(?:\b(?:nhé|nhe|nha|nhá|đi|di|hen|ha|ạ|nhỉ|nha mọi người|mọi người|moi nguoi|mn|"
+    r"mới đúng|moi dung|được không|duoc khong|được ko|duoc ko|đc ko|dc ko|đc k|dc k|có được không|thấy sao|nghĩ sao|"
     r"cho tiện|cho gần|cho mát|cho rộng|lúc\s+\d.*|luc\s+\d.*|vào\s+lúc.*|vào\s+thứ.*|"
-    r"nhưng.*|nhung.*|còn\s+giờ.*|nhớ\s+rời.*|nhắc\s+trước.*|rời\s+nhà.*))$",
+    r"nhưng.*|nhung.*|còn\s+giờ.*|nhớ\s+rời.*|và\s+nhắc.*|va\s+nhac.*|nhắc\s+(?:trước|trc).*|rời\s+nhà.*))$",
     re.IGNORECASE,
 )
 
@@ -384,9 +402,12 @@ def _parse_date_in_segment(text: str) -> ExtractedDate | None:
     low = stripped.lower()
     if re.search(r"\b(?:ngày\s*mốt|ngay\s*mot|ngày\s*kia|ngay\s*kia|\bmốt\b)\b", low):
         return ExtractedDate(kind="relative_days", offset_days=2, raw_phrase="ngày mốt")
-    if re.search(r"\b(?:ngày\s*mai|ngay\s*mai)\b", low) or re.match(r"^mai\b", stripped):
+    if (
+        re.search(r"\b(?:ngày\s*mai|ngay\s*mai|(?:sáng|trưa|chiều|tối)\s*mai)\b", low)
+        or re.match(r"^mai\b", stripped)
+    ):
         return ExtractedDate(kind="relative_days", offset_days=1, raw_phrase="ngày mai")
-    if re.search(r"\b(?:hôm\s*nay|hom\s*nay)\b", low):
+    if re.search(r"\b(?:hôm\s*nay|hom\s*nay|(?:sáng|trưa|chiều|tối)\s*nay)\b", low):
         return ExtractedDate(kind="relative_days", offset_days=0, raw_phrase="hôm nay")
 
     next_week = bool(re.search(r"\b(?:tuần\s*sau|tuan\s*sau|tuần\s*tới|tuan\s*toi)\b", low))
@@ -422,7 +443,12 @@ def _clean_location(raw_loc: str) -> str:
         re.IGNORECASE,
     ):
         return ""
-    if re.match(r"^(?:thứ\s*\w+|t[2-7]|chủ\s*nhật|cn|ngày\s*\d|mai|mốt|\d{1,2}\s*(?:h|:|giờ))", loc, re.IGNORECASE):
+    if re.match(
+        r"^(?:thứ\s*\w+|t[2-7]|chủ\s*nhật|cn|ngày\s*\d|mai|mốt|hôm\s*nay|"
+        r"(?:sáng|trưa|chiều|tối)\s+(?:nay|mai|mốt|thứ|t[2-7]|chủ\s*nhật|cn)|\d{1,2}\s*(?:h|g|:|giờ))",
+        loc,
+        re.IGNORECASE,
+    ):
         return ""
     return loc
 
@@ -584,8 +610,15 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
             continue
 
         tentative = _is_tentative(text)
-        confirmed = not tentative or _has_confirm_signal(text)
+        confirmed = not tentative
         turn_added_tentative: list[str] = []
+
+        # Skip pure rejection turns ("20h mình kẹt rồi", "t7 mình bận rồi") that propose no alternative
+        if (
+            REJECTION_TURN_RE.search(text)
+            and not re.search(r"\b(?:đổi|dời|zời|chuyển|giữ|sang|qua|lùi|đẩy|hủy|huỷ|cancel)\b", text, re.IGNORECASE)
+        ):
+            continue
 
         # Track referenced original weekday/time (e.g. "lịch thứ Sáu", "buổi 19h")
         for pat, wd in WEEKDAY_PATTERNS:
@@ -781,14 +814,14 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
         else:
             # Check if turn says "sang thứ Bảy" / "qua chủ nhật" / "dời sang ngày 20/12"
             m_target_date = re.search(
-                r"(?:sang|qua|đến|tới|vào|thành|dời)\s+([^,.;!?]+)", text, re.IGNORECASE
+                r"(?:sang|qua|đến|tới|vào|thành|dời|zời)\s+([^,.;!?]+)", text, re.IGNORECASE
             )
             if m_target_date:
                 ed = _parse_date_in_segment(m_target_date.group(1))
                 if ed is not None:
                     # Guard: if sentence is "tối thứ Sáu giữ 19h đổi quán...", "thứ Sáu" is context not a shift
                     is_explicit_date_shift = bool(
-                        re.search(r"\b(?:dời|chuyển|đổi\s*(?:ngày|sang|qua)|lùi|đẩy)\b", text, re.IGNORECASE)
+                        re.search(r"\b(?:dời|zời|chuyển|đổi\s*(?:ngày|sang|qua)|lùi|đẩy)\b", text, re.IGNORECASE)
                     ) or (
                         ed.kind == "weekday"
                         and extraction.referenced_weekday is not None
@@ -838,6 +871,15 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
 
         if turn_added_tentative:
             last_tentative_fields = turn_added_tentative
+        elif confirmed and (
+            (confirmed_times and confirmed_times[-1].evidence == ev)
+            or (confirmed_dates and confirmed_dates[-1].evidence == ev)
+            or (confirmed_locs and confirmed_locs[-1].evidence == ev)
+            or (confirmed_cancels and confirmed_cancels[-1].evidence == ev)
+            or (confirmed_deltas and confirmed_deltas[-1].evidence == ev)
+        ):
+            # A confirmed proposal supersedes earlier tentative turns so a later "ok chốt" won't re-activate stale tentative turns
+            last_tentative_fields = []
 
     # --- Resolve priority: confirmed > tentative; detect unresolved conflicts ---
     def _has_distinct_time_conflict(items: list[ExtractedTime]) -> bool:

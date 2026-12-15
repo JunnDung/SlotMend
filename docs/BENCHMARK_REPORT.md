@@ -146,6 +146,20 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
   - **Thời gian khởi động lạnh tới HTTP 200 `/api/health`:** **2,913.9 ms (~2.9 giây)**.
   - **Kiểm thử đầu cuối trên chính `slotmend.exe`:** vượt qua toàn bộ luồng (`GET /`, `/static/app.js`, nạp demo, phân tích quy đổi `19h giờ Nhật` → `17:00+07:00`, duyệt lưu, xuất `.ics`, xóa cục bộ).
 
+## 13. Cải tiến hậu-1.0 #10 (`feat/v4-teencode-slang-typos-nlp`) — Teencode, lóng, lỗi chính tả, timestamp header & hội thoại 4 lượt (`v4_slang`, 24 ca)
+
+- **Thay đổi:**
+  1. Bóc tách sạch timestamp nằm ở tiêu đề người gửi (`An (19:02):`, `[08:15] Bình:`, `14:22 - Chi:`) để không lẫn vào giờ sự kiện.
+  2. Mở rộng từ vựng tiếng Việt tự nhiên/teencode/lỗi gõ: phủ định (`khum`, `hong`, `hông`, `k`), chốt (`okla`, `uki`, `okie`, `ô kê`), hủy lóng (`bể sô`, `xù kèo`, `dẹp kèo`), lỗi chính tả (`zời`, `chổ`, `quán củ`, `trc`), mốc ngày gần (`sáng mai`, `chiều nay`), và bỏ qua lượt từ chối thuần (`20h mình kẹt rồi`).
+  3. Xóa trạng thái thăm dò cũ khi một lượt mới đã chốt, tránh câu `"okla chốt"` ở lượt 4 kích hoạt lại đề xuất cũ ở lượt 1.
+- **Kết quả đo trước → sau trên toàn bộ 126 hội thoại (`dev` 30 + `eval` 30 + `v2_hard` 18 + `v3_hard` 24 + `v4_slang` 24):**
+
+| Tập đo | Trước (`ad1f811`) | Sau (`feat/v4-teencode-slang-typos-nlp`) |
+|---|---|---|
+| `dev` + `eval` + `v2_hard` + `v3_hard` (102 ca) | 0 lỗi | **0 lỗi** (0 tụt lùi) |
+| **`v4_slang` (24 ca mới)** | wrong_event 0/23 · wrong_field 13/20 · timely_ask 4/5 · resolved 7/19 | **wrong_event 0/23 · wrong_field 0/18 · timely_ask 5/5 · resolved 19/19** (`0.47 ms`) |
+
+
 
 
 
