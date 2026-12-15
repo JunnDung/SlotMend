@@ -510,6 +510,63 @@ def _cmd_inspect_itip(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_reminders(args: argparse.Namespace) -> int:
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+
+    from slotmend.calendar_core.store import CalendarStore
+    from slotmend.reminders.scheduler import compute_upcoming_reminders
+
+    now = (
+        datetime.fromisoformat(args.now_iso)
+        if args.now_iso
+        else datetime.now(ZoneInfo("Asia/Ho_Chi_Minh"))
+    )
+    store = CalendarStore(_resolve_db_path(args.db_path))
+    try:
+        if args.snooze:
+            mins = max(5, min(int(args.minutes), 240))
+            until_iso = (now + timedelta(minutes=mins)).isoformat()
+            store.snooze_reminder(args.snooze, until_iso)
+            res = {"action": "SNOOZED", "reminder_key": args.snooze, "snoozed_until": until_iso}
+            if args.json:
+                _print_json(res)
+            else:
+                print(f"Đã hoãn nhắc việc thêm {mins} phút tới {until_iso}")
+            return 0
+
+        if args.dismiss:
+            store.dismiss_reminder(args.dismiss)
+            res = {"action": "DISMISSED", "reminder_key": args.dismiss}
+            if args.json:
+                _print_json(res)
+            else:
+                print(f"Đã đánh dấu xong nhắc việc: {args.dismiss}")
+            return 0
+
+        rems = compute_upcoming_reminders(
+            store.list_events(),
+            now,
+            window_minutes=max(0, min(int(args.within_minutes), 43200)),
+            lookback_minutes=5,
+            fired_keys=store.get_fired_reminder_keys(),
+            reminder_actions=store.get_reminder_actions(),
+        )
+    finally:
+        store.close()
+
+    if args.json:
+        _print_json([r.model_dump() for r in rems])
+        return 0
+    if not rems:
+        print("Không có nhắc việc nào trong khoảng thời gian đã chọn.")
+        return 0
+    for r in rems:
+        tag = f"[{r.kind} -{r.offset_minutes}p]" + (" [ĐÃ HOÃN]" if r.snoozed_until else "")
+        print(f"{r.fire_at}  {tag}  {r.summary}  (key={r.reminder_key})")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="slotmend",
@@ -611,6 +668,16 @@ def build_parser() -> argparse.ArgumentParser:
     iitip_cmd.add_argument("--db-path", default=None, help="Đường dẫn SQLite tùy chỉnh")
     iitip_cmd.add_argument("--json", action="store_true", help="Xuất dạng JSON")
 
+    # 12. reminders
+    rem_cmd = sub.add_parser("reminders", help="Xem, tạm hoãn (--snooze) hoặc đánh dấu xong (--dismiss) nhắc việc cục bộ")
+    rem_cmd.add_argument("--within-minutes", type=int, default=1440, help="Cửa sổ tìm nhắc sắp tới (phút)")
+    rem_cmd.add_argument("--now-iso", default=None, help="Mốc thời gian hiện tại ISO-8601 (tùy chọn)")
+    rem_cmd.add_argument("--snooze", default=None, help="reminder_key cần tạm hoãn")
+    rem_cmd.add_argument("--minutes", type=int, default=15, help="Số phút hoãn (5–240, mặc định 15)")
+    rem_cmd.add_argument("--dismiss", default=None, help="reminder_key cần đánh dấu xong")
+    rem_cmd.add_argument("--db-path", default=None, help="Đường dẫn SQLite tùy chỉnh")
+    rem_cmd.add_argument("--json", action="store_true", help="Xuất dạng JSON")
+
     return parser
 
 
@@ -645,6 +712,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_export_itip(args)
     if cmd == "inspect-itip":
         return _cmd_inspect_itip(args)
+    if cmd == "reminders":
+        return _cmd_reminders(args)
     return 1
 
 

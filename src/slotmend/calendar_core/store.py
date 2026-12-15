@@ -112,6 +112,13 @@ CREATE TABLE IF NOT EXISTS fired_reminders (
     fired_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS reminder_actions (
+    reminder_key TEXT PRIMARY KEY,
+    action TEXT NOT NULL,
+    snooze_until TEXT,
+    updated_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_events_start_at ON events(start_at, summary);
 CREATE INDEX IF NOT EXISTS idx_revisions_created ON revisions(created_at DESC);
 """
@@ -993,6 +1000,42 @@ class CalendarStore:
             )
             return cur.rowcount > 0
 
+    def get_reminder_actions(self) -> dict[str, tuple[str, str | None]]:
+        with self._connect(write=False) as conn:
+            rows = conn.execute(
+                "SELECT reminder_key, action, snooze_until FROM reminder_actions"
+            ).fetchall()
+            return {
+                str(r["reminder_key"]): (
+                    str(r["action"]),
+                    str(r["snooze_until"]) if r["snooze_until"] is not None else None,
+                )
+                for r in rows
+            }
+
+    def snooze_reminder(self, reminder_key: str, snooze_until_iso: str) -> None:
+        """Snooze a reminder key until snooze_until_iso and clear prior fired state so it re-fires."""
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO reminder_actions (reminder_key, action, snooze_until, updated_at)
+                VALUES (?, 'SNOOZED', ?, ?)
+                """,
+                (reminder_key, snooze_until_iso, _utc_now_iso()),
+            )
+            conn.execute("DELETE FROM fired_reminders WHERE reminder_key = ?", (reminder_key,))
+
+    def dismiss_reminder(self, reminder_key: str) -> None:
+        """Dismiss a reminder occurrence permanently (auto-rearms if event is later rescheduled)."""
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO reminder_actions (reminder_key, action, snooze_until, updated_at)
+                VALUES (?, 'DISMISSED', NULL, ?)
+                """,
+                (reminder_key, _utc_now_iso()),
+            )
+
     def export_state_snapshot(self) -> dict[str, list[dict[str, object]]]:
         """Export a complete, credential-free snapshot of local SQLite state for encrypted backup."""
         with self._connect(write=False) as conn:
@@ -1001,12 +1044,14 @@ class CalendarStore:
             fingerprints = [dict(r) for r in conn.execute("SELECT * FROM applied_fingerprints").fetchall()]
             links = [dict(r) for r in conn.execute("SELECT * FROM caldav_links").fetchall()]
             fired = [dict(r) for r in conn.execute("SELECT * FROM fired_reminders").fetchall()]
+            rem_actions = [dict(r) for r in conn.execute("SELECT * FROM reminder_actions").fetchall()]
         return {
             "events": events,
             "revisions": revisions,
             "applied_fingerprints": fingerprints,
             "caldav_links": links,
             "fired_reminders": fired,
+            "reminder_actions": rem_actions,
         }
 
     def restore_state_snapshot(self, state_data: dict[str, object]) -> dict[str, int]:
@@ -1016,6 +1061,7 @@ class CalendarStore:
         raw_fps = state_data.get("applied_fingerprints")
         raw_links = state_data.get("caldav_links")
         raw_fired = state_data.get("fired_reminders", [])
+        raw_rem_actions = state_data.get("reminder_actions", [])
 
         if (
             not isinstance(raw_events, list)
@@ -1023,6 +1069,7 @@ class CalendarStore:
             or not isinstance(raw_fps, list)
             or not isinstance(raw_links, list)
             or not isinstance(raw_fired, list)
+            or not isinstance(raw_rem_actions, list)
         ):
             raise ValueError("Cấu trúc bảng dữ liệu trong bản sao lưu không hợp lệ.")
 
@@ -1062,6 +1109,7 @@ class CalendarStore:
         now = _utc_now_iso()
         with self._connect(write=True) as conn:
             conn.execute("DELETE FROM fired_reminders")
+            conn.execute("DELETE FROM reminder_actions")
             conn.execute("DELETE FROM caldav_links")
             conn.execute("DELETE FROM applied_fingerprints")
             conn.execute("DELETE FROM revisions")
@@ -1170,6 +1218,20 @@ class CalendarStore:
                         str(fr["reminder_key"]),
                         str(fr["event_id"]),
                         str(fr.get("fired_at") or now),
+                    ),
+                )
+
+            for ra in raw_rem_actions:
+                conn.execute(
+                    """
+                    INSERT INTO reminder_actions (reminder_key, action, snooze_until, updated_at)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (
+                        str(ra["reminder_key"]),
+                        str(ra["action"]),
+                        str(ra["snooze_until"]) if ra.get("snooze_until") is not None else None,
+                        str(ra.get("updated_at") or now),
                     ),
                 )
 
@@ -1331,6 +1393,7 @@ class CalendarStore:
         with self._connect() as conn:
             conn.execute("DELETE FROM remote_push_audit")
             conn.execute("DELETE FROM fired_reminders")
+            conn.execute("DELETE FROM reminder_actions")
             conn.execute("DELETE FROM caldav_links")
             conn.execute("DELETE FROM applied_fingerprints")
             conn.execute("DELETE FROM revisions")

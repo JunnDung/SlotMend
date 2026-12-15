@@ -216,16 +216,54 @@ function renderReminders() {
       const firedTag = r.already_fired
         ? `<span class="tag tag-fixed-reminder">Đã báo</span>`
         : "";
+      const snoozeTag = r.snoozed_until
+        ? `<span class="tag tag-reminder">Đã hoãn</span>`
+        : "";
       return `
         <li class="reminder-item">
           <div><strong>${escapeHtml(r.summary)}</strong></div>
           <div class="event-meta">Nhắc lúc: ${escapeHtml(formatVnDateTime(r.fire_at))} · Cuộc hẹn: ${escapeHtml(formatVnDateTime(r.event_start_at))}</div>
           ${r.location ? `<div class="event-meta">Địa điểm: ${escapeHtml(r.location)}</div>` : ""}
-          <div class="btn-row">${kindTag}${firedTag}</div>
+          <div class="btn-row">
+            ${kindTag}${snoozeTag}${firedTag}
+            <button type="button" class="btn btn-secondary btn-small btn-rem-snooze" data-key="${escapeHtml(r.reminder_key)}" aria-label="Tạm hoãn nhắc việc ${escapeHtml(r.summary)} thêm 15 phút">Hoãn 15p</button>
+            <button type="button" class="btn btn-secondary btn-small btn-rem-dismiss" data-key="${escapeHtml(r.reminder_key)}" aria-label="Đánh dấu xong nhắc việc ${escapeHtml(r.summary)}">Đã xong</button>
+          </div>
         </li>
       `;
     })
     .join("");
+
+  for (const btn of listEl.querySelectorAll(".btn-rem-snooze")) {
+    btn.addEventListener("click", async () => {
+      try {
+        const res = await apiJson("/api/reminders/snooze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reminder_key: btn.dataset.key, snooze_minutes: 15 }),
+        });
+        showToast(res.message);
+        await refreshEventsAndRevisions();
+      } catch (err) {
+        showToast(`Lỗi tạm hoãn nhắc việc: ${err.message}`);
+      }
+    });
+  }
+  for (const btn of listEl.querySelectorAll(".btn-rem-dismiss")) {
+    btn.addEventListener("click", async () => {
+      try {
+        const res = await apiJson("/api/reminders/dismiss", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reminder_key: btn.dataset.key }),
+        });
+        showToast(res.message);
+        await refreshEventsAndRevisions();
+      } catch (err) {
+        showToast(`Lỗi bỏ qua nhắc việc: ${err.message}`);
+      }
+    });
+  }
 }
 
 function renderEvents() {

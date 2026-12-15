@@ -8,7 +8,7 @@ import sys
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 from zoneinfo import ZoneInfo
@@ -75,6 +75,9 @@ from slotmend.contracts import (
     MultiFormatExportResult,
     OcrExtractResult,
     Proposal,
+    ReminderActionResult,
+    ReminderDismissRequest,
+    ReminderSnoozeRequest,
     RemoteDiffField,
     RemotePullRequest,
     RemotePushAuditRecord,
@@ -1499,12 +1502,48 @@ def create_app(
             else datetime.now(ZoneInfo("Asia/Ho_Chi_Minh"))
         )
         fired = store.get_fired_reminder_keys()
+        actions = store.get_reminder_actions()
         return compute_upcoming_reminders(
             store.list_events(),
             now,
             window_minutes=max(0, min(within_minutes, 43200)),
             lookback_minutes=5,
             fired_keys=fired,
+            reminder_actions=actions,
+        )
+
+    @app.post("/api/reminders/snooze", response_model=ReminderActionResult)
+    def snooze_reminder(req: ReminderSnoozeRequest) -> ReminderActionResult:
+        try:
+            now = (
+                datetime.fromisoformat(req.now_iso)
+                if req.now_iso
+                else datetime.now(ZoneInfo("Asia/Ho_Chi_Minh"))
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400, detail="now_iso không đúng định dạng ISO-8601."
+            ) from exc
+        target_dt = now + timedelta(minutes=req.snooze_minutes)
+        snooze_iso = target_dt.isoformat()
+        store.snooze_reminder(req.reminder_key, snooze_iso)
+        logger.info("reminder_snooze minutes=%d", req.snooze_minutes)
+        return ReminderActionResult(
+            reminder_key=req.reminder_key,
+            action="SNOOZED",
+            snoozed_until=snooze_iso,
+            message=f"Đã tạm hoãn nhắc việc thêm {req.snooze_minutes} phút (không sửa giờ lịch gốc).",
+        )
+
+    @app.post("/api/reminders/dismiss", response_model=ReminderActionResult)
+    def dismiss_reminder(req: ReminderDismissRequest) -> ReminderActionResult:
+        store.dismiss_reminder(req.reminder_key)
+        logger.info("reminder_dismiss ok=true")
+        return ReminderActionResult(
+            reminder_key=req.reminder_key,
+            action="DISMISSED",
+            snoozed_until=None,
+            message="Đã đánh dấu xong nhắc việc này (sẽ tự kích hoạt lại nếu bạn dời giờ cuộc hẹn).",
         )
 
     @app.post("/api/reminders/check-due", response_model=CheckRemindersResult)
@@ -1521,12 +1560,14 @@ def create_app(
             ) from exc
 
         fired = store.get_fired_reminder_keys()
+        actions = store.get_reminder_actions()
         due_all = compute_upcoming_reminders(
             store.list_events(),
             now,
             window_minutes=0,
             lookback_minutes=max(0, min(req.lookback_minutes, 120)),
             fired_keys=fired,
+            reminder_actions=actions,
         )
         newly_due: list[ScheduledReminder] = []
         suppressed = 0
