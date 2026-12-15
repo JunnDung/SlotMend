@@ -124,6 +124,7 @@ class _GoogleState:
                 "end": {"dateTime": "2026-12-16T09:30:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
             },
         }
+        self.get_count = 0
         self.patch_count = 0
         self.force_next_patch_412 = False
 
@@ -134,6 +135,7 @@ def _start_mock_google(state: _GoogleState) -> tuple[HTTPServer, str]:
             return
 
         def do_GET(self) -> None:  # noqa: N802
+            state.get_count += 1
             body = json.dumps({"items": list(state.events.values())}).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -1288,6 +1290,247 @@ def run_benchmark() -> dict[str, Any]:
                                         ("reconcile_accept_remote_detects_rrule_conflict_and_free_slots", x_6),
                                     ]:
                                         results.append(_run_check(n, f))
+
+                                    # ------------------------------------------------------------------
+                                    # 7. Batch Queue 3-Way Drift Audit & Reconcile Push (6 cases -> 46/46)
+                                    # ------------------------------------------------------------------
+                                    bq_state = _GoogleState()
+                                    bq_state.events = {
+                                        "bq-ff": {
+                                            "id": "bq-ff",
+                                            "iCalUID": "bq-ff@slotmend.local",
+                                            "etag": '"bq-ff-1"',
+                                            "summary": "Họp Đẩy Thẳng BQ",
+                                            "location": "Phòng FF Cũ",
+                                            "description": "Ghi chú FF gốc",
+                                            "status": "confirmed",
+                                            "start": {"dateTime": "2026-12-18T10:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+                                            "end": {"dateTime": "2026-12-18T11:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+                                        },
+                                        "bq-merge": {
+                                            "id": "bq-merge",
+                                            "iCalUID": "bq-merge@slotmend.local",
+                                            "etag": '"bq-merge-1"',
+                                            "summary": "Họp Gộp 3W BQ",
+                                            "location": "Phòng Merge Cũ",
+                                            "description": "Ghi chú Merge gốc",
+                                            "status": "confirmed",
+                                            "start": {"dateTime": "2026-12-18T13:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+                                            "end": {"dateTime": "2026-12-18T14:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+                                        },
+                                        "bq-conf": {
+                                            "id": "bq-conf",
+                                            "iCalUID": "bq-conf@slotmend.local",
+                                            "etag": '"bq-conf-1"',
+                                            "summary": "Họp Xung Đột BQ",
+                                            "location": "Phòng Conf Cũ",
+                                            "description": "Ghi chú Conf gốc",
+                                            "status": "confirmed",
+                                            "start": {"dateTime": "2026-12-18T15:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+                                            "end": {"dateTime": "2026-12-18T16:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+                                        },
+                                        "bq-del": {
+                                            "id": "bq-del",
+                                            "iCalUID": "bq-del@slotmend.local",
+                                            "etag": '"bq-del-1"',
+                                            "summary": "Họp Bị Xóa Ngoài BQ",
+                                            "location": "Phòng Del Cũ",
+                                            "description": "Ghi chú Del gốc",
+                                            "status": "confirmed",
+                                            "start": {"dateTime": "2026-12-18T17:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+                                            "end": {"dateTime": "2026-12-18T18:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+                                        },
+                                    }
+                                    bq_srv, bq_url = _start_mock_google(bq_state)
+                                    bq_box: dict[str, Any] = {}
+                                    try:
+                                        with TestClient(create_app(db_path=str(Path(tmp) / "batch_reconcile.db"))) as c7:
+
+                                            def bq_1() -> str:
+                                                # Single-fetch batch 3-way drift audit across 4 distinct states (0 HTTP writes!)
+                                                p = c7.post(
+                                                    "/api/integrations/pull",
+                                                    json={
+                                                        "provider": "google_calendar",
+                                                        "endpoint_url": bq_url,
+                                                        "bearer_token": "ya29.BQ_BATCH_SECRET_88",
+                                                    },
+                                                )
+                                                assert p.status_code == 200 and p.json()["linked_count"] == 4
+                                                by_uid = {e["uid"]: e["id"] for e in c7.get("/api/events").json()}
+                                                bq_box["ids"] = by_uid
+                                                # 1) bq-ff: local-only edit -> FAST_FORWARD_PUSH
+                                                c7.patch(f"/api/events/{by_uid['bq-ff@slotmend.local']}", json={"location": "Phòng FF Mới"})
+                                                # 2) bq-merge: local edits location, remote edits description -> SAFE_MERGE_AVAILABLE
+                                                c7.patch(f"/api/events/{by_uid['bq-merge@slotmend.local']}", json={"location": "Phòng Merge Mới"})
+                                                bq_state.events["bq-merge"]["description"] = "Ghi chú từ xa Merge"
+                                                bq_state.events["bq-merge"]["etag"] = '"bq-merge-2"'
+                                                # 3) bq-conf: both edit location -> CONFLICT_STOPPED
+                                                c7.patch(f"/api/events/{by_uid['bq-conf@slotmend.local']}", json={"location": "Phòng Conf Cục Bộ"})
+                                                bq_state.events["bq-conf"]["location"] = "Phòng Conf Từ Xa"
+                                                bq_state.events["bq-conf"]["etag"] = '"bq-conf-2"'
+                                                # 4) bq-del: deleted remotely -> REMOTE_DELETED
+                                                bq_state.events.pop("bq-del")
+
+                                                gets_before = bq_state.get_count
+                                                prev = c7.post(
+                                                    "/api/integrations/queue/reconcile-preview",
+                                                    json={
+                                                        "provider": "google_calendar",
+                                                        "bearer_token": "ya29.BQ_BATCH_SECRET_88",
+                                                    },
+                                                ).json()
+                                                assert bq_state.get_count == gets_before + 1  # 1 fetch for all 4 events!
+                                                assert bq_state.patch_count == 0
+                                                assert prev["fast_forward_count"] == 1
+                                                assert prev["safe_merge_count"] == 1
+                                                assert prev["conflict_count"] == 1
+                                                assert prev["remote_deleted_count"] == 1
+                                                bq_box["etags"] = {
+                                                    it["event_id"]: it["live_remote_etag"] for it in prev["items"]
+                                                }
+                                                return "single_fetch=1, ff=1, safe_merge=1, conflict=1, deleted=1, writes=0"
+
+                                            def bq_2() -> str:
+                                                # Batch reconcile Dry-Run and missing double-gate perform 0 HTTP writes
+                                                ids = bq_box["ids"]
+                                                etags = bq_box["etags"]
+                                                dr = c7.post(
+                                                    "/api/integrations/queue/reconcile-push",
+                                                    json={
+                                                        "items": [
+                                                            {"event_id": ids["bq-ff@slotmend.local"], "expected_live_etag": etags[ids["bq-ff@slotmend.local"]]},
+                                                            {"event_id": ids["bq-merge@slotmend.local"], "expected_live_etag": etags[ids["bq-merge@slotmend.local"]], "allow_safe_merge": True},
+                                                        ],
+                                                        "dry_run": True,
+                                                        "bearer_token": "ya29.BQ_BATCH_SECRET_88",
+                                                    },
+                                                ).json()
+                                                assert dr["dry_run"] is True and dr["dry_run_count"] == 2
+                                                assert bq_state.patch_count == 0
+
+                                                # Missing allow_write/confirm_merge -> REJECTED (0 writes)
+                                                rej = c7.post(
+                                                    "/api/integrations/queue/reconcile-push",
+                                                    json={
+                                                        "items": [{"event_id": ids["bq-ff@slotmend.local"]}],
+                                                        "allow_write": False,
+                                                        "confirm_merge": False,
+                                                        "bearer_token": "ya29.BQ_BATCH_SECRET_88",
+                                                    },
+                                                ).json()
+                                                assert rej["rejected_count"] == 1 and bq_state.patch_count == 0
+                                                return "dry_run=2, double_gate_blocked=ok, writes=0"
+
+                                            def bq_3() -> str:
+                                                # Selective batch reconcile push: pushes FF + safe-merge, isolates conflict & remote-deleted
+                                                ids = bq_box["ids"]
+                                                etags = bq_box["etags"]
+                                                res = c7.post(
+                                                    "/api/integrations/queue/reconcile-push",
+                                                    json={
+                                                        "items": [
+                                                            {"event_id": ids["bq-ff@slotmend.local"], "expected_live_etag": etags[ids["bq-ff@slotmend.local"]]},
+                                                            {"event_id": ids["bq-merge@slotmend.local"], "expected_live_etag": etags[ids["bq-merge@slotmend.local"]], "allow_safe_merge": True},
+                                                            {"event_id": ids["bq-conf@slotmend.local"], "expected_live_etag": etags[ids["bq-conf@slotmend.local"]], "allow_safe_merge": True},
+                                                            {"event_id": ids["bq-del@slotmend.local"]},
+                                                        ],
+                                                        "allow_write": True,
+                                                        "confirm_merge": True,
+                                                        "bearer_token": "ya29.BQ_BATCH_SECRET_88",
+                                                    },
+                                                ).json()
+                                                assert res["pushed_count"] == 2
+                                                assert res["conflict_count"] == 1
+                                                assert res["remote_deleted_count"] == 1
+                                                assert bq_state.patch_count == 2
+                                                # Merged item kept remote description AND applied local location
+                                                assert bq_state.events["bq-merge"]["location"] == "Phòng Merge Mới"
+                                                assert bq_state.events["bq-merge"]["description"] == "Ghi chú từ xa Merge"
+                                                # Conflicting item was NOT overwritten
+                                                assert bq_state.events["bq-conf"]["location"] == "Phòng Conf Từ Xa"
+                                                bq_box["batch_id"] = res["batch_id"]
+                                                return f"pushed=2, conflict_isolated=1, deleted_safe=1, batch={res['batch_id'][:8]}"
+
+                                            def bq_4() -> str:
+                                                # 1-click batch rollback via shared batch_id restores BOTH FF and 3-way merged items
+                                                rb = c7.post(
+                                                    "/api/integrations/queue/rollback",
+                                                    json={
+                                                        "batch_id": bq_box["batch_id"],
+                                                        "allow_write": True,
+                                                        "confirm_rollback": True,
+                                                        "bearer_token": "ya29.BQ_BATCH_SECRET_88",
+                                                    },
+                                                ).json()
+                                                assert rb["rolled_back_count"] == 2
+                                                assert bq_state.events["bq-ff"]["location"] == "Phòng FF Cũ"
+                                                assert bq_state.events["bq-merge"]["location"] == "Phòng Merge Cũ"
+                                                assert bq_state.events["bq-merge"]["description"] == "Ghi chú từ xa Merge"
+                                                return "batch_rollback_restored_both=ok"
+
+                                            def bq_5() -> str:
+                                                # Stale expected_live_etag with stop_on_conflict=True halts BEFORE touching item 2 (0 writes!)
+                                                ids = bq_box["ids"]
+                                                patches_before = bq_state.patch_count
+                                                res = c7.post(
+                                                    "/api/integrations/queue/reconcile-push",
+                                                    json={
+                                                        "items": [
+                                                            {"event_id": ids["bq-ff@slotmend.local"], "expected_live_etag": '"stale-old-etag"'},
+                                                            {"event_id": ids["bq-merge@slotmend.local"], "allow_safe_merge": True},
+                                                        ],
+                                                        "allow_write": True,
+                                                        "confirm_merge": True,
+                                                        "stop_on_conflict": True,
+                                                        "bearer_token": "ya29.BQ_BATCH_SECRET_88",
+                                                    },
+                                                ).json()
+                                                assert res["conflict_count"] == 1
+                                                assert res["pushed_count"] == 0
+                                                assert len(res["results"]) == 1  # Stopped before item 2!
+                                                assert bq_state.patch_count == patches_before
+                                                return "stale_etag_stop_on_conflict=0_writes"
+
+                                            def bq_6() -> str:
+                                                # Unapproved safe_merge (allow_safe_merge=False) stops + zero secret/PII in logs
+                                                ids = bq_box["ids"]
+                                                patches_before = bq_state.patch_count
+                                                c7.patch(
+                                                    f"/api/events/{ids['bq-merge@slotmend.local']}",
+                                                    json={"location": "Phòng Merge Đợt 3"},
+                                                )
+                                                bq_state.events["bq-merge"]["description"] = "Ghi chú từ xa mới 3"
+                                                bq_state.events["bq-merge"]["etag"] = '"bq-merge-new-3"'
+                                                res = c7.post(
+                                                    "/api/integrations/queue/reconcile-push",
+                                                    json={
+                                                        "items": [
+                                                            {"event_id": ids["bq-merge@slotmend.local"], "allow_safe_merge": False},
+                                                        ],
+                                                        "allow_write": True,
+                                                        "confirm_merge": True,
+                                                        "bearer_token": "ya29.BQ_BATCH_SECRET_88",
+                                                    },
+                                                ).json()
+                                                assert res["conflict_count"] == 1 and bq_state.patch_count == patches_before
+                                                joined = "\n".join(log_records)
+                                                assert "BQ_BATCH_SECRET_88" not in joined
+                                                assert "Phòng Merge Đợt 3" not in joined
+                                                return "allow_safe_merge_guardrail_and_zero_pii=ok"
+
+                                            for n, f in [
+                                                ("queue_reconcile_preview_single_fetch_zero_writes", bq_1),
+                                                ("queue_reconcile_push_dryrun_and_double_gate", bq_2),
+                                                ("queue_reconcile_push_selective_safe_merge_and_conflict_isolation", bq_3),
+                                                ("queue_reconcile_push_batch_rollback_restores_all", bq_4),
+                                                ("queue_reconcile_push_stale_expected_etag_and_stop_on_conflict", bq_5),
+                                                ("queue_reconcile_unapproved_merge_guardrail_and_zero_pii", bq_6),
+                                            ]:
+                                                results.append(_run_check(n, f))
+                                    finally:
+                                        bq_srv.shutdown()
+                                        bq_srv.server_close()
                                 finally:
                                     c6.__exit__(None, None, None)
                                     cd3_srv.shutdown()
