@@ -24,33 +24,155 @@ from slotmend.detection.models import (
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 DEFAULT_OLLAMA_MODEL = "qwen3:1.7b"
 
-SYSTEM_PROMPT = """Bạn là bộ trích xuất thay đổi lịch từ hội thoại tiếng Việt cho SlotMend.
-CHỈ trả về một đối tượng JSON hợp lệ (không giải thích thêm, không markdown).
-Quy tắc an toàn bắt buộc:
-1. Chỉ trích xuất các thay đổi ĐÃ CHỐT. Nếu chỉ là câu hỏi thăm dò chưa có xác nhận -> tentative_only=true.
-2. Nếu hai người đề xuất trái ngược nhau và chưa có tin chốt -> điền conflict_question bằng một câu hỏi ngắn.
-3. KHÔNG tự suy diễn giờ 12h (ví dụ "7 giờ" không có sáng/chiều/tối) -> đặt time.ambiguous_12h=true.
-4. Mọi evidence_quote PHẢI là một đoạn trích nguyên văn có thật trong hội thoại.
-5. Nếu hội thoại khẳng định giữ nguyên lịch hoặc không hủy -> explicit_no_change=true.
+SYSTEM_PROMPT = """Trích xuất thay đổi lịch đã CHỐT từ hội thoại tiếng Việt thành JSON phẳng.
+QUY TẮC NGHIÊM NGẶT:
+- Mặc định mọi trường đều là null hoặc false. CHỈ điền trường có nhắc tới rõ ràng trong chat.
+- KHÔNG bịa giờ (ví dụ 00:00) hay nhắc việc (ví dụ 30 phút) nếu chat không nói tới.
+- Nếu chat chỉ hỏi/thăm dò ("hay là...", "được không?", "?") và chưa có câu chốt -> tentative_only=true, mọi trường đổi=null.
+- Nếu 2 người nêu ý khác nhau mà chưa chốt -> conflict_question="...", mọi trường đổi=null.
+- Nếu ghi giờ 1..11 không rõ sáng/chiều/tối (ví dụ "7 giờ", "8 giờ") -> time_ambiguous_12h=true.
+- Nếu khẳng định không hủy / giữ nguyên lịch -> explicit_no_change=true.
+- weekday: 0=T2, 1=T3, 2=T4, 3=T5, 4=T6, 5=T7, 6=CN.
+- quote: trích nguyên văn 1 câu trong hội thoại.
 
-Schema JSON:
-{
-  "tentative_only": false,
-  "explicit_no_change": false,
-  "conflict_question": null,
-  "cancel": {"cancelled": false, "evidence_quote": null},
-  "date": {"kind": "weekday|relative_days|explicit|none", "year": null, "month": null, "day": null, "weekday": null, "offset_days": null, "next_week": false, "raw_phrase": "", "is_keep": false, "evidence_quote": null},
-  "time": {"hour": null, "minute": 0, "ambiguous_12h": false, "raw_phrase": "", "is_keep": false, "evidence_quote": null},
-  "location": {"value": null, "is_keep": false, "evidence_quote": null},
-  "reminder": {"minutes_before": null, "raw_phrase": "", "evidence_quote": null}
-}
-Lưu ý: weekday dùng 0=Thứ Hai .. 5=Thứ Bảy, 6=Chủ Nhật."""
+Schema:
+{"tentative_only":false,"explicit_no_change":false,"conflict_question":null,"cancel":false,"date_kind":null,"date_day":null,"date_month":null,"date_weekday":null,"date_offset_days":null,"date_next_week":false,"date_phrase":null,"time_hour":null,"time_minute":null,"time_keep":false,"time_ambiguous_12h":false,"time_phrase":null,"location_new":null,"location_keep":false,"reminder_minutes":null,"quote":null}"""
+
+FEW_SHOT_MESSAGES: list[dict[str, str]] = [
+    {
+        "role": "user",
+        "content": "Hội thoại:\nA: Tối t6 hay là dời sang 20:00 được không?\nB: Thôi giữ 19h đi nhưng đổi sang Quán Xanh nhé.\nA: Ok chốt giữ 19h, sang Quán Xanh nha.",
+    },
+    {
+        "role": "assistant",
+        "content": json.dumps(
+            {
+                "tentative_only": False,
+                "explicit_no_change": False,
+                "conflict_question": None,
+                "cancel": False,
+                "date_kind": None,
+                "date_day": None,
+                "date_month": None,
+                "date_weekday": None,
+                "date_offset_days": None,
+                "date_next_week": False,
+                "date_phrase": None,
+                "time_hour": 19,
+                "time_minute": 0,
+                "time_keep": True,
+                "time_ambiguous_12h": False,
+                "time_phrase": "19h",
+                "location_new": "Quán Xanh",
+                "location_keep": False,
+                "reminder_minutes": None,
+                "quote": "A: Ok chốt giữ 19h, sang Quán Xanh nha.",
+            },
+            ensure_ascii=False,
+        ),
+    },
+    {
+        "role": "user",
+        "content": "Hội thoại:\nA: Buổi họp sáng mai dời sang 7 giờ nhé.",
+    },
+    {
+        "role": "assistant",
+        "content": json.dumps(
+            {
+                "tentative_only": False,
+                "explicit_no_change": False,
+                "conflict_question": None,
+                "cancel": False,
+                "date_kind": None,
+                "date_day": None,
+                "date_month": None,
+                "date_weekday": None,
+                "date_offset_days": None,
+                "date_next_week": False,
+                "date_phrase": None,
+                "time_hour": 7,
+                "time_minute": 0,
+                "time_keep": False,
+                "time_ambiguous_12h": True,
+                "time_phrase": "7 giờ",
+                "location_new": None,
+                "location_keep": False,
+                "reminder_minutes": None,
+                "quote": "A: Buổi họp sáng mai dời sang 7 giờ nhé.",
+            },
+            ensure_ascii=False,
+        ),
+    },
+    {
+        "role": "user",
+        "content": "Hội thoại:\nA: Buổi gặp tuần này hay là dời sang 16:00 được không?",
+    },
+    {
+        "role": "assistant",
+        "content": json.dumps(
+            {
+                "tentative_only": True,
+                "explicit_no_change": False,
+                "conflict_question": None,
+                "cancel": False,
+                "date_kind": None,
+                "date_day": None,
+                "date_month": None,
+                "date_weekday": None,
+                "date_offset_days": None,
+                "date_next_week": False,
+                "date_phrase": None,
+                "time_hour": None,
+                "time_minute": None,
+                "time_keep": False,
+                "time_ambiguous_12h": False,
+                "time_phrase": None,
+                "location_new": None,
+                "location_keep": False,
+                "reminder_minutes": None,
+                "quote": "A: Buổi gặp tuần này hay là dời sang 16:00 được không?",
+            },
+            ensure_ascii=False,
+        ),
+    },
+    {
+        "role": "user",
+        "content": "Hội thoại:\nA: Tuần này bận rồi, chốt hủy lịch này nhé.",
+    },
+    {
+        "role": "assistant",
+        "content": json.dumps(
+            {
+                "tentative_only": False,
+                "explicit_no_change": False,
+                "conflict_question": None,
+                "cancel": True,
+                "date_kind": None,
+                "date_day": None,
+                "date_month": None,
+                "date_weekday": None,
+                "date_offset_days": None,
+                "date_next_week": False,
+                "date_phrase": None,
+                "time_hour": None,
+                "time_minute": None,
+                "time_keep": False,
+                "time_ambiguous_12h": False,
+                "time_phrase": None,
+                "location_new": None,
+                "location_keep": False,
+                "reminder_minutes": None,
+                "quote": "A: Tuần này bận rồi, chốt hủy lịch này nhé.",
+            },
+            ensure_ascii=False,
+        ),
+    },
+]
 
 
 def get_ollama_config() -> tuple[str, str]:
     url = os.environ.get("SLOTMEND_OLLAMA_URL", DEFAULT_OLLAMA_URL).rstrip("/")
     model = os.environ.get("SLOTMEND_OLLAMA_MODEL", DEFAULT_OLLAMA_MODEL)
-    # Enforce localhost-only privacy boundary
     if not (
         url.startswith("http://127.0.0.1")
         or url.startswith("http://localhost")
@@ -82,7 +204,6 @@ def _ground_quote(quote: str | None, turns: list[ChatTurn]) -> ChatEvidence | No
                 speaker=turn.speaker,
                 quote=turn.raw_line,
             )
-    # Soft lowercase substring check
     q_low = q_clean.lower()
     for turn in turns:
         if q_low in turn.raw_line.lower():
@@ -95,9 +216,7 @@ def _ground_quote(quote: str | None, turns: list[ChatTurn]) -> ChatEvidence | No
 
 
 def _parse_json_response(raw_text: str) -> dict[str, Any]:
-    # Strip optional <think>...</think> blocks produced by qwen3 reasoning models
     cleaned = re.sub(r"<think>.*?</think>", "", raw_text, flags=re.DOTALL).strip()
-    # Extract first JSON object
     start = cleaned.find("{")
     end = cleaned.rfind("}")
     if start == -1 or end == -1 or end <= start:
@@ -112,7 +231,7 @@ def extract_chat_intent_with_ollama(
     chat_text: str,
     timeout_s: float = 15.0,
 ) -> ChatExtraction:
-    """Call local Ollama to produce a grounded ChatExtraction. Raises on failure so caller falls back."""
+    """Call local Ollama with flat null-by-default few-shot schema to produce a grounded ChatExtraction."""
     url, model = get_ollama_config()
     turns = parse_chat_turns(chat_text)
     if not turns:
@@ -123,9 +242,10 @@ def extract_chat_intent_with_ollama(
         "stream": False,
         "format": "json",
         "think": False,
-        "options": {"temperature": 0.0},
+        "options": {"temperature": 0.0, "num_predict": 256},
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
+            *FEW_SHOT_MESSAGES,
             {"role": "user", "content": f"Hội thoại:\n{chat_text}"},
         ],
     }
@@ -138,21 +258,16 @@ def extract_chat_intent_with_ollama(
     parsed = _parse_json_response(str(content))
 
     ext = ChatExtraction(turns=turns, topic_text=chat_text)
+    base_ev = _ground_quote(parsed.get("quote"), turns) or ChatEvidence(
+        turn_index=turns[-1].turn_index, speaker=turns[-1].speaker, quote=turns[-1].raw_line
+    )
+
     ext.tentative_only = bool(parsed.get("tentative_only", False))
     ext.explicit_no_change = bool(parsed.get("explicit_no_change", False))
-
-    if ext.tentative_only and turns:
-        ext.tentative_evidence = ChatEvidence(
-            turn_index=turns[-1].turn_index,
-            speaker=turns[-1].speaker,
-            quote=turns[-1].raw_line,
-        )
-    if ext.explicit_no_change and turns:
-        ext.no_change_evidence = ChatEvidence(
-            turn_index=turns[-1].turn_index,
-            speaker=turns[-1].speaker,
-            quote=turns[-1].raw_line,
-        )
+    if ext.tentative_only:
+        ext.tentative_evidence = base_ev
+    if ext.explicit_no_change:
+        ext.no_change_evidence = base_ev
 
     cq = parsed.get("conflict_question")
     if isinstance(cq, str) and cq.strip():
@@ -162,74 +277,62 @@ def extract_chat_intent_with_ollama(
             for t in turns[-2:]
         ]
 
-    cancel_obj = parsed.get("cancel")
-    if isinstance(cancel_obj, dict) and cancel_obj.get("cancelled") is True:
-        cancel_ev = _ground_quote(cancel_obj.get("evidence_quote"), turns) or ChatEvidence(
-            turn_index=turns[-1].turn_index, speaker=turns[-1].speaker, quote=turns[-1].raw_line
-        )
-        ext.cancel_intent = ExtractedCancel(cancelled=True, confirmed=True, evidence=cancel_ev)
+    if parsed.get("cancel") is True:
+        ext.cancel_intent = ExtractedCancel(cancelled=True, confirmed=True, evidence=base_ev)
 
-    date_obj = parsed.get("date")
-    if isinstance(date_obj, dict) and date_obj.get("kind") in ("explicit", "relative_days", "weekday"):
-        date_ev = _ground_quote(date_obj.get("evidence_quote"), turns)
+    date_kind = parsed.get("date_kind")
+    if date_kind in ("explicit", "relative_days", "weekday"):
         ext.date_intent = ExtractedDate(
-            kind=str(date_obj["kind"]),
-            year=int(date_obj["year"]) if date_obj.get("year") is not None else None,
-            month=int(date_obj["month"]) if date_obj.get("month") is not None else None,
-            day=int(date_obj["day"]) if date_obj.get("day") is not None else None,
-            weekday=int(date_obj["weekday"]) if date_obj.get("weekday") is not None else None,
-            offset_days=int(date_obj["offset_days"]) if date_obj.get("offset_days") is not None else None,
-            next_week=bool(date_obj.get("next_week", False)),
-            raw_phrase=str(date_obj.get("raw_phrase") or ""),
-            is_keep=bool(date_obj.get("is_keep", False)),
+            kind=str(date_kind),
+            month=int(parsed["date_month"]) if parsed.get("date_month") is not None else None,
+            day=int(parsed["date_day"]) if parsed.get("date_day") is not None else None,
+            weekday=int(parsed["date_weekday"]) if parsed.get("date_weekday") is not None else None,
+            offset_days=int(parsed["date_offset_days"]) if parsed.get("date_offset_days") is not None else None,
+            next_week=bool(parsed.get("date_next_week", False)),
+            raw_phrase=str(parsed.get("date_phrase") or ""),
+            is_keep=False,
             confirmed=True,
-            evidence=date_ev,
+            evidence=base_ev,
         )
 
-    time_obj = parsed.get("time")
-    if isinstance(time_obj, dict) and time_obj.get("hour") is not None:
-        hour = int(time_obj["hour"])
-        minute = int(time_obj.get("minute") or 0)
+    if parsed.get("time_hour") is not None:
+        hour = int(parsed["time_hour"])
+        minute = int(parsed.get("time_minute") or 0)
         if 0 <= hour <= 23 and 0 <= minute <= 59:
-            amb = bool(time_obj.get("ambiguous_12h", False))
-            time_ev = _ground_quote(time_obj.get("evidence_quote"), turns)
-            is_keep = bool(time_obj.get("is_keep", False))
+            amb = bool(parsed.get("time_ambiguous_12h", False))
+            is_keep = bool(parsed.get("time_keep", False))
             ext.time_intent = ExtractedTime(
                 hour=hour,
                 minute=minute,
                 ambiguous_12h=amb,
-                raw_phrase=str(time_obj.get("raw_phrase") or f"{hour:02d}:{minute:02d}"),
+                raw_phrase=str(parsed.get("time_phrase") or f"{hour:02d}:{minute:02d}"),
                 is_keep=is_keep,
                 confirmed=True,
-                evidence=time_ev,
+                evidence=base_ev,
             )
             if amb and not is_keep:
                 ext.ambiguous_time_phrase = ext.time_intent.raw_phrase
-                ext.ambiguous_time_evidence = time_ev
+                ext.ambiguous_time_evidence = base_ev
 
-    loc_obj = parsed.get("location")
-    if isinstance(loc_obj, dict):
-        val = loc_obj.get("value")
-        is_keep = bool(loc_obj.get("is_keep", False))
-        if is_keep or (isinstance(val, str) and val.strip()):
-            loc_ev = _ground_quote(loc_obj.get("evidence_quote"), turns)
-            ext.location_intent = ExtractedLocation(
-                value=str(val).strip() if isinstance(val, str) else "",
-                is_keep=is_keep,
-                confirmed=True,
-                evidence=loc_ev,
-            )
+    loc_new = parsed.get("location_new")
+    loc_keep = bool(parsed.get("location_keep", False))
+    if loc_keep or (isinstance(loc_new, str) and loc_new.strip()):
+        ext.location_intent = ExtractedLocation(
+            value=str(loc_new).strip() if isinstance(loc_new, str) else "",
+            is_keep=loc_keep,
+            confirmed=True,
+            evidence=base_ev,
+        )
 
-    rem_obj = parsed.get("reminder")
-    if isinstance(rem_obj, dict) and rem_obj.get("minutes_before") is not None:
-        mins = int(rem_obj["minutes_before"])
+    rem_mins = parsed.get("reminder_minutes")
+    if rem_mins is not None:
+        mins = int(rem_mins)
         if 0 < mins <= 1440:
-            rem_ev = _ground_quote(rem_obj.get("evidence_quote"), turns)
             ext.reminder_intent = ExtractedReminder(
                 minutes_before=mins,
-                raw_phrase=str(rem_obj.get("raw_phrase") or f"trước {mins} phút"),
+                raw_phrase=f"trước {mins} phút",
                 confirmed=True,
-                evidence=rem_ev,
+                evidence=base_ev,
             )
 
     return ext
