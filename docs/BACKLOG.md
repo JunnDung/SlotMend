@@ -18,11 +18,19 @@
    - Tăng tốc `analyze` **4.11×** (`20.35ms → 4.95ms` p50) và `apply+undo` **4.26×** (`33.96ms → 7.98ms` p50).
 8. **[ĐÃ XONG] Kiểm định Accessibility WCAG AA trên trình duyệt thật + tìm kiếm lịch (`/`) + bảng phím tắt (`?`) (`fa47c6f`):**
    - 0/58 lỗi tương phản WCAG AA, 0/29 thiếu tên truy cập, giảm nút `< 36px` từ `6 → 0`, hỗ trợ `prefers-reduced-motion`.
-9. **[ĐÃ XONG] Đóng gói file chạy độc lập Windows 1-file (`slotmend.exe`, PyInstaller) & hướng dẫn trực quan:**
+9. **[ĐÃ XONG] Đóng gói file chạy độc lập Windows 1-file (`slotmend.exe`, PyInstaller) & hướng dẫn trực quan (`ad1f811`):**
    - File `slotmend.exe` dung lượng **18.67 MB**, khởi động lạnh **2.9 giây**, vượt qua smoke test đầy đủ không cần cài Python; kèm [docs/WALKTHROUGH.md](WALKTHROUGH.md).
+10. **[ĐÃ XONG] Dataset tiếng Việt khó `v4_slang` (teencode, lóng, lỗi chính tả, timestamp header, hội thoại 4 lượt) (`1d7f7fd`):**
+    - Đạt **19/19** giải quyết trên `v4_slang` (từ `7/19`), tổng toàn bộ **126/126** ca trên 5 tập đo (`dev` + `eval` + `v2_hard` + `v3_hard` + `v4_slang`) đạt 0 lỗi.
+11. **[ĐÃ XONG] OCR cục bộ 2 tầng (Ollama Vision smart-retry + Windows WinRT OCR 0 MB tải thêm) (`667bd76`):**
+    - Đo trên 8 ảnh chụp giả lập: **8/8 (100%)** trích xuất được văn bản (0 lỗi trắng), Windows WinRT chạy **505 ms/ảnh** hoàn toàn offline.
+12. **[ĐÃ XONG] Lớp adapter lịch thật mở rộng (CalDAV + Google Calendar v3 REST) kèm xem trước diff trước khi đẩy (`a6d96a9`):**
+    - Kiểm thử đầy đủ trên server mock cục bộ (0 kết nối tài khoản thật): đọc trước → xem diff trường sắp đẩy → bật quyền ghi tường minh + khóa lạc quan `If-Match` ETag (`412` dừng an toàn).
+13. **[ĐÃ XONG] Tối ưu khởi động bản Windows portable (`onedir` 1.81s, nhanh hơn 1.61×, 0 giải nén ổ C:), workflow GitHub Release kèm SHA-256 & 4 ảnh chụp UI giả lập:**
+    - Thêm `slotmend_onedir.spec`, `install-windows-portable.ps1`, `.github/workflows/release-windows.yml`, và 4 ảnh chụp UI thật (dữ liệu giả) trong [docs/WALKTHROUGH.md](WALKTHROUGH.md).
 
 ## Còn mở cho giai đoạn tiếp theo
 
 - **Đo thời gian thao tác thực tế từ người dùng thật so với sửa tay:** Cần thử nghiệm có kiểm soát với người dùng tình nguyện trên dữ liệu giả.
-- **Đánh giá mô hình tiếng Việt cục bộ cỡ lớn hơn (7B–14B) trên phần cứng đủ VRAM:** So sánh công bằng trên cùng tập 102 hội thoại (`dev` + `eval` + `v2_hard` + `v3_hard`).
-- **Phát hành GitHub Release đính kèm `slotmend.exe` có ký số/SHA-256 checksum (tự động qua GitHub Actions tag release).**
+- **Đánh giá mô hình tiếng Việt cục bộ cỡ lớn hơn (7B–14B) trên phần cứng đủ VRAM:** So sánh công bằng trên cùng tập 126 hội thoại.
+- **Tạo tag phát hành chính thức (`v1.1.0`) khi chủ dự án sẵn sàng công bố bản phát hành Windows.**

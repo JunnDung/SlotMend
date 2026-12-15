@@ -1,0 +1,49 @@
+name: Release Windows Binaries
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install SlotMend + packaging tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,packaging]"
+
+      - name: Run quality gate before packaging
+        run: |
+          ruff check src tests benchmarks
+          mypy src
+          pytest
+
+      - name: Build onefile and fast-start onedir portable zip
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --distpath dist-release --workpath build-release packaging/slotmend.spec
+          pyinstaller --noconfirm --clean --distpath dist-release --workpath build-release-onedir packaging/slotmend_onedir.spec
+          Compress-Archive -Path dist-release/slotmend-portable -DestinationPath dist-release/slotmend-windows-portable.zip -CompressionLevel Optimal
+          Get-FileHash dist-release/slotmend.exe, dist-release/slotmend-windows-portable.zip -Algorithm SHA256 | Format-Table -AutoSize | Out-String | Set-Content -Encoding UTF8 dist-release/SHA256SUMS.txt
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: slotmend-windows-binaries
+          path: |
+            dist-release/slotmend.exe
+            dist-release/slotmend-windows-portable.zip
+            dist-release/SHA256SUMS.txt
