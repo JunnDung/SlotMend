@@ -94,7 +94,11 @@ from slotmend.integrations.providers import (
     pull_remote_calendar,
     push_remote_event,
 )
-from slotmend.ocr.vision_ocr import extract_chat_from_image, is_vision_ocr_available
+from slotmend.ocr.vision_ocr import (
+    extract_chat_from_image,
+    extract_chat_from_images,
+    is_vision_ocr_available,
+)
 from slotmend.reminders.scheduler import (
     LocalReminderWorker,
     compute_upcoming_reminders,
@@ -207,7 +211,7 @@ def create_app(
             version=__version__,
             local_only=True,
             ollama_available=ollama_ok,
-            ocr_available=is_vision_ocr_available() if ollama_ok else False,
+            ocr_available=is_vision_ocr_available(),
             default_engine=EngineMode.RULES,
         )
 
@@ -224,6 +228,24 @@ def create_app(
             result.ok,
             result.model,
             len(raw),
+            len(result.chat_text),
+        )
+        return result
+
+    @app.post("/api/ocr/extract-batch", response_model=OcrExtractResult)
+    async def ocr_extract_batch(
+        files: Annotated[list[UploadFile], File(...)],
+        engine: str = "auto",
+    ) -> OcrExtractResult:
+        raw_images = [await f.read() for f in files]
+        selected = engine if engine in ("auto", "ollama", "tesseract", "winrt") else "auto"
+        result = extract_chat_from_images(raw_images, engine=selected)
+        logger.info(
+            "ocr_extract_batch ok=%s model=%s files=%d total_bytes=%d chars=%d",
+            result.ok,
+            result.model,
+            len(raw_images),
+            sum(len(b) for b in raw_images),
             len(result.chat_text),
         )
         return result
