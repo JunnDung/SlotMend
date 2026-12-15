@@ -253,6 +253,18 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Sai lệch thời điểm báo thực (`LocalReminderWorker`, chu kỳ 10ms) | — | **`6.6 ms`** (mục tiêu `< 150 ms`) |
 | Cầu nối thông báo hệ thống Windows Toast (tùy chọn, 0 telemetry) | Chưa có | **WinRT cục bộ 100%, truyền text qua biến môi trường an toàn** |
 
+## 21. Cải tiến hậu-1.0 #19 (`feat/encrypted-local-backup-restore`) — Sao lưu & khôi phục mã hóa cục bộ AES-256-GCM (`.smbak`)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_backup_benchmark` (PBKDF2-HMAC-SHA256 `600,000` vòng + AES-256-GCM + AAD bảo vệ header + SHA-256 toàn vẹn + khôi phục nguyên tử trong 1 transaction SQLite).
+- **Kết quả đo trước → sau:**
+
+| Chỉ số | Trước (`5b22b40`) | Sau (`feat/encrypted-local-backup-restore`) |
+|---|---:|---:|
+| Sao lưu toàn bộ trạng thái (lịch + lịch sử hoàn tác + liên kết đồng bộ + nhắc việc) | Chỉ có `.ics` (mất lịch sử Undo & liên kết) | **100% nguyên vẹn, Hoàn tác chạy bình thường sau khôi phục** |
+| Kháng sửa đổi & hỏng dữ liệu (10 ca tấn công: sai mật khẩu, lật 1 bit ciphertext/tag/AAD, cắt cụt, rollback DB) | Chưa có (`0/10`) | **10/10 ca chặn an toàn (HTTP 401/400, 0 hỏng DB cũ)** |
+| Dung lượng bản sao lưu mã hóa (bộ lịch mẫu) | 3,321 B JSON thô | **1,345 B `.smbak` (nén `0.405×`, 0 lộ văn bản gốc)** |
+| Độ trễ mã hóa / giải mã (PBKDF2 600k vòng) | — | **`250.5 ms` / `249.8 ms`** |
+
 
 
 

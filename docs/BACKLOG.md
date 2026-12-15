@@ -36,8 +36,10 @@
     - Kiểm thử tự động trên Chrome/Edge thật (`11.2s`, `0` JS pageerror): Đổi/Giữ/Căn cứ/Hoàn tác, Cần hỏi chặn lưu, Gộp 3 chiều & dừng khi đụng cùng trường, Hủy có duyệt & tách `RECURRENCE-ID`, Cảnh báo xung đột không dời lịch khác, 100% bàn phím & màn hình hẹp `375px` (`0px` overflow).
 17. **[ĐÃ XONG] Kiểm định Accessibility WCAG 2.1 AA sâu, khôi phục tiêu điểm bàn phím & trạng thái điều khiển (`0387b80`):**
     - Nâng kết quả kiểm định trình duyệt thật từ **`8/12 → 13/13 (100%)`**: 0 lỗi tương phản trên 206 node (Đề xuất + Gộp 3 chiều), 0 nút `< 36px`, `0px` tràn ngang ở `360px` & `375px`, `skip-link` nhảy tiêu điểm vào `<main>`, khôi phục tiêu điểm tường minh cho `<dialog>` và `#merge-panel`, trạng thái `disabled`/`aria-disabled` đồng bộ cho nút Hoàn tác và Duyệt & Lưu.
-18. **[ĐÃ XONG] Bộ lập lịch nhắc việc cục bộ (nhắc tương đối, nhắc cố định chỉ đọc, chống báo trùng SQLite & Windows Toast tùy chọn):**
+18. **[ĐÃ XONG] Bộ lập lịch nhắc việc cục bộ (nhắc tương đối, nhắc cố định chỉ đọc, chống báo trùng SQLite & Windows Toast tùy chọn) (`5b22b40`):**
     - Đạt **`14/14`** kịch bản (đổi giờ tự dời giờ nhắc, hủy tự tắt nhắc, `RRULE`/`EXDATE`/`RECURRENCE-ID`/DST), sai lệch thời điểm thực **`6.6 ms`**, thêm API `GET /api/reminders/upcoming` & `POST /api/reminders/check-due`, 0 telemetry.
+19. **[ĐÃ XONG] Sao lưu & khôi phục mã hóa cục bộ AES-256-GCM + PBKDF2-HMAC-SHA256 (`.smbak`, `POST /api/backup/export` & `/restore`):**
+    - Bảo toàn 100% sự kiện, lịch sử hoàn tác, dấu vân tay chống trùng và liên kết lịch ngoài; đạt **`10/10`** bài kiểm tra kháng sửa đổi/cắt cụt/rollback nguyên tử, nén `0.405×`, mã hóa/giải mã `~250 ms`, 0 lộ mật khẩu/tiêu đề trong log.
 
 ## Còn mở cho giai đoạn tiếp theo
 

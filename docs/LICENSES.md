@@ -17,7 +17,8 @@ Tất cả thư viện phụ thuộc trực tiếp và gián tiếp chính đề
 | `python-multipart` | 0.0.34 | Apache-2.0 | Nhận tệp `.ics` tải lên cục bộ |
 | `starlette` | 1.10.0 | BSD-3-Clause | Nền tảng HTTP của FastAPI |
 | `anyio` | 4.16.0 | MIT | Lớp bất đồng bộ |
-| `python-dateutil` | 4.0.0 | BSD-3-Clause | Hỗ trợ phân tích thời gian của `icalendar` |
+| `python-dateutil` | 4.0.0 | BSD-3-Clause | Hỗ trợ khai triển `RRULE` & phân tích thời gian |
+| `cryptography` | 46.0.7 | Apache-2.0 / BSD-3-Clause | Mã hóa cục bộ AES-256-GCM + PBKDF2 cho sao lưu `.smbak` |
 
 ## Phụ thuộc phát triển & kiểm thử (Dev)
 
