@@ -32,6 +32,9 @@ dev = [
 packaging = [
   "pyinstaller>=6.10.0,<7.0.0",
 ]
+e2e = [
+  "playwright>=1.49.0,<2.0.0",
+]
 
 [project.scripts]
 slotmend = "slotmend.cli:main"
@@ -66,3 +69,6 @@ ignore_missing_imports = true
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-ra -q"
+markers = [
+  "e2e: real-browser Playwright end-to-end tests",
+]

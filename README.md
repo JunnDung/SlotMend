@@ -90,8 +90,16 @@ Mở trình duyệt tại `http://127.0.0.1:8000` và bấm **Nạp dữ liệu 
 ruff check src tests benchmarks
 mypy src
 
-# Toàn bộ bộ test (unit, core safety, E2E, benchmark integrity, M3 demo)
+# Toàn bộ bộ test (unit, core safety, API, RRULE, fuzz, benchmark integrity & Playwright E2E nếu đã cài .[e2e])
 pytest
+
+# Chạy riêng bộ E2E trình duyệt thật (Playwright + Chrome/Edge cục bộ, không tải thêm trình duyệt)
+pip install -e ".[dev,e2e]"
+pytest -m e2e -v
+
+# Benchmark khai triển RRULE/EXDATE/DST (16 kịch bản) và kiểm định fuzz (32 ca + 100 chuỗi ngẫu nhiên)
+python -m benchmarks.run_rrule_benchmark
+python -m benchmarks.run_fuzz_audit
 
 # Đóng gói kiểm tra build wheel/sdist
 python -m build
