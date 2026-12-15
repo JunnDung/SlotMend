@@ -781,7 +781,7 @@ class CalendarStore:
     def list_revisions(self) -> list[RevisionRecord]:
         with self._connect(write=False) as conn:
             rows = conn.execute(
-                "SELECT * FROM revisions ORDER BY created_at DESC"
+                "SELECT * FROM revisions ORDER BY created_at DESC, rowid DESC"
             ).fetchall()
             return [
                 RevisionRecord(
@@ -809,7 +809,7 @@ class CalendarStore:
             else:
                 row = conn.execute(
                     "SELECT * FROM revisions WHERE undone = 0 AND action != 'UNDO' "
-                    "ORDER BY created_at DESC LIMIT 1"
+                    "ORDER BY created_at DESC, rowid DESC LIMIT 1"
                 ).fetchone()
 
             if row is None:
@@ -973,7 +973,7 @@ class CalendarStore:
         """Export a complete, credential-free snapshot of local SQLite state for encrypted backup."""
         with self._connect(write=False) as conn:
             events = [dict(r) for r in conn.execute("SELECT * FROM events ORDER BY start_at ASC, uid ASC").fetchall()]
-            revisions = [dict(r) for r in conn.execute("SELECT * FROM revisions ORDER BY created_at ASC").fetchall()]
+            revisions = [dict(r) for r in conn.execute("SELECT * FROM revisions ORDER BY created_at ASC, rowid ASC").fetchall()]
             fingerprints = [dict(r) for r in conn.execute("SELECT * FROM applied_fingerprints").fetchall()]
             links = [dict(r) for r in conn.execute("SELECT * FROM caldav_links").fetchall()]
             fired = [dict(r) for r in conn.execute("SELECT * FROM fired_reminders").fetchall()]
@@ -1228,7 +1228,7 @@ class CalendarStore:
     def list_remote_push_audit(self, limit: int = 50) -> list[RemotePushAuditRecord]:
         with self._connect(write=False) as conn:
             rows = conn.execute(
-                "SELECT * FROM remote_push_audit ORDER BY created_at DESC LIMIT ?",
+                "SELECT * FROM remote_push_audit ORDER BY created_at DESC, rowid DESC LIMIT ?",
                 (max(1, min(limit, 200)),),
             ).fetchall()
             return [self._row_to_push_audit(r) for r in rows]
