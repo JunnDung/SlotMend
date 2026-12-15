@@ -339,3 +339,23 @@ def test_ocr_strips_bottom_compose_bar_and_fixes_bdt_and_split_hour() -> None:
     assert "Nhap tin nhan" not in cleaned
     assert "bớt 30 phút" in cleaned
     assert "21h" in cleaned
+
+
+def test_ocr_strips_recalled_message_and_repairs_lowres_jpeg_time_glitches() -> None:
+    from slotmend.ocr.vision_ocr import _merge_wrapped_chat_lines
+
+    noisy = [
+        "09:41 5G 98%",
+        "Họp Giao Diện",
+        "Huy: Hop ra soat giao dién chốt đổi sang 18945 tei Phong 502 nhé. • yern",
+        "Tin nhan da dL(dc thu hoi",
+        "[Hình ảnh]",
+        "An: Ok chốt ISg45 Phdng 502 va nhac trudc 30 phut nha. 08 50 DO",
+    ]
+    cleaned = _merge_wrapped_chat_lines(noisy)
+    assert "thu hoi" not in cleaned.lower()
+    assert "yern" not in cleaned.lower()
+    assert "08 50 DO" not in cleaned
+    assert "sang 18g45 tại Phong 502" in cleaned
+    assert "18g45 Phòng 502" in cleaned
+    assert "trước 30 phut" in cleaned

@@ -287,8 +287,19 @@ _MOBILE_META_LINE_RE = re.compile(
     re.IGNORECASE,
 )
 _INLINE_READ_RECEIPT_RE = re.compile(
-    r"\s+(?:[0-9oOuU]{1,2}[:•.]?[0-9oOuU]{2,3}\s+)?(?:[·•]\s*)?(?:(?:đã|da|dä|đä|oa|oä|0a)\s+)?(?:xem|em|gửi|gui|nhận|nhan|seen|sent|delivered)\s*$|"
-    r"\s*[·•]\s*$",
+    r"\s+(?:[0-9oOuU]{1,2}[:•.]?[0-9oOuU]{2,3}\s+)?(?:[·•]\s*)?(?:(?:đã|da|dä|đä|oa|oä|0a)\s+)?(?:xem|em|yern|gửi|gui|nhận|nhan|seen|sent|delivered)\s*$|"
+    r"\s+\d{2}\s+\d{2}\s+(?:DO|DA|OA|DX)\s*$|"
+    r"\s*[·•]\s*(?:yern|xem|em)?\s*$",
+    re.IGNORECASE,
+)
+_RECALLED_MSG_LINE_RE = re.compile(
+    r"^(?:tin\s*nh[aăâắằẳẵặ]n\s*[dđ][aãa]\s*(?:\S{1,8}c|bi|bị)\s*thu\s*h[oôồổỗộ]i|"
+    r"message\s+unsent|this\s+message\s+was\s+deleted)\s*$",
+    re.IGNORECASE,
+)
+_INLINE_RECALLED_MSG_RE = re.compile(
+    r"\s+(?:tin\s*nh[aăâắằẳẵặ]n\s*[dđ][aãa]\s*(?:\S{1,8}c|bi|bị)\s*thu\s*h[oôồổỗộ]i|"
+    r"message\s+unsent|this\s+message\s+was\s+deleted)\s*$",
     re.IGNORECASE,
 )
 _STICKER_LINE_RE = re.compile(
@@ -341,9 +352,25 @@ _OCR_GLITCH_REPLACEMENTS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bddi\s+(?=budi\b|buoi\b|buổi\b|họp\b|hop\b)", re.IGNORECASE), "dời "),
     (re.compile(r"\b(?:ch[oóố]t\s+)?[Il1]di\s+(?:l[aạ]i\s+)?(?=\d)", re.IGNORECASE), "chốt lùi lại "),
     (re.compile(r"\b[Il1]di\s+l[aạ]i\b", re.IGNORECASE), "lùi lại"),
-    (re.compile(r"\btrd[do]c\b", re.IGNORECASE), "trước"),
+    (re.compile(r"\btr[duư][dđo]c\b", re.IGNORECASE), "trước"),
     (re.compile(r"\bbudi\b", re.IGNORECASE), "buổi"),
     (re.compile(r"\brdi\s+nha\b", re.IGNORECASE), "rời nhà"),
+    (re.compile(r"\bPhdng\b", re.IGNORECASE), "Phòng"),
+    (re.compile(r"\bGi6\b"), "Gió"),
+    (re.compile(r"\bMdi\b"), "Mới"),
+    (re.compile(r"\bCdn\b"), "Còn"),
+    (re.compile(r"\bIcy\s+thuat\b", re.IGNORECASE), "kỹ thuật"),
+    (re.compile(r"\btei\s+(?=Ph[oò]ng\b|Qu[aá]n\b|Ti[eệ]m\b|S[aả]nh\b)", re.IGNORECASE), "tại "),
+    (re.compile(r"\b(?:gid|giU)\s+(?=\d{1,2}\s*(?:h|g|:))", re.IGNORECASE), "giữ "),
+    (re.compile(r"(?<![A-Za-z0-9])IS([hg])([0-5]\d)(?!\d)", re.IGNORECASE), r"18\1\2"),
+    (re.compile(r"(?<![A-Za-z0-9])I(\d)([hg])([0-5]\d)(?!\d)", re.IGNORECASE), r"1\1\2\3"),
+    (
+        re.compile(
+            r"(\b(?:sang|qua|l[uú]c|ch[oóố]t|th[aà]nh|v[eề])\s+)(1[0-9]|2[0-3]|0?[6-9])9([0-5]\d)(?!\d)",
+            re.IGNORECASE,
+        ),
+        r"\1\2g\3",
+    ),
     (re.compile(r"(\d{1,2})\s+h\s*(\d{2})\b", re.IGNORECASE), r"\1h\2"),
     (re.compile(r"(\d{1,2})\s*gid\b", re.IGNORECASE), r"\1 giờ"),
     (re.compile(r"\bch6t\b", re.IGNORECASE), "chốt"),
@@ -412,7 +439,9 @@ def _merge_wrapped_chat_lines(lines: list[str], *, strip_mobile_chrome: bool = T
                 continue
             if _INPUT_BAR_LINE_RE.match(line):
                 continue
-            line = _INLINE_INPUT_BAR_RE.sub("", line).strip()
+            if _RECALLED_MSG_LINE_RE.match(line):
+                continue
+            line = _INLINE_RECALLED_MSG_RE.sub("", _INLINE_INPUT_BAR_RE.sub("", line)).strip()
             if not line:
                 continue
             if has_speaker_lines and not seen_first_speaker:
@@ -429,7 +458,10 @@ def _merge_wrapped_chat_lines(lines: list[str], *, strip_mobile_chrome: bool = T
     if strip_mobile_chrome:
         filtered = [
             _TRAILING_REACTION_ARTIFACT_RE.sub(
-                "", _INLINE_INPUT_BAR_RE.sub("", _INLINE_READ_RECEIPT_RE.sub("", ln))
+                "",
+                _INLINE_RECALLED_MSG_RE.sub(
+                    "", _INLINE_INPUT_BAR_RE.sub("", _INLINE_READ_RECEIPT_RE.sub("", ln))
+                ),
             ).strip()
             for ln in filtered
         ]
