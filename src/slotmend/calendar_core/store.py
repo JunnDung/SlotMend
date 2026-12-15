@@ -85,6 +85,15 @@ CREATE TABLE IF NOT EXISTS applied_fingerprints (
     PRIMARY KEY (fingerprint, event_id),
     FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS caldav_links (
+    event_uid TEXT PRIMARY KEY,
+    calendar_url TEXT NOT NULL,
+    remote_href TEXT NOT NULL,
+    remote_etag TEXT NOT NULL DEFAULT '',
+    read_only INTEGER NOT NULL DEFAULT 1,
+    synced_at TEXT NOT NULL
+);
 """
 
 
@@ -743,9 +752,43 @@ class CalendarStore:
                 message="Đã hoàn tác thay đổi an toàn.",
             )
 
-    def wipe_all(self) -> None:
-        """Delete all locally stored calendar data, proposals, and history."""
+    def save_caldav_link(
+        self,
+        event_uid: str,
+        calendar_url: str,
+        remote_href: str,
+        remote_etag: str,
+        read_only: bool = True,
+    ) -> None:
         with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO caldav_links (
+                    event_uid, calendar_url, remote_href, remote_etag, read_only, synced_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (event_uid, calendar_url, remote_href, remote_etag, int(read_only), _utc_now_iso()),
+            )
+
+    def get_caldav_link(self, event_uid: str) -> dict[str, str | bool] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM caldav_links WHERE event_uid = ?", (event_uid,)
+            ).fetchone()
+            if row is None:
+                return None
+            return {
+                "event_uid": str(row["event_uid"]),
+                "calendar_url": str(row["calendar_url"]),
+                "remote_href": str(row["remote_href"]),
+                "remote_etag": str(row["remote_etag"]),
+                "read_only": bool(row["read_only"]),
+            }
+
+    def wipe_all(self) -> None:
+        """Delete all locally stored calendar data, proposals, links, and history."""
+        with self._connect() as conn:
+            conn.execute("DELETE FROM caldav_links")
             conn.execute("DELETE FROM applied_fingerprints")
             conn.execute("DELETE FROM revisions")
             conn.execute("DELETE FROM proposals")

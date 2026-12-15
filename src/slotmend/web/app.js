@@ -627,6 +627,52 @@ function wireEvents() {
   });
 
   $("btn-close-edit").addEventListener("click", () => $("edit-dialog").close());
+
+  $("caldav-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const url = $("caldav-url-input").value.trim();
+    if (!url) return;
+    try {
+      const res = await apiJson("/api/integrations/caldav/pull", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          calendar_url: url,
+          username: $("caldav-user-input").value.trim() || null,
+          password: $("caldav-pass-input").value || null,
+          default_timezone: $("tz-input").value.trim() || "Asia/Ho_Chi_Minh",
+        }),
+      });
+      showImportReport(res.import_result);
+      showToast(res.message);
+      await refreshEventsAndRevisions();
+    } catch (err) {
+      showToast(`Lỗi tải CalDAV: ${err.message}`);
+    }
+  });
+
+  $("btn-caldav-push-last").addEventListener("click", async () => {
+    const activeRev = state.revisions.find((r) => !r.undone && r.action !== "UNDO");
+    if (!activeRev) {
+      showToast("Chưa có cuộc hẹn nào vừa được duyệt sửa để đẩy lên CalDAV.");
+      return;
+    }
+    try {
+      const res = await apiJson("/api/integrations/caldav/push", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          event_id: activeRev.event_id,
+          allow_write: $("caldav-allow-write").checked,
+          username: $("caldav-user-input").value.trim() || null,
+          password: $("caldav-pass-input").value || null,
+        }),
+      });
+      showToast(res.message);
+    } catch (err) {
+      showToast(`Lỗi đẩy CalDAV: ${err.message}`);
+    }
+  });
 }
 
 async function init() {
