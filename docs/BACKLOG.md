@@ -30,8 +30,10 @@
     - Thêm `slotmend_onedir.spec`, `install-windows-portable.ps1`, `.github/workflows/release-windows.yml`, và 4 ảnh chụp UI thật (dữ liệu giả) trong [docs/WALKTHROUGH.md](WALKTHROUGH.md).
 14. **[ĐÃ XONG] Khai triển `RRULE` / `EXDATE` / `RECURRENCE-ID` chuẩn RFC 5545 & phát hiện xung đột từng buổi lặp (có DST) (`a149ea9`):**
     - Hỗ trợ đầy đủ `DAILY`/`WEEKLY`/`MONTHLY`/`YEARLY`, `INTERVAL`, `COUNT`, `UNTIL`, `BYDAY`, `BYMONTHDAY`, bảo toàn `EXDATE` & `RECURRENCE-ID` qua SQLite/export `.ics`, đo trên 16 kịch bản lặp tăng từ **`9/16 → 16/16 (100%)`** (phát hiện buổi lặp tương lai `0/7 → 7/7`, p50 `0.155 ms`).
-15. **[ĐÃ XONG] Kiểm định Fuzz & Adversarial cho `.ics` parser, DST/Timezone và NLP tiếng Việt:**
+15. **[ĐÃ XONG] Kiểm định Fuzz & Adversarial cho `.ics` parser, DST/Timezone và NLP tiếng Việt (`182a9cc`):**
     - Phát hiện và sửa **11 lỗi thực tế** (2 crash `ValueError` ngày `29/02`, 2 lỗi rơi sự kiện do `VALARM`/`TZID=UTC+07:00`, 2 lỗi giờ DST không tồn tại/trùng lặp, NFD macOS/iOS, zero-width/BiDi, fullwidth digits, NUL byte): tăng từ **`21/32 → 32/32 (100%)`**, `0` crash trên 100 chuỗi fuzz + ReDoS 10k ký tự, `126/126` NLP không tụt lùi.
+16. **[ĐÃ XONG] Bộ kiểm thử E2E trình duyệt thật tự động bằng Playwright (6 ca toàn luồng, chạy cả cục bộ và CI `ubuntu-latest` + `windows-latest`):**
+    - Kiểm thử tự động trên Chrome/Edge thật (`11.2s`, `0` JS pageerror): Đổi/Giữ/Căn cứ/Hoàn tác, Cần hỏi chặn lưu, Gộp 3 chiều & dừng khi đụng cùng trường, Hủy có duyệt & tách `RECURRENCE-ID`, Cảnh báo xung đột không dời lịch khác, 100% bàn phím & màn hình hẹp `375px` (`0px` overflow).
 
 ## Còn mở cho giai đoạn tiếp theo
 

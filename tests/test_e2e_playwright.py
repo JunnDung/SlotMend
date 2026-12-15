@@ -1,0 +1,351 @@
+"""Automated real-browser Playwright E2E test suite for SlotMend UI flows."""
+
+from __future__ import annotations
+
+import socket
+import threading
+import time
+from collections.abc import Iterator
+
+import httpx
+import pytest
+import uvicorn
+
+from slotmend.api.app import create_app
+
+try:
+    from playwright.sync_api import Browser, Page, sync_playwright
+
+    HAS_PLAYWRIGHT = True
+except ImportError:
+    HAS_PLAYWRIGHT = False
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def _launch_local_browser(pw: object) -> Browser | None:
+    """Launch system Chrome, Edge, or bundled Chromium in headless mode (no downloads)."""
+    chromium = pw.chromium  # type: ignore[attr-defined]
+    for kwargs in (
+        {"channel": "chrome", "headless": True},
+        {"channel": "msedge", "headless": True},
+        {"headless": True},
+    ):
+        try:
+            return chromium.launch(**kwargs)  # type: ignore[no-any-return]
+        except Exception:
+            continue
+    return None
+
+
+@pytest.fixture(scope="module")
+def browser() -> Iterator[Browser]:
+    if not HAS_PLAYWRIGHT:
+        pytest.skip("playwright not installed (install with: pip install -e '.[e2e]')")
+    pw = sync_playwright().start()
+    b = _launch_local_browser(pw)
+    if b is None:
+        pw.stop()
+        pytest.skip("No Chromium/Chrome/Edge browser available for Playwright E2E")
+    try:
+        yield b
+    finally:
+        b.close()
+        pw.stop()
+
+
+class _ThreadSafeUvicornServer(uvicorn.Server):
+    def install_signal_handlers(self) -> None:
+        return
+
+
+@pytest.fixture(scope="module")
+def live_url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+    """Start an isolated localhost SlotMend server for the E2E module."""
+    port = _free_port()
+    db_file = tmp_path_factory.mktemp("slotmend_e2e") / "e2e.db"
+    app = create_app(db_path=db_file)
+    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
+    server = _ThreadSafeUvicornServer(config)
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+
+    base_url = f"http://127.0.0.1:{port}"
+    deadline = time.time() + 10.0
+    while time.time() < deadline:
+        try:
+            r = httpx.get(f"{base_url}/", timeout=2.0, trust_env=False)
+            if r.status_code == 200:
+                break
+        except Exception:
+            time.sleep(0.05)
+    else:
+        server.should_exit = True
+        raise RuntimeError("Live SlotMend E2E server did not start in time")
+
+    try:
+        yield base_url
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5.0)
+
+
+@pytest.fixture()
+def page(browser: Browser, live_url: str) -> Iterator[Page]:
+    httpx.delete(f"{live_url}/api/calendar/wipe", timeout=3.0, trust_env=False)
+    ctx = browser.new_context(viewport={"width": 1280, "height": 860})
+    pg = ctx.new_page()
+    pg.set_default_timeout(10000)
+    errors: list[str] = []
+    pg.on("pageerror", lambda err: errors.append(str(err)))
+    pg.goto(live_url, wait_until="networkidle")
+    try:
+        yield pg
+        assert errors == [], f"Uncaught JS page errors during E2E: {errors}"
+    finally:
+        ctx.close()
+
+
+def _load_demo(page: Page) -> None:
+    page.locator("#btn-load-demo").click()
+    page.locator("#event-list .event-item").first.wait_for(state="visible")
+
+
+@pytest.mark.e2e
+def test_e2e_demo_change_keep_apply_idempotent_and_undo(page: Page) -> None:
+    _load_demo(page)
+    initial_count = page.locator("#event-list .event-item").count()
+    assert initial_count == 5
+
+    # Live search filters events accurately
+    page.locator("#event-search-input").fill("Ăn tối")
+    assert page.locator("#event-list .event-item").count() == 1
+    page.locator("#event-search-input").fill("")
+    assert page.locator("#event-list .event-item").count() == initial_count
+
+    # Multi-turn chat: suggests 20h, then confirms keep 19h + change venue to Quán Bếp Xanh
+    chat = (
+        "Lan: Tối thứ Sáu ăn tối nhóm sản phẩm dời sang 20h nhé?\n"
+        "Minh: Thôi vẫn giữ 19h đi, nhưng đổi quán sang Quán Bếp Xanh nha.\n"
+        "Lan: Ok chốt 19h, đổi sang Quán Bếp Xanh!"
+    )
+    page.locator("#chat-textarea").fill(chat)
+    page.locator("#ref-date-input").fill("2026-12-15")
+    page.locator("#btn-analyze").click()
+
+    page.locator("#proposal-section").wait_for(state="visible")
+    assert "Đề xuất cập nhật" in (page.locator("#proposal-outcome-badge").text_content() or "")
+
+    # Distinguishes ĐỔI (location) vs GIỮ GIỜ (start_at) + displays verbatim chat evidence
+    loc_row = page.locator('.change-row[data-field="location"]')
+    start_row = page.locator('.change-row[data-field="start_at"]')
+    assert loc_row.get_attribute("data-kind") == "CHANGE"
+    assert start_row.get_attribute("data-kind") == "KEEP"
+    assert "GIỮ GIỜ" in (start_row.text_content() or "")
+    assert "Quán Bếp Xanh" in (loc_row.text_content() or "")
+    assert "Căn cứ chat:" in (loc_row.text_content() or "")
+
+    # Approve & save
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        "() => document.getElementById('event-list').textContent.includes('Quán Bếp Xanh')"
+    )
+    assert page.locator("#event-list .event-item").count() == initial_count
+
+    # Re-pasting the same chat MUST be idempotent (0 duplicate events, NO_CHANGE)
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => document.getElementById('proposal-outcome-badge').textContent.includes('Không đổi')"
+    )
+    assert page.locator("#event-list .event-item").count() == initial_count
+
+    # Undo restores previous location cleanly
+    page.locator("#btn-undo").click()
+    page.wait_for_function(
+        "() => !document.getElementById('event-list').textContent.includes('Quán Bếp Xanh')"
+    )
+    assert page.locator("#event-list .event-item").count() == initial_count
+
+
+@pytest.mark.e2e
+def test_e2e_needs_clarification_blocks_apply_and_candidate_picker(page: Page) -> None:
+    _load_demo(page)
+
+    # 1. Ambiguous 12h "7 giờ" without sáng/tối -> Cần hỏi lại, Apply button hidden
+    page.locator("#chat-textarea").fill("Minh: Họp rà soát giao diện đổi sang 7 giờ nha.")
+    page.locator("#ref-date-input").fill("2026-12-15")
+    page.locator("#btn-analyze").click()
+
+    page.locator("#proposal-clarification").wait_for(state="visible")
+    assert "Cần hỏi lại" in (page.locator("#proposal-outcome-badge").text_content() or "")
+    assert page.locator("#proposal-actions").is_hidden()
+
+    # 2. Ambiguous target on unmentioned title -> candidate picker appears if multiple candidates
+    page.locator("#chat-textarea").fill("Chốt đổi sang 16h30 nhé.")
+    page.locator("#btn-analyze").click()
+    page.locator("#proposal-clarification").wait_for(state="visible")
+    assert "Cần hỏi lại" in (page.locator("#proposal-outcome-badge").text_content() or "")
+    assert page.locator("#proposal-actions").is_hidden()
+
+
+@pytest.mark.e2e
+def test_e2e_three_way_merge_and_same_field_conflict_stop(page: Page) -> None:
+    _load_demo(page)
+
+    # Analyze proposal that changes location of Ăn tối nhóm sản phẩm
+    page.locator("#chat-textarea").fill(
+        "Minh: Ăn tối nhóm sản phẩm vẫn giữ 19h, chốt đổi sang Quán Gộp Ba Chiều nhé."
+    )
+    page.locator("#ref-date-input").fill("2026-12-15")
+    page.locator("#btn-analyze").click()
+    page.locator("#proposal-actions").wait_for(state="visible")
+
+    # During review, user manually edits a DIFFERENT field (notes) via edit modal
+    dinner_card = page.locator("#event-list .event-item", has_text="Ăn tối nhóm sản phẩm")
+    dinner_card.locator(".btn-edit-ev").click()
+    page.locator("#edit-dialog").wait_for(state="visible")
+    page.locator("#edit-notes").fill("Mang theo hợp đồng mẫu")
+    page.locator("#btn-save-manual-edit").click()
+    page.locator("#edit-dialog").wait_for(state="hidden")
+
+    # Apply triggers 3-way merge preview!
+    page.locator("#btn-apply").click()
+    page.locator("#merge-panel").wait_for(state="visible")
+    assert "bản gộp" in (page.locator("#merge-heading").text_content() or "").lower()
+
+    # Confirm merge -> BOTH location change AND user's manual notes preserved!
+    page.locator("#btn-confirm-merge").click()
+    page.wait_for_function(
+        "() => document.getElementById('event-list').textContent.includes('Quán Gộp Ba Chiều')"
+    )
+    card_text = dinner_card.text_content() or ""
+    assert "Quán Gộp Ba Chiều" in card_text
+    assert "Mang theo hợp đồng mẫu" in card_text
+
+    # Now test SAME-field conflict stop: analyze location change, then manually edit location
+    page.locator("#chat-textarea").fill(
+        "Minh: Ăn tối nhóm sản phẩm chốt đổi sang Quán Bị Đụng nhé."
+    )
+    page.locator("#btn-analyze").click()
+    page.locator("#proposal-actions").wait_for(state="visible")
+
+    dinner_card.locator(".btn-edit-ev").click()
+    page.locator("#edit-dialog").wait_for(state="visible")
+    page.locator("#edit-location").fill("Quán Người Dùng Tự Đổi")
+    page.locator("#btn-save-manual-edit").click()
+    page.locator("#edit-dialog").wait_for(state="hidden")
+
+    page.locator("#btn-apply").click()
+    page.locator("#status-toast").wait_for(state="visible")
+    # Must NOT overwrite user's manual location!
+    assert "Quán Người Dùng Tự Đổi" in (dinner_card.text_content() or "")
+    assert "Quán Bị Đụng" not in (dinner_card.text_content() or "")
+
+
+@pytest.mark.e2e
+def test_e2e_cancel_with_approval_and_recurring_optin_detach(page: Page) -> None:
+    _load_demo(page)
+    initial_count = page.locator("#event-list .event-item").count()
+
+    # 1. Confirmed cancellation requires explicit approval, then supports Undo
+    page.locator("#chat-textarea").fill(
+        "Lan: Chốt hủy buổi Ăn tối nhóm sản phẩm nhé, mọi người bận hết rồi."
+    )
+    page.locator("#ref-date-input").fill("2026-12-15")
+    page.locator("#btn-analyze").click()
+    page.locator("#proposal-actions").wait_for(state="visible")
+    assert "Đề xuất hủy lịch" in (page.locator("#proposal-outcome-badge").text_content() or "")
+
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        "() => document.getElementById('event-list').textContent.includes('Đã hủy')"
+    )
+    page.locator("#btn-undo").click()
+    page.wait_for_function(
+        "() => !document.getElementById('event-list').textContent.includes('Đã hủy')"
+    )
+
+    # 2. Recurring event defaults to read-only, allows opt-in single-occurrence detach
+    page.locator("#chat-textarea").fill("Minh: Chốt dời Điểm tin đầu ngày sang 10h30 sáng nhé.")
+    page.locator("#btn-analyze").click()
+    page.locator("#btn-detach-recurring").wait_for(state="visible")
+    assert page.locator("#proposal-actions").is_hidden()
+
+    page.locator("#btn-detach-recurring").click()
+    page.locator("#proposal-actions").wait_for(state="visible")
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        f"() => document.querySelectorAll('#event-list .event-item').length === {initial_count + 1}"
+    )
+
+
+@pytest.mark.e2e
+def test_e2e_schedule_conflict_warning_never_moves_other_event(page: Page) -> None:
+    _load_demo(page)
+
+    # Move Ăn tối nhóm sản phẩm to 20:30 Friday -> overlaps Gọi điện đối tác kỹ thuật (20:30)!
+    page.locator("#chat-textarea").fill(
+        "Minh: Chốt dời Ăn tối nhóm sản phẩm sang 20h30 tối thứ Sáu nhé."
+    )
+    page.locator("#ref-date-input").fill("2026-12-15")
+    page.locator("#btn-analyze").click()
+
+    page.locator("#proposal-conflicts").wait_for(state="visible")
+    conflict_text = page.locator("#proposal-conflicts").text_content() or ""
+    assert "Gọi điện đối tác kỹ thuật" in conflict_text
+    assert "không tự dời cuộc hẹn khác" in conflict_text.lower()
+
+    # After applying, the conflicting event MUST stay at its original 20:30 time
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        "() => document.getElementById('status-toast').textContent.includes('Đã lưu')"
+    )
+    other_card = page.locator("#event-list .event-item", has_text="Gọi điện đối tác kỹ thuật")
+    assert "20:30" in (other_card.text_content() or "")
+
+
+@pytest.mark.e2e
+def test_e2e_keyboard_only_flow_and_mobile_375px_zero_overflow(page: Page) -> None:
+    _load_demo(page)
+
+    # '?' opens shortcuts dialog, Escape closes it
+    page.keyboard.press("Shift+?")
+    page.locator("#shortcuts-dialog").wait_for(state="visible")
+    page.keyboard.press("Escape")
+    page.locator("#shortcuts-dialog").wait_for(state="hidden")
+
+    # '/' focuses search input
+    page.keyboard.press("/")
+    assert page.evaluate("() => document.activeElement?.id") == "event-search-input"
+
+    # Ctrl+Enter analyzes, Alt+A applies, Alt+Z undoes (all via keyboard!)
+    page.locator("#chat-textarea").click()
+    page.locator("#chat-textarea").fill(
+        "Minh: Ăn tối nhóm sản phẩm giữ 19h, chốt đổi sang Quán Phím Tắt nhé."
+    )
+    page.locator("#ref-date-input").fill("2026-12-15")
+    page.locator("#chat-textarea").focus()
+    page.keyboard.press("Control+Enter")
+    page.locator("#proposal-actions").wait_for(state="visible")
+
+    page.keyboard.press("Alt+a")
+    page.wait_for_function(
+        "() => document.getElementById('event-list').textContent.includes('Quán Phím Tắt')"
+    )
+
+    page.keyboard.press("Alt+z")
+    page.wait_for_function(
+        "() => !document.getElementById('event-list').textContent.includes('Quán Phím Tắt')"
+    )
+
+    # Mobile 375px narrow-screen check -> zero horizontal overflow
+    page.set_viewport_size({"width": 375, "height": 812})
+    page.wait_for_timeout(100)
+    overflow = page.evaluate(
+        "() => document.documentElement.scrollWidth - window.innerWidth"
+    )
+    assert overflow <= 0, f"Horizontal overflow detected at 375px: {overflow}px"

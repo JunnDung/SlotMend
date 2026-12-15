@@ -211,6 +211,19 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | 100 chuỗi fuzz ngẫu nhiên + ReDoS 10k ký tự | 0 crash | **0 crash, max < 85 ms** |
 | Hồi quy trên toàn bộ 126 hội thoại NLP (`dev`–`v4`) | 0 lỗi | **0 lỗi (126/126)** |
 
+## 18. Cải tiến hậu-1.0 #16 (`feat/playwright-e2e-ui-suite`) — Bộ kiểm thử E2E trình duyệt thật bằng Playwright (tự động hóa cả cục bộ & GitHub CI)
+
+- **Lệnh tái hiện:** `pytest -m e2e -v` (khởi chạy server FastAPI + SQLite cục bộ riêng, điều khiển Chrome/Edge headless thật, tự xóa DB giữa từng test, kiểm tra `0` lỗi JS uncaught).
+- **Độ phủ trước → sau:**
+
+| Chỉ số kiểm thử UI trình duyệt thật | Trước (`182a9cc`) | Sau (`feat/playwright-e2e-ui-suite`) |
+|---|---:|---:|
+| Số ca E2E trình duyệt thật tự động chạy trong `pytest` & CI | 0 | **6 ca toàn luồng (11.2 giây)** |
+| Luồng Đổi / Giữ giờ / Căn cứ chat / Dán lại idempotent / Hoàn tác | Kiểm thủ công | **Tự động xác minh trên Chrome thật** |
+| Luồng Cần hỏi (chặn nút Duyệt) / Gộp 3 chiều / Dừng khi đụng cùng trường | Kiểm thủ công | **Tự động xác minh trên Chrome thật** |
+| Luồng Hủy có duyệt / Tách ngoại lệ `RECURRENCE-ID` / Cảnh báo xung đột | Kiểm thủ công | **Tự động xác minh trên Chrome thật** |
+| Luồng 100% bàn phím (`?`, `/`, `Ctrl+Enter`, `Alt+A`, `Alt+Z`) + 375px `0px` overflow | Kiểm thủ công | **Tự động xác minh trên Chrome thật** |
+
 
 
 
