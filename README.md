@@ -20,7 +20,9 @@ SlotMend là tiện ích cá nhân chạy **cục bộ 100% trên localhost** gi
   - **Nhập ảnh chụp chat từ điện thoại (OCR cục bộ):** Kéo-thả hoặc chọn ảnh PNG/JPEG/WebP để OCR 100% trên máy qua Ollama Vision (`qwen3-vl:2b`, `127.0.0.1`); văn bản luôn hiện ra để người dùng duyệt trước khi phân tích.
   - Đề xuất dời ngày/giờ, đổi địa điểm, hủy cuộc hẹn không lặp, cập nhật nhắc việc tương đối riêng biệt (không đụng nhắc cố định), hoặc trả **Không đổi** / **Cần hỏi**.
   - **Ngoại lệ 1 buổi cho lịch lặp (tùy chọn tường minh):** Mặc định giữ chuỗi `RRULE` ở chế độ chỉ đọc; khi người dùng chủ động chọn tách ngoại lệ 1 buổi, tạo `RECURRENCE-ID` hợp chuẩn RFC 5545 mà không đụng chuỗi gốc.
-  - **Kết nối CalDAV tùy chọn (RFC 4791):** Đọc trước (mặc định chỉ đọc) → chỉ đẩy cập nhật khi bật quyền ghi tường minh và khóa lạc quan `If-Match` ETag (dừng an toàn khi HTTP `412`).
+  - **Kết nối lịch ngoài tùy chọn (CalDAV · Google Calendar v3 · Outlook / Microsoft Graph v1.0):** Đọc trước (mặc định chỉ đọc) → xem trước bảng diff từng trường → chỉ đẩy cập nhật khi bật quyền ghi tường minh và khóa lạc quan `If-Match` ETag (dừng an toàn khi HTTP `412`). Không lưu mật khẩu/token lên đĩa hay ghi vào log.
+  - **Nhắc việc cục bộ & Windows Toast tùy chọn:** Tự tính nhắc tương đối/cố định (hỗ trợ cả `RRULE`/`EXDATE`/`RECURRENCE-ID`/DST), chống báo trùng qua SQLite, có thể bật chạy nền bằng `--enable-reminders` (0 telemetry).
+  - **Sao lưu & khôi phục mã hóa cục bộ (`.smbak`):** Mã hóa có xác thực AES-256-GCM + PBKDF2-HMAC-SHA256 (`600,000` vòng), bảo toàn 100% lịch + lịch sử hoàn tác + liên kết lịch ngoài, khôi phục nguyên tử (sai mật khẩu hoặc hỏng tệp sẽ giữ nguyên dữ liệu cũ).
   - Duyệt từng trường, gộp 3 chiều khi có chỉnh sửa song song ở trường khác, dừng an toàn khi xung đột cùng trường, hoàn tác có kiểm tra bản sửa mới, chống trùng khi dán lại cùng hội thoại.
 - **Giới hạn & nguyên tắc giữ nguyên:**
   - Không tự đọc Zalo/email, không tự gửi tin, không telemetry, không gửi dữ liệu ra ngoài khi chưa có thao tác tường minh của người dùng.
@@ -71,14 +73,20 @@ Mở trình duyệt tại `http://127.0.0.1:8000` và bấm **Nạp dữ liệu 
 - `?`: Mở bảng hướng dẫn phím tắt
 - `Esc`: Đóng hộp thoại hoặc bảng xem trước bản gộp
 
-## Đóng gói file chạy độc lập Windows (không cần cài Python)
+## Đóng gói & cài đặt độc lập trên Windows (không cần Python, không cần quyền Admin)
 
 ```powershell
-# Tạo cả bản 1-file (18.67 MB) và bản portable khởi động nhanh (18.64 MB zip, khởi động ~1.8s, 0 giải nén ổ C:)
-.\scripts\build-windows-exe.ps1 -Mode both
+# Đóng gói bản portable khởi động nhanh (21.61 MB zip kèm AES-256-GCM, khởi động lạnh trung vị 1.63s, 0 giải nén ổ C:)
+.\scripts\build-windows-exe.ps1 -Mode onedir
 
-# Cài bản portable vào %LOCALAPPDATA%\SlotMend + tạo lối tắt Start Menu
+# Cài vào %LOCALAPPDATA%\SlotMend + Start Menu + Add/Remove Programs (không cần Admin)
 .\scripts\install-windows-portable.ps1
+
+# Tùy chọn bật tự khởi động nền localhost + nhắc việc cục bộ khi đăng nhập Windows (mặc định TẮT) & tạo lối tắt Desktop:
+.\scripts\install-windows-portable.ps1 -AutoStart -DesktopShortcut
+
+# Gỡ cài đặt an toàn (mặc định GIỮ NGUYÊN dữ liệu lịch tại %LOCALAPPDATA%\SlotMendData):
+.\scripts\uninstall-windows-portable.ps1
 ```
 
 ![Giao diện duyệt Đổi/Giữ/Cần hỏi của SlotMend (dữ liệu giả lập)](docs/assets/01-review-keep-vs-change.png)

@@ -69,7 +69,11 @@ from slotmend.integrations.providers import (
     push_remote_event,
 )
 from slotmend.ocr.vision_ocr import extract_chat_from_image, is_vision_ocr_available
-from slotmend.reminders.scheduler import compute_upcoming_reminders, notify_windows_toast
+from slotmend.reminders.scheduler import (
+    LocalReminderWorker,
+    compute_upcoming_reminders,
+    notify_windows_toast,
+)
 
 logger = logging.getLogger("slotmend.api")
 
@@ -86,19 +90,53 @@ WEB_DIR = _resolve_web_dir()
 DEFAULT_DB_PATH = Path("data") / "slotmend.db"
 
 
-def create_app(db_path: str | Path | None = None) -> FastAPI:
+def _default_db_path() -> Path:
+    if getattr(sys, "frozen", False):
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        if local_app_data:
+            return Path(local_app_data) / "SlotMendData" / "slotmend.db"
+    return DEFAULT_DB_PATH
+
+
+def create_app(
+    db_path: str | Path | None = None,
+    *,
+    enable_reminders: bool = False,
+    reminder_interval_seconds: float = 30.0,
+) -> FastAPI:
     resolved_db = Path(
         db_path
         or os.environ.get("SLOTMEND_DB_PATH")
-        or DEFAULT_DB_PATH
+        or _default_db_path()
     )
     store = CalendarStore(resolved_db)
 
+    reminder_worker: LocalReminderWorker | None = None
+    if enable_reminders:
+
+        def _dispatch_reminder(rem: ScheduledReminder) -> None:
+            if not store.mark_reminder_fired(rem.reminder_key, rem.event_id):
+                return
+            body = f"Sắp diễn ra trong {rem.offset_minutes} phút" + (
+                f" · {rem.location}" if rem.location else ""
+            )
+            notify_windows_toast(f"SlotMend: {rem.summary}", body)
+
+        reminder_worker = LocalReminderWorker(
+            events_provider=store.list_events,
+            notifier=_dispatch_reminder,
+            poll_interval_seconds=max(5.0, reminder_interval_seconds),
+        )
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        if reminder_worker is not None:
+            reminder_worker.start()
         try:
             yield
         finally:
+            if reminder_worker is not None:
+                reminder_worker.stop()
             store.close()
 
     app = FastAPI(
@@ -108,6 +146,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.state.store = store
+    app.state.reminder_worker = reminder_worker
 
     @app.middleware("http")
     async def privacy_safe_logging(request: Request, call_next: object) -> Response:

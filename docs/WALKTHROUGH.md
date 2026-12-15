@@ -55,12 +55,15 @@ flowchart LR
 ### Xem trước diff trường trước khi đẩy lên lịch ngoài (CalDAV · Google · Outlook)
 ![Xem trước diff trước khi đẩy lên Outlook/Microsoft Graph](assets/06-external-calendar-diff-preview.png)
 
-## 4. Đóng gói file chạy độc lập Windows (không cần cài Python)
+## 4. Đóng gói & cài đặt độc lập trên Windows (không cần Python, không cần Admin)
 
 ```powershell
-# Đóng gói cả bản 1-file (slotmend.exe) và bản khởi động nhanh (slotmend-windows-portable.zip)
-.\scripts\build-windows-exe.ps1 -Mode both
+# Đóng gói bản portable khởi động nhanh (21.61 MB zip kèm AES-256-GCM, khởi động trung vị ~1.63s)
+.\scripts\build-windows-exe.ps1 -Mode onedir
 
-# Cài bản portable vào %LOCALAPPDATA%\SlotMend và tạo lối tắt Start Menu (không cần quyền Admin)
-.\scripts\install-windows-portable.ps1
+# Cài bản portable vào %LOCALAPPDATA%\SlotMend (tùy chọn -AutoStart để bật chạy nền localhost + nhắc việc cục bộ, mặc định TẮT)
+.\scripts\install-windows-portable.ps1 [-AutoStart] [-DesktopShortcut]
+
+# Gỡ cài đặt (mặc định giữ nguyên dữ liệu lịch tại %LOCALAPPDATA%\SlotMendData)
+.\scripts\uninstall-windows-portable.ps1
 ```

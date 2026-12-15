@@ -1,0 +1,208 @@
+"""Windows standalone packaging benchmark & full HTTP smoke test (onedir bundle).
+
+Measures:
+- Bundle directory size, ZIP size, and file count (with cryptography AES-256-GCM bundled)
+- Cold-start latency to HTTP 200 /api/health across 3 fresh launches (min / median / max)
+- End-to-end frozen-binary smoke test: UI HTML, demo import, chat analyze+apply,
+  reminders API, AND encrypted .smbak AES-256-GCM export -> wipe -> restore!
+- Isolated sandbox install + uninstall script verification (zero Registry/Start Menu writes)
+"""
+
+from __future__ import annotations
+
+import json
+import socket
+import statistics
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def _measure_single_launch(exe_path: Path, db_path: Path, run_smoke: bool) -> tuple[float, dict[str, bool]]:
+    port = _free_port()
+    base = f"http://127.0.0.1:{port}"
+    t0 = time.perf_counter()
+    proc = subprocess.Popen(
+        [str(exe_path), "serve", "--host", "127.0.0.1", "--port", str(port), "--db-path", str(db_path)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    smoke_checks: dict[str, bool] = {}
+    try:
+        deadline = time.time() + 25.0
+        cold_ms = -1.0
+        with httpx.Client(trust_env=False, timeout=5.0) as client:
+            while time.time() < deadline:
+                if proc.poll() is not None:
+                    err = (proc.stderr.read() if proc.stderr else b"").decode("utf-8", errors="replace")
+                    raise RuntimeError(f"slotmend.exe exited early ({proc.returncode}): {err}")
+                try:
+                    r = client.get(f"{base}/api/health")
+                    if r.status_code == 200:
+                        cold_ms = round((time.perf_counter() - t0) * 1000, 1)
+                        break
+                except Exception:
+                    time.sleep(0.04)
+            if cold_ms < 0:
+                raise TimeoutError("slotmend.exe did not become healthy within 25s")
+
+            if run_smoke:
+                r_ui = client.get(f"{base}/")
+                smoke_checks["ui_html_200"] = r_ui.status_code == 200 and "SlotMend" in r_ui.text
+
+                r_demo = client.post(f"{base}/api/calendar/load-demo")
+                smoke_checks["load_demo_200"] = r_demo.status_code == 200 and r_demo.json()["imported_count"] >= 3
+
+                r_an = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": "Minh: Ăn tối nhóm sản phẩm giữ 19h đổi sang Quán Exe Smoke, nhắc rời nhà trước 30 phút nhé.",
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                prop = r_an.json()
+                r_ap = client.post(f"{base}/api/proposals/apply", json={"proposal_id": prop["proposal_id"]})
+                smoke_checks["analyze_and_apply"] = r_ap.status_code == 200 and r_ap.json()["status"] == "APPLIED"
+
+                r_rem = client.get(f"{base}/api/reminders/upcoming?within_minutes=14400")
+                smoke_checks["reminders_api"] = r_rem.status_code == 200 and isinstance(r_rem.json(), list)
+
+                # Prove cryptography AES-256-GCM + PBKDF2-600k works inside the frozen exe!
+                r_bak = client.post(f"{base}/api/backup/export", json={"passphrase": "FrozenExePassword#2026"})
+                bak_bytes = r_bak.content
+                smoke_checks["encrypted_backup_export"] = r_bak.status_code == 200 and len(bak_bytes) > 100
+
+                client.delete(f"{base}/api/calendar/wipe")
+                r_res = client.post(
+                    f"{base}/api/backup/restore",
+                    files={"file": ("slotmend-backup.smbak", bak_bytes, "application/octet-stream")},
+                    data={"passphrase": "FrozenExePassword#2026"},
+                )
+                evs = client.get(f"{base}/api/events").json()
+                smoke_checks["encrypted_backup_restore"] = (
+                    r_res.status_code == 200
+                    and any(e["location"] == "Quán Exe Smoke" for e in evs)
+                )
+        return cold_ms, smoke_checks
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
+
+
+def run_packaging_smoke(
+    bundle_dir: Path = Path("D:/temp/slotmend-exe/slotmend-portable"),
+    zip_path: Path = Path("D:/temp/slotmend-exe/slotmend-windows-portable.zip"),
+    runs: int = 3,
+) -> dict[str, Any]:
+    exe_path = bundle_dir / "slotmend.exe"
+    if not exe_path.exists():
+        raise FileNotFoundError(f"Missing standalone bundle: {exe_path}")
+
+    files = [p for p in bundle_dir.rglob("*") if p.is_file()]
+    dir_mb = round(sum(p.stat().st_size for p in files) / (1024 * 1024), 2)
+    zip_mb = round(zip_path.stat().st_size / (1024 * 1024), 2) if zip_path.exists() else 0.0
+
+    cold_starts: list[float] = []
+    smoke_checks: dict[str, bool] = {}
+    with tempfile.TemporaryDirectory(dir="D:/temp") as tmp:
+        for i in range(runs):
+            ms, checks = _measure_single_launch(
+                exe_path, Path(tmp) / f"smoke_{i}.db", run_smoke=(i == runs - 1)
+            )
+            cold_starts.append(ms)
+            if checks:
+                smoke_checks = checks
+
+        # Sandbox install + uninstall script test (zero registry / shortcut side effects)
+        sandbox_install = Path(tmp) / "installed_app"
+        sandbox_data = Path(tmp) / "user_data"
+        sandbox_data.mkdir(parents=True, exist_ok=True)
+        sentinel = sandbox_data / "keep_me.txt"
+        sentinel.write_text("user calendar safe", encoding="utf-8")
+
+        repo_root = Path(__file__).resolve().parent.parent
+        inst = subprocess.run(
+            [
+                "powershell.exe",
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                str(repo_root / "scripts" / "install-windows-portable.ps1"),
+                "-SourceDir",
+                str(bundle_dir),
+                "-InstallDir",
+                str(sandbox_install),
+                "-SkipShortcuts",
+                "-SkipRegistry",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        installed_ok = (
+            inst.returncode == 0
+            and (sandbox_install / "slotmend.exe").exists()
+            and (sandbox_install / "uninstall-slotmend.ps1").exists()
+        )
+
+        uninst = subprocess.run(
+            [
+                "powershell.exe",
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                str(sandbox_install / "uninstall-slotmend.ps1"),
+                "-InstallDir",
+                str(sandbox_install),
+                "-DataDir",
+                str(sandbox_data),
+                "-SkipShortcuts",
+                "-SkipRegistry",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        uninstalled_ok = (
+            uninst.returncode == 0
+            and not sandbox_install.exists()
+            and sentinel.exists()  # User data preserved by default!
+        )
+        smoke_checks["sandbox_install_script"] = installed_ok
+        smoke_checks["sandbox_uninstall_preserves_data"] = uninstalled_ok
+
+    return {
+        "bundle_dir_mb": dir_mb,
+        "zip_mb": zip_mb,
+        "file_count": len(files),
+        "cold_start_ms_runs": cold_starts,
+        "cold_start_ms_min": min(cold_starts),
+        "cold_start_ms_median": round(statistics.median(cold_starts), 1),
+        "cold_start_ms_max": max(cold_starts),
+        "smoke_checks": smoke_checks,
+        "all_passed": all(smoke_checks.values()),
+    }
+
+
+if __name__ == "__main__":
+    report = run_packaging_smoke()
+    print(json.dumps(report, indent=2, ensure_ascii=False))
+    if not report["all_passed"]:
+        raise SystemExit(1)
