@@ -56,8 +56,10 @@
     - Đạt **`12/12 (100%)`** ca tiêm lỗi giả lập (nâng cấp v0→v3, rollback migration lỗi không rò bảng tạm, phát hiện hỏng header/cắt cụt 50%/lật bit B-tree/lỗi khóa ngoại, chặn sai mật khẩu trước khi chạm DB, cách ly `.corrupt.<ts>` và thay thế nguyên tử với Hoàn tác chạy bình thường sau khôi phục).
 27. **[ĐÃ XONG] Phát hiện xung đột ngay khi nhập (`RRULE`/`EXDATE`/`RECURRENCE-ID`/DST), tìm kiếm tiếng Việt không dấu đa bộ lọc (`GET /api/events/search`) & thống kê lịch cục bộ (`GET /api/calendar/stats`) (`c80f6cf`):**
     - Đạt **`12/12 (100%)`** kịch bản (quét 50 sự kiện chỉ **`1.21 ms`**, `EXDATE`/`RECURRENCE-ID`/DST chính xác, 0 báo nhầm lịch đã hủy), thêm 5 nút lọc nhanh & ngăn thống kê trên UI giữ vững WCAG AA `14/14` và `0` lộ PII trong log.
-28. **[ĐÃ XONG] Nhật ký đẩy lịch ngoài & hoàn tác lịch ngoài khóa lạc quan `If-Match` ETag (`POST /api/integrations/push/rollback`, schema `v4_remote_push_audit`, 100% mock-tested):**
+28. **[ĐÃ XONG] Nhật ký đẩy lịch ngoài & hoàn tác lịch ngoài khóa lạc quan `If-Match` ETag (`POST /api/integrations/push/rollback`, schema `v4_remote_push_audit`, 100% mock-tested) (`9e247a5`):**
     - Khép kín vòng an toàn Đọc trước → Xem diff → Duyệt đẩy → Hoàn tác lịch ngoài trên cả 3 nhà cung cấp (`CalDAV`/`Google`/`Outlook`), đạt **`18/18 (100%)`** (từ `15/15`), chặn hoàn tác lặp & dừng an toàn `CONFLICT_STOPPED` khi HTTP `412`.
+29. **[ĐÃ XONG — ĐO & GIỮ BASELINE] Đối đầu thực tế mô hình cục bộ `qwen3:1.7b` (Ollama) vs `rules_engine` trên 78 hội thoại khó (`eval` + `v4_slang` + `v5_multistep`):**
+    - `qwen3:1.7b` chỉ đạt **`17/55 (30.9%)`** resolved, `14/23` timely_ask, `45/56` wrong_field (`~1,166 ms`/ca) so với `rules_engine` **`55/55 (100%)`**, `23/23` timely_ask, `0/47` wrong_field (`0.48 ms`/ca). Đúng nguyên tắc khoa học: **bỏ ý định đưa mô hình nhỏ lên mặc định**, giữ `rules_engine` làm mặc định và ghi đủ số liệu + 3 nhóm lỗi trong [docs/BENCHMARK_REPORT.md](BENCHMARK_REPORT.md).
 
 ## Còn mở cho giai đoạn tiếp theo
 
