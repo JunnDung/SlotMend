@@ -300,6 +300,18 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Kiểm thử smoke trực tiếp trên `slotmend.exe` (UI, demo, chat, nhắc việc, mã hóa/giải mã `.smbak`) | 5 mục cơ bản | **8/8 PASS** (gồm cả AES-256-GCM export → wipe → restore ngay trong `.exe` đóng băng) |
 | Cài đặt / gỡ cài đặt Windows user-level (0 quyền Admin, `-AutoStart` mặc định TẮT, giữ nguyên dữ liệu lịch khi gỡ) | Chỉ chép file + 1 lối tắt Start Menu | **Đầy đủ Add/Remove Programs (`HKCU`), `-AutoStart`, `-DesktopShortcut`, `uninstall-windows-portable.ps1` (PASS sandbox test)** |
 
+## 25. Cải tiến hậu-1.0 #23 (`feat/ocr-tier3-tesseract-and-benchmark`) — OCR cục bộ 3 tầng (`Ollama Vision` → `Tesseract vie+eng` → `Windows WinRT`) & bộ lọc nhiễu ảnh chụp di động
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_ocr_benchmark` (tạo 8 ảnh PNG hội thoại di động giả lập qua Playwright, 0 dữ liệu thật, đo trực tiếp trên Windows WinRT OCR cục bộ 0 MB tải thêm) và `pytest tests/test_local_ocr.py`.
+- **Kết quả đo trước → sau (8 ảnh chụp hội thoại giả lập, chế độ offline `winrt` không cần Ollama):**
+
+| Chỉ số | Trước (`0d1a7e9`) | Sau (`feat/ocr-tier3-tesseract-and-benchmark`) |
+|---|---:|---:|
+| Tỷ lệ ảnh trích xuất văn bản thành công (`ocr_extracted`) | 8/8 | **8/8 (100%, `~490 ms`/ảnh)** |
+| Tỷ lệ lỗi ký tự trung bình (`avg_cer`) so với hội thoại sạch | `0.6870` (nhiễu thanh trạng thái `09:41` & `Đã xem`) | **`0.1509` (giảm `4.55×` lỗi ký tự)** |
+| Khớp đề xuất đầu cuối SlotMend (`PROPOSE_UPDATE`/`CANCEL`/`CLARIFICATION`) | `3/8` (37.5%) | **`8/8` (100.0%)** |
+| Hỗ trợ OCR đa nền tảng khi thiếu Ollama (Linux/macOS/Windows) | Chỉ có Windows WinRT | **Thêm tầng 2 `Tesseract (vie+eng)` kèm thông báo fallback tiếng Việt rõ ràng khi chưa cài** |
+
 
 
 

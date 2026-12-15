@@ -191,7 +191,7 @@ def create_app(
         engine: str = "auto",
     ) -> OcrExtractResult:
         raw = await file.read()
-        selected = engine if engine in ("auto", "ollama", "winrt") else "auto"
+        selected = engine if engine in ("auto", "ollama", "tesseract", "winrt") else "auto"
         result = extract_chat_from_image(raw, engine=selected)
         logger.info(
             "ocr_extract ok=%s model=%s bytes=%d chars=%d",

@@ -44,8 +44,10 @@
     - Hỗ trợ đọc trước với quy đổi Windows TZID (`SE Asia Standard Time`, `Tokyo Standard Time`...), lọc HTML body an toàn, cô lập sự kiện cả ngày/lặp, xem trước diff, ghi ngược có duyệt (`PATCH` + `POST /cancel`) với khóa lạc quan `If-Match` (`412` dừng an toàn); đạt **`15/15`** ca trên 3 nhà cung cấp (từ `10/15`), 0 kết nối tài khoản thật, 0 lộ token trong log.
 21. **[ĐÃ XONG] Giao diện web cho Nhắc việc cục bộ, Sao lưu/Khôi phục mã hóa `.smbak` & Xem diff đẩy 3 nhà cung cấp lịch + 8 ca Playwright E2E + 14/14 WCAG 2.1 AA (`78c2fb0`):**
     - Đưa toàn bộ #18/#19/#20 lên giao diện một màn hình (ngăn thu gọn sạch sẽ), bổ sung 2 ca Playwright E2E trên Chrome thật (`6 → 8` ca), mở rộng kiểm định WCAG 2.1 AA lên **`14/14`** (`0` lỗi tương phản, `0` nút `< 36px`, `0px` tràn ngang ở `360px`), và bổ sung 2 ảnh chụp giao diện thật (dữ liệu giả) vào [docs/WALKTHROUGH.md](WALKTHROUGH.md).
-22. **[ĐÃ XONG] Trình cài đặt/gỡ cài đặt Windows user-level (`HKCU`), `-AutoStart` tùy chọn (`--enable-reminders`), loại trừ gói dev khỏi PyInstaller & kiểm chứng đóng băng `.exe`:**
+22. **[ĐÃ XONG] Trình cài đặt/gỡ cài đặt Windows user-level (`HKCU`), `-AutoStart` tùy chọn (`--enable-reminders`), loại trừ gói dev khỏi PyInstaller & kiểm chứng đóng băng `.exe` (`0d1a7e9`):**
     - Nâng cấp `install-windows-portable.ps1` (Add/Remove Programs `HKCU`, `-AutoStart` tùy chọn chạy nền không mở tab trình duyệt, `-DesktopShortcut`), thêm `uninstall-windows-portable.ps1` (mặc định giữ nguyên dữ liệu tại `%LOCALAPPDATA%\SlotMendData`), tách lưu DB của bản frozen ra `%LOCALAPPDATA%\SlotMendData\slotmend.db`; đo thực tế gói `onedir` (**`21.61 MB` zip**, khởi động lạnh trung vị **`1,626.3 ms`**, **8/8** smoke test PASS gồm cả AES-256-GCM `.smbak` trong `.exe`).
+23. **[ĐÃ XONG] OCR cục bộ 3 tầng (`Ollama Vision` → `Tesseract vie+eng` → `Windows WinRT`) + bộ lọc nhiễu ảnh chụp di động & benchmark 8 ảnh giả lập:**
+    - Bổ sung tầng 2 `Tesseract (vie+eng)` đa nền tảng (có thông báo fallback tiếng Việt rõ ràng khi thiếu `tesseract` hoặc gói `vie`), bộ lọc nhiễu thanh trạng thái/timestamp `Đã xem` và chuẩn hóa lỗi OCR Latin; nâng độ chính xác đề xuất đầu cuối từ **`3/8 → 8/8 (100%)`** và giảm CER trung bình **`4.55×`** (`0.6870 → 0.1509`) trên 8 ảnh giả lập (0 dữ liệu thật).
 
 ## Còn mở cho giai đoạn tiếp theo
 
