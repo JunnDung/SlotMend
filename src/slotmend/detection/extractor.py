@@ -36,7 +36,8 @@ EXPLICIT_DATE_RE = re.compile(
 )
 
 TIME_RE = re.compile(
-    r"(?<!\d)(\d{1,2})\s*(?:(?::|h|g|giờ|gio)\s*(\d{1,2})?|rưỡi|ruoi|r\b)\s*(sáng|sang|trưa|trua|chiều|chieu|tối|toi|đêm|dem|am|pm)?",
+    r"(?<!\d)(\d{1,2})\s*(?:(?::|h|g|giờ|gio)\s*(\d{1,2})?|rưỡi|ruoi|r\b)\s*"
+    r"(sáng|trưa|trua|chiều|chieu|tối|đêm|dem|am|pm|sang(?=\s*(?:[,.;!?\n]|$))|toi(?=\s*(?:[,.;!?\n]|$)))?",
     re.IGNORECASE,
 )
 
@@ -57,7 +58,6 @@ LOCATION_PATTERNS: list[re.Pattern[str]] = [
         r"([^.,;!?\n]+)",
         re.IGNORECASE,
     ),
-    re.compile(r"\b((?:quán|phòng|nhà\s*hàng|cafe|cà\s*phê|tiệm)\s+[^.,;!?\n]+)", re.IGNORECASE),
 ]
 
 TENTATIVE_MARKERS = (
@@ -116,7 +116,9 @@ CONFIRM_MARKERS = (
 )
 
 STANDALONE_CONFIRM_RE = re.compile(
-    r"^(?:ok|oke|okay|chốt|chot|đồng ý|dong y|nhất trí|vậy nhé|vậy nha|vậy đi|cứ vậy|duyệt|confirmed|chuẩn rồi|được nhé|được nha|đc nha|dc nha|đồng ý nhé|chốt vậy nha|chốt nhé|chốt nha|ok chốt|ok nha|ok nhé)[!.,\s]*$",
+    r"^(?:(?:ok|oke|okay|ừ|uh|vâng|dạ)\s*)?"
+    r"(?:ok|oke|okay|chốt|chot|đồng\s*ý|dong\s*y|nhất\s*trí|vậy|cứ\s*vậy|duyệt|confirmed|chuẩn\s*rồi|được|đc|dc)"
+    r"(?:\s+(?:vậy|chốt|chot|nhé|nha|nhá|đi|luôn|rồi|mọi\s*người))*[!.,\s]*$",
     re.IGNORECASE,
 )
 
@@ -157,7 +159,15 @@ DATE_SHIFT_TRIGGER_RE = re.compile(
 )
 
 LOCATION_TAIL_CLEAN_RE = re.compile(
-    r"\s*(?:\b(?:nhé|nha|nhá|đi|hen|ha|ạ|nhỉ|nha mọi người|mọi người|cho tiện|cho gần|cho mát|cho rộng|lúc\s+\d.*|vào\s+lúc.*|vào\s+thứ.*|nhưng.*|còn\s+giờ.*|nhớ\s+rời.*|nhắc\s+trước.*|rời\s+nhà.*))$",
+    r"\s*(?:\b(?:nhé|nha|nhá|đi|hen|ha|ạ|nhỉ|nha mọi người|mọi người|"
+    r"được không|được ko|đc ko|dc ko|có được không|thấy sao|nghĩ sao|"
+    r"cho tiện|cho gần|cho mát|cho rộng|lúc\s+\d.*|vào\s+lúc.*|vào\s+thứ.*|"
+    r"nhưng.*|còn\s+giờ.*|nhớ\s+rời.*|nhắc\s+trước.*|rời\s+nhà.*))$",
+    re.IGNORECASE,
+)
+
+VENUE_PREFIX_RE = re.compile(
+    r"^(?:quán|phòng|tiệm|nhà\s*hàng|cà\s*phê|cafe|tòa|sảnh|cơ\s*sở|bếp|sân|trung\s*tâm)\b",
     re.IGNORECASE,
 )
 
@@ -214,13 +224,13 @@ def _has_confirm_signal(text: str) -> bool:
 
 def _infer_period_from_context(text: str, match_start: int) -> str | None:
     window = text[max(0, match_start - 28) : min(len(text), match_start + 24)].lower()
-    if re.search(r"\b(?:tối|toi|đêm|dem|ăn\s*tối|an\s*toi)\b", window):
+    if re.search(r"\b(?:tối|buổi\s*tối|buoi\s*toi|đêm|buoi\s*dem|ăn\s*tối|an\s*toi)\b", window):
         return "evening"
-    if re.search(r"\b(?:chiều|chieu)\b", window):
+    if re.search(r"\b(?:chiều|buổi\s*chiều|buoi\s*chieu)\b", window):
         return "afternoon"
-    if re.search(r"\b(?:trưa|trua|ăn\s*trưa|an\s*trua)\b", window):
+    if re.search(r"\b(?:trưa|buổi\s*trưa|buoi\s*trua|ăn\s*trưa|an\s*trua)\b", window):
         return "noon"
-    if re.search(r"\b(?:sáng|sang|ăn\s*sáng|an\s*sang)\b", window):
+    if re.search(r"\b(?:sáng|buổi\s*sáng|buoi\s*sang|ăn\s*sáng|an\s*sang)\b", window):
         return "morning"
     return None
 
@@ -253,7 +263,11 @@ def _parse_times_in_text(text: str) -> list[tuple[int, int, bool, str, int]]:
             continue
 
         period_raw = (m.group(3) or "").lower()
-        explicit_24h = hour >= 13 or hour == 0 or (raw.startswith("0") and ":" in raw)
+        explicit_24h = (
+            hour >= 13
+            or hour == 0
+            or bool(re.match(r"^\d{2}:\d{2}$", raw))
+        )
         ambiguous = False
 
         if period_raw in ("tối", "toi", "đêm", "dem", "pm") or period_raw in ("chiều", "chieu"):
@@ -279,7 +293,10 @@ def _parse_times_in_text(text: str) -> list[tuple[int, int, bool, str, int]]:
 
 
 def _parse_date_in_segment(text: str) -> ExtractedDate | None:
-    m_exp = EXPLICIT_DATE_RE.search(text)
+    stripped = text.strip()
+    if VENUE_PREFIX_RE.match(stripped):
+        return None
+    m_exp = EXPLICIT_DATE_RE.search(stripped)
     if m_exp:
         day = int(m_exp.group(1))
         month = int(m_exp.group(2))
@@ -293,17 +310,17 @@ def _parse_date_in_segment(text: str) -> ExtractedDate | None:
                 raw_phrase=m_exp.group(0).strip(),
             )
 
-    low = text.lower()
+    low = stripped.lower()
     if re.search(r"\b(?:ngày\s*mốt|ngay\s*mot|ngày\s*kia|ngay\s*kia|\bmốt\b)\b", low):
         return ExtractedDate(kind="relative_days", offset_days=2, raw_phrase="ngày mốt")
-    if re.search(r"\b(?:ngày\s*mai|ngay\s*mai|\bmai\b)\b", low):
+    if re.search(r"\b(?:ngày\s*mai|ngay\s*mai)\b", low) or re.match(r"^mai\b", stripped):
         return ExtractedDate(kind="relative_days", offset_days=1, raw_phrase="ngày mai")
     if re.search(r"\b(?:hôm\s*nay|hom\s*nay)\b", low):
         return ExtractedDate(kind="relative_days", offset_days=0, raw_phrase="hôm nay")
 
     next_week = bool(re.search(r"\b(?:tuần\s*sau|tuan\s*sau|tuần\s*tới|tuan\s*toi)\b", low))
     for pat, wd in WEEKDAY_PATTERNS:
-        m_wd = pat.search(text)
+        m_wd = pat.search(stripped)
         if m_wd:
             return ExtractedDate(
                 kind="weekday",

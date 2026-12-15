@@ -1,0 +1,63 @@
+# SlotMend v1.0 — Báo cáo đo chất lượng trích xuất hội thoại tiếng Việt (M2)
+
+## 1. Thiết lập tập đo & quy tắc chống rò rỉ dữ liệu
+
+- **Tổng số hội thoại:** **60 hội thoại tiếng Việt hoàn toàn giả lập tự soạn** (`benchmarks/dataset.json`, tạo từ `benchmarks/dataset.py`). Không chứa tin nhắn thật, tên người thật, địa chỉ thật hay đường dẫn cá nhân.
+- **Tách tập theo họ kịch bản (`family_id`):**
+  - **Tập chỉnh (`dev`):** 30 hội thoại thuộc 10 họ kịch bản (`dev_fam_01` .. `dev_fam_10`).
+  - **Tập đo độc lập (`eval`):** 30 hội thoại thuộc 10 họ kịch bản hoàn toàn tách biệt (`eval_fam_01` .. `eval_fam_10`).
+  - Kiểm thử tự động `tests/test_benchmark_integrity.py` xác nhận 0% trùng lặp `family_id`, 0% trùng lặp `UID` và 0% trùng lặp tiêu đề sự kiện giữa `dev` và `eval`.
+- **Phạm vi tình huống:** hội thoại nhiều lượt, viết tắt tiếng Việt (`t4`, `t6`, `t7`, `cn`, `7r`, `ko`, `dc ko`), thăm dò chưa chốt, phủ định (`không hủy`, `giữ nguyên`), hai lượt xung đột chưa chốt, giờ 12h mơ hồ (`7 giờ`, `8 giờ`), nhiều lịch trùng tên, lịch lặp lại (`RRULE`), thiếu múi giờ/ngày mốc, nhắc việc tương đối và sự kiện không tồn tại trong lịch.
+
+## 2. Lệnh tái hiện
+
+```powershell
+# Chạy baseline + bộ quy tắc trên tập eval độc lập (không cần Ollama)
+python -m benchmarks.run_benchmark --split eval
+
+# Chạy kèm mô hình cục bộ Ollama (yêu cầu ollama serve đang chạy trên 127.0.0.1:11434)
+python -m benchmarks.run_benchmark --split eval --include-ollama
+```
+
+## 3. Kết quả đo trên tập `eval` độc lập (30 hội thoại)
+
+| Phương án | Chọn sai cuộc hẹn | Đổi sai trường | Hỏi đúng lúc | Ca đủ thông tin được giải quyết | Độ trễ TB (máy cục bộ) | Thời gian so với sửa tay |
+|---|---:|---:|---:|---:|---:|---|
+| `last_message_baseline` (chỉ đọc tin cuối) | 4/29 | 2/17 | 10/11 | 18/19 | 0.56 ms | Chưa đo (chưa có người dùng thật) |
+| **`rules_engine` (SlotMend mặc định)** | **1/29** | **1/17** | **10/11** | **19/19** | **0.26 ms** | Chưa đo (chưa có người dùng thật) |
+| `ollama_local` (`qwen3:1.7b` cục bộ, JSON có trích dẫn) | 1/29 | 16/17 | 5/11 | 4/19 | 1692.77 ms | Chưa đo (chưa có người dùng thật) |
+
+### Kết quả tham chiếu trên tập `dev` (30 hội thoại — trước và sau khi sửa 4 lỗi trên `dev`)
+
+| Thời điểm (`rules_engine` trên `dev`) | Chọn sai cuộc hẹn | Đổi sai trường | Hỏi đúng lúc | Ca đủ thông tin được giải quyết |
+|---|---:|---:|---:|---:|
+| Trước khi sửa (`dev` lần 1) | 0/28 | 5/17 | 11/11 | 14/19 |
+| Sau khi sửa 4 lỗi tổng quát từ `dev` | 0/28 | 0/16 | 11/11 | 19/19 |
+
+*(4 lỗi phát hiện trên `dev`: chữ `Mai` trong tên quán `Quán Nắng Mai` bị nhận nhầm là ngày mai; regex địa điểm không neo bắt nhầm tiêu đề sự kiện; định dạng 24h `HH:MM` hai chữ số như `10:00` bị gắn cờ mơ hồ 12h; câu chốt ngắn `Ok chốt nha` chưa xác nhận đề xuất lượt trước.)*
+
+## 4. Quyết định chọn chế độ mặc định & phân tích ca thất bại
+
+### Quyết định
+- **Giữ `rules_engine` làm chế độ mặc định của bản 1.0.**
+- Mô hình cục bộ `qwen3:1.7b` (`ollama_local`) **không thắng** bộ quy tắc trên tập đo độc lập (tỷ lệ giải quyết 4/19 so với 19/19, đổi sai trường 16/17 so với 1/17, chậm hơn ~6500 lần). Do đó, chế độ Ollama chỉ giữ ở dạng **tùy chọn chủ động** khi người dùng muốn thử nghiệm cục bộ, và tự động chuyển về `rules_fallback` có thông báo rõ khi thiếu Ollama.
+
+### Ghi nhận minh bạch các ca thất bại
+
+1. **`rules_engine` trên `eval` (1 ca thất bại: `eval_27` — `unknown_event_never_creates`):**
+   - Hội thoại: `"Phúc: Sáng Chủ Nhật đi dã ngoại hồ nước lúc 08:00 nha."` (không có sự kiện dã ngoại trong lịch).
+   - Nguyên nhân: Bộ chấm điểm ứng viên cộng `+1.5` điểm khi trùng thứ (`Chủ Nhật`) nên chọn nhầm sự kiện nhiễu `"Lấy đồ giặt ủi"` cũng vào Chủ Nhật dù không trùng từ khóa tiêu đề nào.
+   - Đánh giá: Giữ nguyên kết quả đo trung thực trên `eval` không chỉnh đè theo tập đo; ghi nhận vào hạng mục cải tiến độ chính xác bộ khớp sự kiện (yêu cầu có ít nhất một dấu hiệu ngữ nghĩa ngoài thứ trong tuần khi lịch có nhiều sự kiện).
+
+2. **`last_message_baseline` trên `eval` (4 ca thất bại: `eval_11`, `eval_26`, `eval_27`, `eval_30`):**
+   - Bỏ sót ngữ cảnh các lượt trước nên mất danh tính cuộc hẹn ở hội thoại nhiều lượt (`eval_11`, `eval_30`) và không hiểu câu chốt ngắn `"Đồng ý nhé"` ở lượt cuối (`eval_26`).
+
+3. **`ollama_local` (`qwen3:1.7b`) trên `eval` (21 ca thất bại):**
+   - Thường xuyên bỏ sót trường `location` hoặc `cancel` (trả về `NO_CHANGE` thay vì cập nhật/hủy: `eval_01`, `eval_02`, `eval_07`).
+   - Tự điền giá trị mặc định gây đổi sai trường (ví dụ điền `00:00` vào giờ hoặc tự sinh nhắc việc `30` phút ở `eval_04`, `eval_05`).
+   - Không gắn cờ `tentative_only` / `ambiguous_12h` / `conflict_question` ổn định (`eval_06`, `eval_09`, `eval_11`), chỉ đạt 5/11 ca hỏi đúng lúc.
+
+## 5. Lưu ý về thời gian thao tác so với sửa tay
+
+- Báo cáo chỉ đo **độ trễ xử lý của thuật toán** (`0.26 ms` cho quy tắc, `1692.77 ms` cho `qwen3:1.7b` trên GPU cục bộ).
+- **Chưa có số liệu thời gian thao tác thực tế từ người dùng so với sửa tay trên ứng dụng lịch.** Số liệu này cần thu thập ở bước thử nghiệm người dùng thật sau khi phát hành bản 1.0.

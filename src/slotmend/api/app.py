@@ -32,6 +32,7 @@ from slotmend.contracts import (
     UndoResult,
 )
 from slotmend.demo_data import DEMO_CHAT_PRESETS, load_demo_ics_bytes
+from slotmend.detection.llm_provider import is_ollama_available
 from slotmend.detection.pipeline import analyze_chat_against_calendar
 
 logger = logging.getLogger("slotmend.api")
@@ -86,7 +87,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             status="ok",
             version=__version__,
             local_only=True,
-            ollama_available=False,
+            ollama_available=is_ollama_available(),
             default_engine=EngineMode.RULES,
         )
 
