@@ -866,10 +866,26 @@ def build_validated_proposal(
             )
         )
 
-    # Relative reminder (kept strictly separate from fixed_reminders)
+    # Relative reminder tiers (kept strictly separate from fixed_reminders)
     if extraction.reminder_intent is not None:
         rem_ev = [extraction.reminder_intent.evidence] if extraction.reminder_intent.evidence else []
-        new_rem = extraction.reminder_intent.minutes_before
+        ri = extraction.reminder_intent
+        if ri.minutes_before is None:
+            new_rem: int | None = None
+            new_extras: list[int] = []
+        else:
+            all_new: set[int] = {ri.minutes_before, *ri.extra_minutes_before}
+            if ri.is_additive:
+                all_new.update(target.all_relative_reminders())
+            ordered = sorted(x for x in all_new if x > 0)
+            new_rem = ordered[0] if ordered else None
+            new_extras = sorted([x for x in ordered if x != new_rem], reverse=True)
+
+        old_extra_csv = ",".join(
+            str(m) for m in sorted({int(x) for x in target.extra_relative_reminders if int(x) > 0}, reverse=True)
+        )
+        new_extra_csv = ",".join(str(m) for m in new_extras)
+
         if new_rem != target.relative_reminder_minutes:
             display_after = (
                 f"Trước {new_rem} phút (không sửa nhắc cố định)"
@@ -908,6 +924,28 @@ def build_validated_proposal(
                     display_after=f"Trước {target.relative_reminder_minutes} phút",
                     evidence=rem_ev,
                     reason="Nhắc việc tương đối đã giống như đề xuất.",
+                )
+            )
+
+        if new_extra_csv != old_extra_csv:
+            field_changes.append(
+                FieldChange(
+                    field="extra_relative_reminders_csv",
+                    kind=FieldKind.CHANGE,
+                    before=old_extra_csv,
+                    after=new_extra_csv,
+                    display_before=(
+                        ", ".join(f"Trước {x} phút" for x in old_extra_csv.split(",") if x)
+                        if old_extra_csv
+                        else "(Chưa có tầng nhắc bổ sung)"
+                    ),
+                    display_after=(
+                        ", ".join(f"Trước {x} phút" for x in new_extra_csv.split(",") if x)
+                        if new_extra_csv
+                        else "(Đã tắt các tầng nhắc bổ sung)"
+                    ),
+                    evidence=rem_ev,
+                    reason="Cập nhật các tầng nhắc tương đối bổ sung (không sửa nhắc cố định).",
                 )
             )
 

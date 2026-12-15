@@ -91,7 +91,8 @@ def compute_upcoming_reminders(
     for ev in events:
         if ev.status == EventStatus.CANCELLED:
             continue
-        if ev.relative_reminder_minutes is None and not ev.fixed_reminders:
+        rel_offsets = ev.all_relative_reminders()
+        if not rel_offsets and not ev.fixed_reminders:
             continue
 
         occurrences = expand_event_occurrences(
@@ -102,39 +103,38 @@ def compute_upcoming_reminders(
         )
         for occ_start, _occ_end in occurrences:
             occ_iso = occ_start.isoformat()
-            # 1. Relative reminder (e.g., "rời nhà trước 30 phút")
-            if ev.relative_reminder_minutes is not None:
-                key = f"{ev.uid}|{occ_iso}|RELATIVE|-{ev.relative_reminder_minutes}m"
+            # 1. Relative reminder tiers (e.g., -60m prep + -20m leave home) — each snoozed/dismissed independently!
+            for rel_mins in rel_offsets:
+                key = f"{ev.uid}|{occ_iso}|RELATIVE|-{rel_mins}m"
                 act = actions.get(key)
                 if act and act[0] == "DISMISSED":
-                    pass
-                else:
-                    fire_at = occ_start - timedelta(minutes=ev.relative_reminder_minutes)
-                    snoozed_until: str | None = None
-                    if act and act[0] == "SNOOZED" and act[1]:
-                        try:
-                            fire_at = datetime.fromisoformat(act[1])
-                            snoozed_until = act[1]
-                        except ValueError:
-                            snoozed_until = None
-                    if fire_low <= fire_at <= fire_high:
-                        secs = int(round((fire_at - now_aware).total_seconds()))
-                        reminders.append(
-                            ScheduledReminder(
-                                reminder_key=key,
-                                event_id=ev.id,
-                                event_uid=ev.uid,
-                                summary=ev.summary,
-                                location=ev.location,
-                                event_start_at=occ_iso,
-                                fire_at=fire_at.isoformat(),
-                                offset_minutes=ev.relative_reminder_minutes,
-                                kind="RELATIVE",
-                                seconds_until_fire=secs,
-                                already_fired=key in fired,
-                                snoozed_until=snoozed_until,
-                            )
+                    continue
+                fire_at = occ_start - timedelta(minutes=rel_mins)
+                snoozed_until: str | None = None
+                if act and act[0] == "SNOOZED" and act[1]:
+                    try:
+                        fire_at = datetime.fromisoformat(act[1])
+                        snoozed_until = act[1]
+                    except ValueError:
+                        snoozed_until = None
+                if fire_low <= fire_at <= fire_high:
+                    secs = int(round((fire_at - now_aware).total_seconds()))
+                    reminders.append(
+                        ScheduledReminder(
+                            reminder_key=key,
+                            event_id=ev.id,
+                            event_uid=ev.uid,
+                            summary=ev.summary,
+                            location=ev.location,
+                            event_start_at=occ_iso,
+                            fire_at=fire_at.isoformat(),
+                            offset_minutes=rel_mins,
+                            kind="RELATIVE",
+                            seconds_until_fire=secs,
+                            already_fired=key in fired,
+                            snoozed_until=snoozed_until,
                         )
+                    )
 
             # 2. Fixed reminders (read-only evaluation)
             for idx, fixed in enumerate(ev.fixed_reminders):
