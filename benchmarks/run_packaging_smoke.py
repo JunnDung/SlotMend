@@ -159,6 +159,36 @@ def _measure_single_launch(exe_path: Path, db_path: Path, run_smoke: bool) -> tu
                         and r_itip_ins.json()["outcome"] == "PROPOSE_UPDATE"
                     )
                 smoke_checks["itip_export_and_inspect_api"] = itip_ok
+
+                # Verify v8/v9 messy Vietnamese chat (quote + 'kém' idiom + emoji/sticker) & 7 demo presets inside frozen exe
+                r_pre = client.get(f"{base}/api/demo/presets")
+                r_v9 = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": (
+                            "> Minh: Ăn tối nhóm sản phẩm tối thứ Sáu 19h\n"
+                            "Lan: Chốt đổi sang 8h kém 15 tối tại Quán Hoa Mai nhé 🎉🍜\n"
+                            "Huy: [Sticker]\n"
+                            "An: ok chot"
+                        ),
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                v9_ok = False
+                if r_pre.status_code == 200 and len(r_pre.json()) >= 7 and r_v9.status_code == 200:
+                    p9 = r_v9.json()
+                    changed = {
+                        fc["field"]: str(fc["after"] or "")
+                        for fc in p9.get("field_changes", [])
+                        if fc.get("kind") == "CHANGE"
+                    }
+                    v9_ok = (
+                        p9.get("outcome") == "PROPOSE_UPDATE"
+                        and changed.get("start_at", "").startswith("2026-12-18T19:45")
+                        and changed.get("location") == "Quán Hoa Mai"
+                    )
+                smoke_checks["v9_messy_chat_and_presets_api"] = v9_ok
         return cold_ms, smoke_checks
     finally:
         proc.terminate()
