@@ -350,6 +350,18 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Phát hiện lỗi tệp DB thật (hỏng header, cắt cụt 50%, lật bit trang B-tree, mồ côi khóa ngoại) | Crash `sqlite3.DatabaseError` | **4/4 loại lỗi phát hiện sạch qua `GET /api/storage/integrity` (`healthy=False`)** |
 | Khôi phục DB hỏng từ `.smbak` (`POST /api/storage/recover-from-backup`) | Chưa có | **Giải mã & kiểm toàn vẹn TRƯỚC khi chạm DB gốc, cách ly tệp hỏng (`.corrupt.<ts>`), thay nguyên tử, Hoàn tác hoạt động ngay sau khôi phục, 0 lộ mật khẩu/PII trong log** |
 
+## 29. Cải tiến hậu-1.0 #27 (`feat/import-conflict-diagnostics-and-analytics`) — Phát hiện xung đột lịch ngay khi nhập (`RRULE`/`EXDATE`/`RECURRENCE-ID`/DST), tìm kiếm không dấu đa bộ lọc & thống kê lịch cục bộ
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_analytics_benchmark` và `pytest tests/test_calendar_analytics.py`.
+- **Kết quả đo trước → sau:**
+
+| Chỉ số | Trước (`42d8a6d`) | Sau (`feat/import-conflict-diagnostics-and-analytics`) |
+|---|---:|---:|
+| Ma trận kiểm định xung đột khi nhập + tìm kiếm không dấu + thống kê (`12` ca) | Chưa có (`0/12`) | **`12/12 (100%, 207 ms tổng)`** |
+| Quét xung đột sweep-line 50 sự kiện (có khai triển `RRULE`/`EXDATE`/`RECURRENCE-ID`/DST) | Chưa có | **`1.21 ms`**, 0 báo nhầm khi có `EXDATE` hoặc sự kiện `CANCELLED` |
+| Tìm kiếm tiếng Việt không dấu (`GET /api/events/search`) & bộ lọc nhanh UI (`Hiệu lực`/`Có nhắc`/`Lặp lại`/`Đã hủy`) | Chỉ khớp chuỗi có dấu trên trình duyệt | **Khớp cả không dấu + 6 tham số lọc API + 5 nút lọc nhanh UI (WCAG AA `14/14`, `0px` tràn ngang)** |
+| Thống kê lịch cục bộ (`GET /api/calendar/stats` + ngăn UI) | Chưa có | **Tổng giờ hẹn, ngày bận nhất, đếm sự kiện thiếu múi giờ gốc & danh sách cặp trùng giờ (0 lộ PII trong log)** |
+
 
 
 

@@ -2,8 +2,10 @@ const state = {
   events: [],
   revisions: [],
   reminders: [],
+  stats: null,
   presets: [],
   searchQuery: "",
+  activeFilter: "all",
   currentProposal: null,
   lastAnalyzePayload: null,
   lastShortcutsTrigger: null,
@@ -78,6 +80,15 @@ function showToast(msg) {
   el.classList.remove("hidden");
 }
 
+function foldVietnamese(text) {
+  return String(text ?? "")
+    .replaceAll("đ", "d")
+    .replaceAll("Đ", "D")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
 function showImportReport(res) {
   const el = $("import-report");
   const parts = [
@@ -91,6 +102,9 @@ function showImportReport(res) {
   if (res.malformed_count > 0) {
     parts.push(`Lỗi định dạng: ${res.malformed_count}`);
   }
+  if (res.import_conflicts && res.import_conflicts.length > 0) {
+    parts.push(`Xung đột sẵn có: ${res.import_conflicts.length}`);
+  }
   let html = `<strong>Kết quả nhập lịch:</strong> ${escapeHtml(parts.join(" · "))}`;
   if (res.issues && res.issues.length > 0) {
     html += "<ul>";
@@ -98,6 +112,13 @@ function showImportReport(res) {
       html += `<li>[${escapeHtml(iss.kind)}] ${escapeHtml(iss.summary || iss.uid || "Tệp")}: ${escapeHtml(iss.message)}</li>`;
     }
     html += "</ul>";
+  }
+  if (res.import_conflicts && res.import_conflicts.length > 0) {
+    html += `<div class="event-meta"><strong>Cảnh báo xung đột sau khi nhập (không tự dời lịch):</strong><ul>`;
+    for (const c of res.import_conflicts) {
+      html += `<li>${escapeHtml(c.message)}</li>`;
+    }
+    html += "</ul></div>";
   }
   el.innerHTML = html;
   el.classList.remove("hidden");
@@ -122,17 +143,53 @@ async function refreshHealth() {
 }
 
 async function refreshEventsAndRevisions() {
-  const [events, revisions, reminders] = await Promise.all([
+  const [events, revisions, reminders, stats] = await Promise.all([
     apiJson("/api/events"),
     apiJson("/api/revisions"),
     apiJson("/api/reminders/upcoming?within_minutes=14400").catch(() => []),
+    apiJson("/api/calendar/stats").catch(() => null),
   ]);
   state.events = events;
   state.revisions = revisions;
   state.reminders = Array.isArray(reminders) ? reminders : [];
+  state.stats = stats;
   renderEvents();
   renderRevisions();
   renderReminders();
+  renderStats();
+}
+
+function renderStats() {
+  const countEl = $("stats-conflict-count");
+  const bodyEl = $("stats-body");
+  if (!countEl || !bodyEl) return;
+  const s = state.stats;
+  if (!s || s.total_events === 0) {
+    countEl.textContent = "0";
+    bodyEl.innerHTML = `<p class="event-meta">Chưa có dữ liệu lịch để thống kê.</p>`;
+    return;
+  }
+  countEl.textContent = String(s.conflict_count || 0);
+  const conflictHtml =
+    s.conflict_pairs && s.conflict_pairs.length > 0
+      ? `<div class="alert alert-danger"><strong>Phát hiện ${s.conflict_pairs.length} cặp lịch trùng giờ:</strong><ul>` +
+        s.conflict_pairs.map((c) => `<li>${escapeHtml(c.message)}</li>`).join("") +
+        `</ul></div>`
+      : `<p class="event-meta">Không phát hiện cặp sự kiện trùng giờ nào.</p>`;
+  const tzWarn =
+    s.floating_timezone_events > 0
+      ? `<p class="event-meta">Lưu ý: có ${s.floating_timezone_events} sự kiện thiếu múi giờ gốc (floating).</p>`
+      : "";
+  bodyEl.innerHTML = `
+    <div class="stats-grid">
+      <div class="stat-card"><div class="stat-value">${s.active_events}/${s.total_events}</div><div class="stat-label">Hiệu lực / Tổng</div></div>
+      <div class="stat-card"><div class="stat-value">${s.total_scheduled_hours}h</div><div class="stat-label">Tổng giờ hẹn</div></div>
+      <div class="stat-card"><div class="stat-value">${s.events_with_reminders}</div><div class="stat-label">Có nhắc việc</div></div>
+      <div class="stat-card"><div class="stat-value">${escapeHtml(s.busiest_weekday || "—")}</div><div class="stat-label">Ngày bận nhất</div></div>
+    </div>
+    ${tzWarn}
+    ${conflictHtml}
+  `;
 }
 
 function renderReminders() {
@@ -174,19 +231,28 @@ function renderEvents() {
     list.innerHTML = `<li class="empty-state">Chưa có lịch. Hãy nhập tệp .ics cục bộ hoặc bấm "Nạp dữ liệu mẫu".</li>`;
     return;
   }
-  const q = state.searchQuery.trim().toLowerCase();
-  const visible = q
-    ? state.events.filter(
-        (ev) =>
-          (ev.summary || "").toLowerCase().includes(q) ||
-          (ev.location || "").toLowerCase().includes(q) ||
-          (ev.notes || "").toLowerCase().includes(q)
-      )
-    : state.events;
+  const q = foldVietnamese(state.searchQuery.trim());
+  const visible = state.events.filter((ev) => {
+    if (state.activeFilter === "active" && ev.status === "CANCELLED") return false;
+    if (state.activeFilter === "cancelled" && ev.status !== "CANCELLED") return false;
+    if (state.activeFilter === "recurring" && !ev.is_recurring) return false;
+    if (state.activeFilter === "reminder") {
+      const hasRem =
+        (ev.relative_reminder_minutes !== null && ev.relative_reminder_minutes !== undefined) ||
+        (ev.fixed_reminders && ev.fixed_reminders.length > 0);
+      if (!hasRem) return false;
+    }
+    if (q) {
+      const hay = foldVietnamese(`${ev.summary || ""} ${ev.location || ""} ${ev.notes || ""}`);
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
 
-  statusEl.textContent = q
-    ? `Hiển thị ${visible.length}/${state.events.length} cuộc hẹn khớp bộ lọc`
-    : `Tổng cộng ${state.events.length} cuộc hẹn`;
+  statusEl.textContent =
+    q || state.activeFilter !== "all"
+      ? `Hiển thị ${visible.length}/${state.events.length} cuộc hẹn khớp bộ lọc`
+      : `Tổng cộng ${state.events.length} cuộc hẹn`;
 
   if (!visible.length) {
     list.innerHTML = `<li class="empty-state">Không có cuộc hẹn nào khớp từ khóa "${escapeHtml(state.searchQuery)}".</li>`;
@@ -654,11 +720,23 @@ function wireEvents() {
     }
   });
 
-  // Event search filter
+  // Event search filter & facet chips
   $("event-search-input").addEventListener("input", (e) => {
     state.searchQuery = e.target.value || "";
     renderEvents();
   });
+
+  for (const chip of document.querySelectorAll(".filter-chip")) {
+    chip.addEventListener("click", () => {
+      state.activeFilter = chip.dataset.filter || "all";
+      for (const other of document.querySelectorAll(".filter-chip")) {
+        const active = other === chip;
+        other.classList.toggle("is-active", active);
+        other.setAttribute("aria-pressed", active ? "true" : "false");
+      }
+      renderEvents();
+    });
+  }
 
   // Keyboard shortcuts help dialog with deterministic focus restoration
   function openShortcutsDialog(triggerEl) {
