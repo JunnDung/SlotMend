@@ -66,6 +66,7 @@ from slotmend.contracts import (
     FreeSlotsResult,
     HealthResponse,
     ImportResult,
+    MultiEventAnalysisResult,
     MultiFormatExportResult,
     OcrExtractResult,
     Proposal,
@@ -95,6 +96,7 @@ from slotmend.contracts import (
 )
 from slotmend.demo_data import DEMO_CHAT_PRESETS, load_demo_ics_bytes
 from slotmend.detection.llm_provider import is_ollama_available
+from slotmend.detection.multi_event import analyze_multi_event_chat
 from slotmend.detection.pipeline import analyze_chat_against_calendar
 from slotmend.integrations.caldav_client import pull_caldav_calendar, push_event_to_caldav
 from slotmend.integrations.providers import (
@@ -433,6 +435,20 @@ def create_app(
             len(proposal.conflicts),
         )
         return proposal
+
+    @app.post("/api/proposals/analyze-batch", response_model=MultiEventAnalysisResult)
+    def analyze_chat_batch(req: AnalyzeChatRequest) -> MultiEventAnalysisResult:
+        events = store.list_events()
+        result = analyze_multi_event_chat(req, events)
+        for prop in result.proposals:
+            store.save_proposal(prop)
+        logger.info(
+            "proposal_analyze_batch is_multi=%s count=%d outcomes=%s",
+            result.is_multi_event,
+            len(result.proposals),
+            ",".join(p.outcome.value for p in result.proposals),
+        )
+        return result
 
     @app.post("/api/proposals/apply", response_model=ApplyProposalResult)
     def apply_proposal(req: ApplyProposalRequest) -> ApplyProposalResult:

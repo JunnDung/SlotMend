@@ -133,7 +133,7 @@ LOCATION_PATTERNS: list[re.Pattern[str]] = [
         r"(?:dời|zời|doi)\s*(?:quán|quan|địa\s*điểm|dia\s*diem|chỗ|chổ|cho|phòng|phong)\s*(?:sang|qua|về|ve)|"
         r"(?:quay\s*lại|quay\s*lai|trở\s*lại|tro\s*lai|về\s*lại|ve\s*lai)\s+|"
         r"(?:qua|sang)\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|sảnh|sanh|cơ\s*sở)|"
-        r"(?:\d{1,2}\s*(?::|h|g|\/)\s*\d{0,2}\s*(?:trưa|sáng|chiều|tối)?\s*(?:ngày\s*\d{1,2}/\d{1,2})?\s+)(?:ở|tại|tai)\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|sảnh|sanh|cơ\s*sở)|"
+        r"(?:\d{1,2}(?::|h|g|\/)\d{0,2}\s*(?:trưa|sáng|chiều|tối)?\s*(?:ngày\s*\d{1,2}/\d{1,2})?\s+)(?:ở|tại|tai)\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|sảnh|sanh|cơ\s*sở)|"
         r"(?:gặp|gap)\s*(?:nhau\s*)?(?:ở|tại|tai)|(?:họp|hop)\s*(?:ở|tại|tai)|(?:ăn|an)\s*(?:ở|tại|tai)|"
         r"(?:địa\s*điểm|dia\s*diem)\s*(?:mới\s*|moi\s*)?(?:là|la|:))\s*"
         r"([^.,;!?\n]+)",
@@ -501,6 +501,14 @@ def _clean_location(raw_loc: str) -> str:
         loc,
         re.IGNORECASE,
     ):
+        m_inner = re.search(
+            r"\b(?:ở|tại|tai)\s+((?:quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|"
+            r"cà\s*phê|ca\s*phe|cafe|tòa|toa|sảnh|sanh|cơ\s*sở)\b.+)$",
+            loc,
+            re.IGNORECASE,
+        )
+        if m_inner:
+            return m_inner.group(1).strip(" ,;:-")
         return ""
     return loc
 
