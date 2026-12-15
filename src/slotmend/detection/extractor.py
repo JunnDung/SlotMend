@@ -835,7 +835,13 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
                 if ed is not None:
                     # Guard: if sentence is "tối thứ Sáu giữ 19h đổi quán...", "thứ Sáu" is context not a shift
                     is_explicit_date_shift = bool(
-                        re.search(r"\b(?:dời|zời|chuyển|đổi\s*(?:ngày|sang|qua)|lùi|đẩy)\b", text, re.IGNORECASE)
+                        re.search(
+                            r"\b(?:dời|zời|chuyển|chuyen|"
+                            r"(?:đổi|doi)\s*(?:ngày|ngay|sang|qua|lịch|lich|buổi|buoi|cuộc\s*họp|cuoc\s*hop|hẹn|hen|kèo|keo)|"
+                            r"lùi|lui|đẩy|day)\b",
+                            text,
+                            re.IGNORECASE,
+                        )
                     ) or (
                         ed.kind == "weekday"
                         and extraction.referenced_weekday is not None

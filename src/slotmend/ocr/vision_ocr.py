@@ -1,9 +1,10 @@
-"""Local-only Vietnamese chat screenshot OCR:
-1) Primary: Local Ollama Vision (default: qwen3-vl:2b on 127.0.0.1:11434) with smart empty-content retry.
-2) Zero-download offline fallback (Windows): Built-in Windows WinRT OcrEngine (100% local, zero cloud calls).
+"""Local-only Vietnamese chat screenshot OCR (3-tier offline pipeline):
+1) Tier 1: Local Ollama Vision (default: qwen3-vl:2b on 127.0.0.1:11434) with smart empty-content retry.
+2) Tier 2: Local Tesseract OCR CLI (`vie+eng` when installed; cross-platform Linux/macOS/Windows).
+3) Tier 3: Zero-download offline Windows WinRT OcrEngine (100% local, zero cloud calls).
 
 Privacy invariants:
-- Connects ONLY to localhost (127.0.0.1 / localhost / [::1]) or local Windows OS WinRT API.
+- Connects ONLY to localhost (127.0.0.1 / localhost / [::1]) or local OS binaries/WinRT API.
 - Never sends images to external servers; never logs image contents or extracted chat text.
 - Never mutates calendar directly; returns transcribed text for mandatory user review.
 """
@@ -13,6 +14,7 @@ from __future__ import annotations
 import base64
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -117,6 +119,43 @@ def is_winrt_ocr_available() -> bool:
     return sys.platform == "win32"
 
 
+def find_tesseract_executable() -> str | None:
+    override = os.environ.get("SLOTMEND_TESSERACT_PATH", "").strip()
+    if override and Path(override).is_file():
+        return override
+    return shutil.which("tesseract")
+
+
+def get_tesseract_languages(exe: str | None = None) -> set[str]:
+    binary = exe or find_tesseract_executable()
+    if not binary:
+        return set()
+    try:
+        proc = subprocess.run(
+            [binary, "--list-langs"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=5.0,
+            check=False,
+        )
+        if proc.returncode != 0:
+            return set()
+        langs: set[str] = set()
+        for line in proc.stdout.splitlines():
+            tok = line.strip().lower()
+            if tok and not tok.startswith("list of available"):
+                langs.add(tok)
+        return langs
+    except Exception:
+        return set()
+
+
+def is_tesseract_available() -> bool:
+    return find_tesseract_executable() is not None
+
+
 def is_vision_ocr_available(timeout_s: float = 0.5) -> bool:
     url, model = get_ocr_config()
     try:
@@ -132,7 +171,61 @@ def is_vision_ocr_available(timeout_s: float = 0.5) -> bool:
                     return True
     except Exception:
         pass
-    return is_winrt_ocr_available()
+    return is_tesseract_available() or is_winrt_ocr_available()
+
+
+_SPEAKER_LINE_RE = re.compile(
+    r"^(?!\d{1,2}:\d{2}\b)(?=[A-Za-zÀ-ỹ0-9_.\- ]*[A-Za-zÀ-ỹ])[A-Za-zÀ-ỹ0-9_.\- ]{1,24}\s*:\s*\S"
+)
+_MOBILE_META_LINE_RE = re.compile(
+    r"^\d{1,2}:\d{2}\s*(?:[·•.\-]\s*)?(?:(?:đã|da|dä|đä|dã)\s*)?(?:xem|gửi|gui|nhận|nhan|seen|sent|delivered)?\s*$",
+    re.IGNORECASE,
+)
+_STATUS_BAR_LINE_RE = re.compile(
+    r"^\d{1,2}:\d{2}\s+(?:5g|4g|lte|wi-?fi|\d{1,3}%|[A-Za-zÀ-ỹ0-9\s%]{1,36})$",
+    re.IGNORECASE,
+)
+_NON_VN_OCR_DIACRITIC_TABLE = str.maketrans(
+    {
+        "ä": "a",
+        "å": "a",
+        "Ä": "A",
+        "Å": "A",
+        "ö": "o",
+        "Ö": "O",
+        "ü": "u",
+        "Ü": "U",
+        "ë": "e",
+        "Ë": "E",
+        "ï": "i",
+        "Ï": "I",
+        "ñ": "n",
+        "Ñ": "N",
+    }
+)
+_OCR_GLITCH_REPLACEMENTS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"\b0k\b", re.IGNORECASE), "Ok"),
+    (re.compile(r"\bnh6m\b", re.IGNORECASE), "nhóm"),
+    (re.compile(r"\bd6i\b", re.IGNORECASE), "đổi"),
+    (re.compile(r"\bddi\s+(?=sang\b|qua\b|về\b|ve\b|quán\b|quan\b|lịch\b|lich\b|buổi\b|buoi\b|budi\b|giờ\b|gio\b|gid\b)", re.IGNORECASE), "đổi "),
+    (re.compile(r"\bddi\s+(?=budi\b|buoi\b|buổi\b|họp\b|hop\b)", re.IGNORECASE), "dời "),
+    (re.compile(r"\b(?:ch[oóố]t\s+)?[Il1]di\s+(?:l[aạ]i\s+)?(?=\d)", re.IGNORECASE), "chốt lùi lại "),
+    (re.compile(r"\b[Il1]di\s+l[aạ]i\b", re.IGNORECASE), "lùi lại"),
+    (re.compile(r"\btrd[do]c\b", re.IGNORECASE), "trước"),
+    (re.compile(r"\bbudi\b", re.IGNORECASE), "buổi"),
+    (re.compile(r"\brdi\s+nha\b", re.IGNORECASE), "rời nhà"),
+    (re.compile(r"(\d{1,2})\s*gid\b", re.IGNORECASE), r"\1 giờ"),
+    (re.compile(r"\bch6t\b", re.IGNORECASE), "chốt"),
+    (re.compile(r"\bh6p\b", re.IGNORECASE), "họp"),
+    (re.compile(r"\bt6i\b", re.IGNORECASE), "tối"),
+]
+
+
+def _normalize_latin_ocr_glitches(text: str) -> str:
+    out = text.translate(_NON_VN_OCR_DIACRITIC_TABLE)
+    for pat, repl in _OCR_GLITCH_REPLACEMENTS:
+        out = pat.sub(repl, out)
+    return out
 
 
 def _clean_ocr_text(raw: str) -> str:
@@ -143,19 +236,117 @@ def _clean_ocr_text(raw: str) -> str:
     return "\n".join(lines)
 
 
-def _merge_wrapped_chat_lines(lines: list[str]) -> str:
-    """Re-join soft-wrapped lines inside phone chat bubbles into clean speaker turns."""
-    merged: list[str] = []
-    speaker_start = re.compile(r"^[A-Za-zÀ-ỹ0-9_.\- ]{1,24}\s*:")
+def _merge_wrapped_chat_lines(lines: list[str], *, strip_mobile_chrome: bool = True) -> str:
+    """Filter mobile status-bar/read-receipt chrome and re-join wrapped chat bubbles."""
+    filtered: list[str] = []
+    has_speaker_lines = any(_SPEAKER_LINE_RE.match(ln.strip()) for ln in lines)
+    seen_first_speaker = False
+
     for raw in lines:
         line = raw.strip()
         if not line:
             continue
-        if not merged or speaker_start.match(line):
-            merged.append(line)
+        if strip_mobile_chrome:
+            if _MOBILE_META_LINE_RE.match(line):
+                continue
+            if has_speaker_lines and not seen_first_speaker:
+                if _SPEAKER_LINE_RE.match(line):
+                    seen_first_speaker = True
+                elif _STATUS_BAR_LINE_RE.match(line) or len(line.split()) <= 5:
+                    # Skip top phone status bar & chat room title header before first speaker turn
+                    continue
+        if not filtered or _SPEAKER_LINE_RE.match(line):
+            filtered.append(line)
         else:
-            merged[-1] = f"{merged[-1]} {line}"
-    return "\n".join(merged)
+            filtered[-1] = f"{filtered[-1]} {line}"
+
+    joined = "\n".join(filtered)
+    return _normalize_latin_ocr_glitches(joined)
+
+
+def extract_chat_with_tesseract_ocr(
+    image_bytes: bytes,
+    timeout_s: float = 15.0,
+) -> OcrExtractResult:
+    """Cross-platform local Tesseract OCR (`vie+eng` when Vietnamese traineddata is installed)."""
+    binary = find_tesseract_executable()
+    if not binary:
+        return OcrExtractResult(
+            ok=False,
+            model="tesseract_local",
+            error=(
+                "Chưa tìm thấy Tesseract OCR cục bộ trên máy. "
+                "Hãy cài Tesseract kèm gói ngôn ngữ tiếng Việt (`vie`), dùng Ollama Vision cục bộ, "
+                "hoặc dán hội thoại thủ công."
+            ),
+        )
+
+    langs = get_tesseract_languages(binary)
+    if "vie" in langs and "eng" in langs:
+        lang_arg = "vie+eng"
+        lang_warning: str | None = None
+    elif "vie" in langs:
+        lang_arg = "vie"
+        lang_warning = None
+    else:
+        lang_arg = "eng"
+        lang_warning = (
+            "Tesseract cục bộ chưa có gói ngôn ngữ tiếng Việt (`vie`), đang dùng `eng` — "
+            "hãy kiểm tra nhanh dấu tiếng Việt trước khi phân tích."
+        )
+
+    ext = _detect_ext(image_bytes)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tf:
+            tf.write(image_bytes)
+            tmp_path = Path(tf.name)
+        proc = subprocess.run(
+            [binary, str(tmp_path), "stdout", "-l", lang_arg, "--psm", "6"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout_s,
+            check=False,
+        )
+    except Exception:
+        return OcrExtractResult(
+            ok=False,
+            model=f"tesseract:{lang_arg}",
+            error="Không thể chạy Tesseract OCR cục bộ trên ảnh này.",
+        )
+    finally:
+        if tmp_path is not None:
+            with suppress(Exception):
+                tmp_path.unlink(missing_ok=True)
+
+    if proc.returncode != 0:
+        return OcrExtractResult(
+            ok=False,
+            model=f"tesseract:{lang_arg}",
+            error="Tesseract OCR không trả về văn bản hợp lệ cho ảnh này.",
+        )
+
+    raw_lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+    text = _merge_wrapped_chat_lines(raw_lines)
+    if not text:
+        return OcrExtractResult(
+            ok=False,
+            model=f"tesseract:{lang_arg}",
+            error="Tesseract OCR không đọc được dòng hội thoại nào từ ảnh chụp.",
+        )
+    warnings = [
+        f"Đã trích xuất hội thoại bằng Tesseract OCR cục bộ ({lang_arg}). Vui lòng kiểm tra trước khi phân tích."
+    ]
+    if lang_warning:
+        warnings.append(lang_warning)
+    return OcrExtractResult(
+        ok=True,
+        chat_text=text,
+        model=f"tesseract:{lang_arg}",
+        warnings=warnings,
+    )
 
 
 def extract_chat_with_winrt_ocr(image_bytes: bytes, timeout_s: float = 15.0) -> OcrExtractResult:
@@ -262,14 +453,18 @@ def extract_chat_from_image(
     engine: str = "auto",
 ) -> OcrExtractResult:
     """Transcribe a chat screenshot locally:
-    - engine='auto': tries local Ollama Vision (with smart retry), falls back to offline Windows WinRT OCR.
+    - engine='auto': Tier 1 Ollama Vision (127.0.0.1) -> Tier 2 local Tesseract (vie+eng) -> Tier 3 Windows WinRT OCR.
     - engine='ollama': local Ollama Vision only.
+    - engine='tesseract': local Tesseract OCR CLI only (with clear fallback message if absent).
     - engine='winrt': zero-download offline Windows WinRT OCR only.
     """
     valid, reason = validate_image_bytes(image_bytes)
     url, model = get_ocr_config()
     if not valid:
         return OcrExtractResult(ok=False, model=model, error=reason)
+
+    if engine == "tesseract":
+        return extract_chat_with_tesseract_ocr(image_bytes)
 
     if engine == "winrt":
         return extract_chat_with_winrt_ocr(image_bytes)
@@ -301,14 +496,25 @@ def extract_chat_from_image(
             ],
         )
 
-    # Automatic offline Windows WinRT fallback in 'auto' mode (never leaves machine!)
+    # Tier 2: Cross-platform local Tesseract (vie+eng) fallback in 'auto' mode
+    if engine == "auto" and is_tesseract_available():
+        tess_res = extract_chat_with_tesseract_ocr(image_bytes)
+        if tess_res.ok:
+            if not ollama_reachable:
+                tess_res.warnings.insert(
+                    0,
+                    f"Ollama ({model} trên 127.0.0.1:11434) chưa chạy; đã tự động chuyển sang Tesseract OCR cục bộ.",
+                )
+            return tess_res
+
+    # Tier 3: Zero-download offline Windows WinRT fallback in 'auto' mode
     if engine == "auto" and is_winrt_ocr_available():
         winrt_res = extract_chat_with_winrt_ocr(image_bytes)
         if winrt_res.ok:
             if not ollama_reachable:
                 winrt_res.warnings.insert(
                     0,
-                    f"Ollama ({model} trên 127.0.0.1:11434) chưa chạy; đã tự động chuyển sang Windows OCR cục bộ sẵn có.",
+                    f"Ollama ({model} trên 127.0.0.1:11434) và Tesseract chưa sẵn sàng; đã tự động chuyển sang Windows OCR cục bộ.",
                 )
             else:
                 winrt_res.warnings.insert(
@@ -322,8 +528,8 @@ def extract_chat_from_image(
             ok=False,
             model=model,
             error=(
-                f"Không thể kết nối OCR cục bộ ({model} trên 127.0.0.1:11434). "
-                "Hãy chạy 'ollama serve' và đảm bảo đã tải mô hình cục bộ, hoặc dán văn bản chat thủ công."
+                f"Không thể kết nối OCR cục bộ ({model} trên 127.0.0.1:11434) và chưa cài Tesseract (`vie+eng`). "
+                "Hãy chạy 'ollama serve', cài Tesseract cục bộ, hoặc dán văn bản chat thủ công."
             ),
         )
     return OcrExtractResult(
