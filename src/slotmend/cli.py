@@ -567,6 +567,35 @@ def _cmd_reminders(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_sync_audit(args: argparse.Namespace) -> int:
+    from slotmend.calendar_core.store import CalendarStore
+
+    store = CalendarStore(_resolve_db_path(args.db_path))
+    try:
+        recs = store.list_remote_push_audit(
+            limit=int(args.limit),
+            provider=args.provider,
+            batch_id=args.batch_id,
+        )
+    finally:
+        store.close()
+
+    if args.json:
+        _print_json([r.model_dump() for r in recs])
+        return 0
+    if not recs:
+        print("Chưa có lịch sử đẩy hoặc hoàn tác lịch ngoài nào.")
+        return 0
+    for r in recs:
+        rb = "ĐÃ HOÀN TÁC" if r.rolled_back else r.status
+        batch_tag = f" batch={r.batch_id[:8]}" if r.batch_id else ""
+        print(
+            f"{r.created_at}  [{r.provider}]  {rb}{batch_tag}  push={r.push_id[:8]}  "
+            f"etag={r.before_etag} -> {r.after_etag}"
+        )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="slotmend",
@@ -678,6 +707,14 @@ def build_parser() -> argparse.ArgumentParser:
     rem_cmd.add_argument("--db-path", default=None, help="Đường dẫn SQLite tùy chỉnh")
     rem_cmd.add_argument("--json", action="store_true", help="Xuất dạng JSON")
 
+    # 13. sync-audit
+    aud_cmd = sub.add_parser("sync-audit", help="Xem nhật ký kiểm toán đẩy/hoàn tác lịch ngoài (chỉ đọc)")
+    aud_cmd.add_argument("--provider", default=None, help="Lọc theo nguồn (caldav / google_calendar / microsoft_graph)")
+    aud_cmd.add_argument("--batch-id", default=None, help="Lọc theo mã đợt batch_id")
+    aud_cmd.add_argument("--limit", type=int, default=20, help="Số bản ghi tối đa (mặc định 20)")
+    aud_cmd.add_argument("--db-path", default=None, help="Đường dẫn SQLite tùy chỉnh")
+    aud_cmd.add_argument("--json", action="store_true", help="Xuất dạng JSON")
+
     return parser
 
 
@@ -714,6 +751,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_inspect_itip(args)
     if cmd == "reminders":
         return _cmd_reminders(args)
+    if cmd == "sync-audit":
+        return _cmd_sync_audit(args)
     return 1
 
 
