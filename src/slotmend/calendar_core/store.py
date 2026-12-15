@@ -11,6 +11,11 @@ from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 
+from slotmend.calendar_core.durability import (
+    apply_migrations,
+    check_sqlite_file_integrity,
+    checkpoint_wal,
+)
 from slotmend.contracts import (
     ApplyProposalResult,
     ApplyStatus,
@@ -27,6 +32,7 @@ from slotmend.contracts import (
     ProposalOutcome,
     RevisionRecord,
     SnapshotValue,
+    StorageIntegrityReport,
     UndoResult,
     UndoStatus,
 )
@@ -124,26 +130,16 @@ class CalendarStore:
         self._conn_lock = threading.Lock()
         self._open_conns: list[sqlite3.Connection] = []
         with self._connect() as conn:
-            conn.executescript(SCHEMA_SQL)
-            # Lightweight idempotent migration for existing local SQLite databases
-            cols = {
-                str(r["name"])
-                for r in conn.execute("PRAGMA table_info(events)").fetchall()
-            }
-            if "parent_uid" not in cols:
-                conn.execute("ALTER TABLE events ADD COLUMN parent_uid TEXT")
-            if "recurrence_id" not in cols:
-                conn.execute("ALTER TABLE events ADD COLUMN recurrence_id TEXT")
-            if "exdates_json" not in cols:
-                conn.execute("ALTER TABLE events ADD COLUMN exdates_json TEXT NOT NULL DEFAULT '[]'")
-            link_cols = {
-                str(r["name"])
-                for r in conn.execute("PRAGMA table_info(caldav_links)").fetchall()
-            }
-            if "provider" not in link_cols:
-                conn.execute("ALTER TABLE caldav_links ADD COLUMN provider TEXT NOT NULL DEFAULT 'caldav'")
-            if "remote_snapshot_json" not in link_cols:
-                conn.execute("ALTER TABLE caldav_links ADD COLUMN remote_snapshot_json TEXT NOT NULL DEFAULT '{}'")
+            self.schema_version = apply_migrations(conn)
+
+    def checkpoint(self) -> None:
+        """Flush SQLite WAL journal into the main database file."""
+        with self._connect(write=False) as conn:
+            checkpoint_wal(conn)
+
+    def check_integrity(self) -> StorageIntegrityReport:
+        """Run PRAGMA integrity_check, foreign_key_check, and schema version verification."""
+        return check_sqlite_file_integrity(self.db_path)
 
     def _get_thread_conn(self) -> sqlite3.Connection:
         conn: sqlite3.Connection | None = getattr(self._local, "conn", None)

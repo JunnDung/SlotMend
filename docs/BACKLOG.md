@@ -50,8 +50,10 @@
     - Bổ sung tầng 2 `Tesseract (vie+eng)` đa nền tảng (có thông báo fallback tiếng Việt rõ ràng khi thiếu `tesseract` hoặc gói `vie`), bộ lọc nhiễu thanh trạng thái/timestamp `Đã xem` và chuẩn hóa lỗi OCR Latin; nâng độ chính xác đề xuất đầu cuối từ **`3/8 → 8/8 (100%)`** và giảm CER trung bình **`4.55×`** (`0.6870 → 0.1509`) trên 8 ảnh giả lập (0 dữ liệu thật).
 24. **[ĐÃ XONG] Bộ đo tiếng Việt nâng cao `v5_multistep` (24 hội thoại đổi nhiều bước, phủ định cục bộ, câu điều kiện `nếu...thì`, quay lại lịch cũ & phản đề xuất) + báo cáo Accuracy/Macro-F1 (`b6051ff`):**
     - Nâng `v5_multistep` từ `resolved 11/17, timely_ask 1/7, wrong_field 11/19` lên **`resolved 17/17, timely_ask 7/7, wrong_field 0/13, Accuracy 1.000, Macro-F1 1.000`** (`0.58 ms`/ca); tổng toàn bộ **6 bộ benchmark tiếng Việt: `150/150` (0 hồi quy)**.
-25. **[ĐÃ XONG] Nhập/xuất đa định dạng lịch & danh bạ (`CSV` Excel UTF-8 BOM, `JSON` có phiên bản, `vCard .vcf` RFC 6350) + bộ chọn định dạng xuất trên UI:**
+25. **[ĐÃ XONG] Nhập/xuất đa định dạng lịch & danh bạ (`CSV` Excel UTF-8 BOM, `JSON` có phiên bản, `vCard .vcf` RFC 6350) + bộ chọn định dạng xuất trên UI (`265f649`):**
     - Đạt **`14/14 (100%, 83.7 ms)`** kiểm định khứ hồi, cô lập dòng lỗi (`ImportIssue`), bảo toàn dấu tiếng Việt, `RRULE`/`EXDATE`/nhắc việc, idempotent khi nhập lại CSV và 0 lộ PII trong log.
+26. **[ĐÃ XONG] Độ bền cơ sở dữ liệu SQLite (`PRAGMA integrity_check` + `foreign_key_check`, `schema_migrations` rollback nguyên tử, cách ly & khôi phục DB hỏng từ `.smbak`):**
+    - Đạt **`12/12 (100%)`** ca tiêm lỗi giả lập (nâng cấp v0→v3, rollback migration lỗi không rò bảng tạm, phát hiện hỏng header/cắt cụt 50%/lật bit B-tree/lỗi khóa ngoại, chặn sai mật khẩu trước khi chạm DB, cách ly `.corrupt.<ts>` và thay thế nguyên tử với Hoàn tác chạy bình thường sau khôi phục).
 
 ## Còn mở cho giai đoạn tiếp theo
 

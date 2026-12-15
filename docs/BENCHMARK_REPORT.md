@@ -338,6 +338,18 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Khứ hồi JSON bảo toàn đầy đủ (`RRULE`, `EXDATE`, nhắc tương đối & cố định) | Chưa có | **Đạt 100% (`5/5` sự kiện mẫu giữ nguyên toàn bộ trường)** |
 | vCard `.vcf` RFC 6350 (dòng gập, tiếng Việt, cô lập thẻ thiếu `FN`, 0 lộ PII trong log) | Chưa có | **Đạt 100% (`POST /api/contacts/parse-vcard` & `/export-vcard`)** |
 
+## 28. Cải tiến hậu-1.0 #26 (`feat/db-durability-integrity-and-recovery`) — Độ bền SQLite: `PRAGMA integrity_check`, di chuyển lược đồ có rollback nguyên tử & khôi phục DB hỏng từ `.smbak`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_durability_benchmark` và `pytest tests/test_db_durability.py`.
+- **Kết quả đo trước → sau (12 kịch bản tiêm lỗi giả lập):**
+
+| Chỉ số | Trước (`265f649`) | Sau (`feat/db-durability-integrity-and-recovery`) |
+|---|---:|---:|
+| Kiểm định tiêm lỗi độ bền DB (`integrity_check`, `foreign_key_check`, rollback migration, cách ly & khôi phục `.smbak`) | Chưa có (`0/12`, crash khi tệp DB hỏng) | **`12/12 (100%, 3.94s gồm PBKDF2 600k)`** |
+| Di chuyển lược đồ có phiên bản (`schema_migrations` v0 → v3) & rollback nguyên tử khi lỗi giữa chừng | `ALTER TABLE` rời rạc không theo dõi phiên bản | **Rollback 100% DDL/DML khi lỗi, giữ nguyên phiên bản v3 và toàn bộ dữ liệu cũ** |
+| Phát hiện lỗi tệp DB thật (hỏng header, cắt cụt 50%, lật bit trang B-tree, mồ côi khóa ngoại) | Crash `sqlite3.DatabaseError` | **4/4 loại lỗi phát hiện sạch qua `GET /api/storage/integrity` (`healthy=False`)** |
+| Khôi phục DB hỏng từ `.smbak` (`POST /api/storage/recover-from-backup`) | Chưa có | **Giải mã & kiểm toàn vẹn TRƯỚC khi chạm DB gốc, cách ly tệp hỏng (`.corrupt.<ts>`), thay nguyên tử, Hoàn tác hoạt động ngay sau khôi phục, 0 lộ mật khẩu/PII trong log** |
+
 
 
 

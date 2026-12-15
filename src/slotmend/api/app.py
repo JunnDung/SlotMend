@@ -25,6 +25,10 @@ from slotmend.calendar_core.backup import (
     decrypt_backup_payload,
     encrypt_backup_payload,
 )
+from slotmend.calendar_core.durability import (
+    check_sqlite_file_integrity,
+    recover_db_from_encrypted_backup,
+)
 from slotmend.calendar_core.formats import (
     export_calendar_copy_by_format,
     export_vcard_copy,
@@ -63,6 +67,8 @@ from slotmend.contracts import (
     RevisionRecord,
     ScheduledReminder,
     SnapshotValue,
+    StorageIntegrityReport,
+    StorageRecoveryResult,
     UndoRequest,
     UndoResult,
     VCardExportRequest,
@@ -686,6 +692,45 @@ def create_app(
                 f"{counts['revisions_restored']} bản ghi lịch sử hoàn tác."
             ),
         )
+
+    @app.get("/api/storage/integrity", response_model=StorageIntegrityReport)
+    def storage_integrity() -> StorageIntegrityReport:
+        report = check_sqlite_file_integrity(store.db_path)
+        logger.info(
+            "storage_integrity healthy=%s schema=%d fk_violations=%d",
+            report.healthy,
+            report.schema_version,
+            report.foreign_key_violations,
+        )
+        return report
+
+    @app.post("/api/storage/recover-from-backup", response_model=StorageRecoveryResult)
+    async def storage_recover_from_backup(
+        file: Annotated[UploadFile, File(...)],
+        passphrase: Annotated[str, Form(...)],
+    ) -> StorageRecoveryResult:
+        raw = await file.read()
+        if len(raw) > 25 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Tệp sao lưu vượt quá giới hạn 25 MB.")
+        store.close()
+        try:
+            res = recover_db_from_encrypted_backup(store.db_path, raw, passphrase)
+        except BackupAuthError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+        except (BackupFormatError, BackupError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Không thể khôi phục cơ sở dữ liệu ({type(exc).__name__}).",
+            ) from exc
+        logger.info(
+            "storage_recovery recovered=%s events=%d revisions=%d",
+            res.recovered,
+            res.events_restored,
+            res.revisions_restored,
+        )
+        return res
 
     return app
 
