@@ -17,11 +17,12 @@ Write-Host "== 3. Pytest suite ==" -ForegroundColor Cyan
 Write-Host "== 4. JS syntax check ==" -ForegroundColor Cyan
 node --check src/slotmend/web/app.js
 
-Write-Host "== 5. Benchmarks (dev, eval, v2_hard, v3_hard) ==" -ForegroundColor Cyan
+Write-Host "== 5. Benchmarks (dev, eval, v2_hard, v3_hard, v4_slang) ==" -ForegroundColor Cyan
 & (Join-Path $VenvBin "python.exe") -m benchmarks.run_benchmark --split dev
 & (Join-Path $VenvBin "python.exe") -m benchmarks.run_benchmark --split eval
 & (Join-Path $VenvBin "python.exe") -m benchmarks.run_benchmark --dataset benchmarks/dataset_v2_hard.json --split all
 & (Join-Path $VenvBin "python.exe") -m benchmarks.run_benchmark --dataset benchmarks/dataset_v3_multitz.json --split all
+& (Join-Path $VenvBin "python.exe") -m benchmarks.run_benchmark --dataset benchmarks/dataset_v4_slang.json --split all
 
 Write-Host "== 6. Performance latencies ==" -ForegroundColor Cyan
 & (Join-Path $VenvBin "python.exe") -m benchmarks.run_perf
