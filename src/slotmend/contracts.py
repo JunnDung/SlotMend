@@ -373,6 +373,39 @@ class RemotePushRequest(BaseModel):
     bearer_token: str | None = None
 
 
+class ScheduledReminder(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reminder_key: str
+    event_id: str
+    event_uid: str
+    summary: str
+    location: str = ""
+    event_start_at: str
+    fire_at: str
+    offset_minutes: int
+    kind: Literal["RELATIVE", "FIXED"] = "RELATIVE"
+    seconds_until_fire: int
+    already_fired: bool = False
+
+
+class CheckRemindersRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    now_iso: str | None = None
+    lookback_minutes: int = 5
+    dispatch_system_notification: bool = False
+
+
+class CheckRemindersResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    checked_at: str
+    due_reminders: list[ScheduledReminder] = Field(default_factory=list)
+    dispatched_count: int = 0
+    suppressed_duplicate_count: int = 0
+
+
 class HealthResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

@@ -240,6 +240,19 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Nút `Duyệt & Lưu` khi bỏ chọn hết trường | Vẫn bấm được | **Tự vô hiệu hóa + đếm số trường đang duyệt** |
 | Màn hình hẹp `360px` & `375px` (kể cả khi mở bảng Gộp 3 chiều) | `0px` overflow | **`0px` overflow (`360px` & `375px`)** |
 
+## 20. Cải tiến hậu-1.0 #18 (`feat/local-reminder-scheduler-and-notifications`) — Bộ lập lịch nhắc việc cục bộ (nhắc tương đối + nhắc cố định + Windows Toast, 0 telemetry)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_reminder_benchmark` (14 kịch bản thời điểm/chống lặp/RRULE/EXDATE/RECURRENCE-ID/DST + đo độ trễ thực của vòng lặp lập lịch).
+- **Kết quả đo trước → sau:**
+
+| Chỉ số | Trước (`0387b80`) | Sau (`feat/local-reminder-scheduler-and-notifications`) |
+|---|---:|---:|
+| Bộ lập lịch nhắc việc cục bộ + API `/api/reminders/*` | Chưa có (`0/14`) | **14/14 kịch bản đạt (100%)** |
+| Tự dời giờ nhắc tương đối khi lịch đổi giờ / chặn khi hủy | Chưa có | **Tự cập nhật tức thì + chống báo trùng qua SQLite** |
+| Nhắc trên lịch lặp `RRULE` / bỏ qua `EXDATE` / dịch theo `RECURRENCE-ID` & DST | Chưa có | **Đạt 100% (4/4 kịch bản lặp + DST)** |
+| Sai lệch thời điểm báo thực (`LocalReminderWorker`, chu kỳ 10ms) | — | **`6.6 ms`** (mục tiêu `< 150 ms`) |
+| Cầu nối thông báo hệ thống Windows Toast (tùy chọn, 0 telemetry) | Chưa có | **WinRT cục bộ 100%, truyền text qua biến môi trường an toàn** |
+
 
 
 

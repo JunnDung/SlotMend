@@ -99,6 +99,12 @@ CREATE TABLE IF NOT EXISTS caldav_links (
     synced_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS fired_reminders (
+    reminder_key TEXT PRIMARY KEY,
+    event_id TEXT NOT NULL,
+    fired_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_events_start_at ON events(start_at, summary);
 CREATE INDEX IF NOT EXISTS idx_revisions_created ON revisions(created_at DESC);
 """
@@ -947,9 +953,27 @@ class CalendarStore:
                 "remote_snapshot": json.loads(row["remote_snapshot_json"] or "{}"),
             }
 
+    def get_fired_reminder_keys(self) -> set[str]:
+        with self._connect(write=False) as conn:
+            rows = conn.execute("SELECT reminder_key FROM fired_reminders").fetchall()
+            return {str(r["reminder_key"]) for r in rows}
+
+    def mark_reminder_fired(self, reminder_key: str, event_id: str) -> bool:
+        """Atomically record a fired reminder key; returns True if newly inserted."""
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT OR IGNORE INTO fired_reminders (reminder_key, event_id, fired_at)
+                VALUES (?, ?, ?)
+                """,
+                (reminder_key, event_id, _utc_now_iso()),
+            )
+            return cur.rowcount > 0
+
     def wipe_all(self) -> None:
         """Delete all locally stored calendar data, proposals, links, and history."""
         with self._connect() as conn:
+            conn.execute("DELETE FROM fired_reminders")
             conn.execute("DELETE FROM caldav_links")
             conn.execute("DELETE FROM applied_fingerprints")
             conn.execute("DELETE FROM revisions")
