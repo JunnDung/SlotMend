@@ -373,6 +373,26 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Nhật ký kiểm toán đẩy (`GET /api/integrations/push/audit`, di chuyển lược đồ `v3 → v4` nguyên tử) | Chưa có | **Lưu đầy đủ `before_snapshot`/`after_snapshot` + `before_etag`/`after_etag`, 0 lưu mật khẩu/token** |
 | Hoàn tác lần đẩy (`POST /api/integrations/push/rollback`) với khóa kép `allow_write` + `confirm_rollback` & `If-Match` ETag | Chưa có | **Hoàn tác chính xác trên cả 3 nhà cung cấp, chặn hoàn tác 2 lần (`REJECTED`), gặp HTTP `412` dừng an toàn (`CONFLICT_STOPPED`)** |
 
+## 31. Thử nghiệm đối đầu #29 (`exp/ollama-vs-rules-hard-suites-eval`) — Đánh giá mô hình cục bộ `qwen3:1.7b` (Ollama) vs `rules_engine` trên 78 hội thoại khó (`eval` + `v4_slang` + `v5_multistep`) — **KẾT LUẬN: GIỮ BASELINE `rules_engine`**
+
+- **Lệnh tái hiện:** Khởi chạy `ollama serve` cục bộ (`127.0.0.1:11434`, mô hình `qwen3:1.7b`), sau đó chạy:
+  - `python -m benchmarks.run_benchmark --split eval --include-ollama`
+  - `python -m benchmarks.run_benchmark --dataset benchmarks/dataset_v4_slang.json --split all --include-ollama`
+  - `python -m benchmarks.run_benchmark --dataset benchmarks/dataset_v5_multistep.json --split all --include-ollama`
+- **Số liệu đo thực tế trên cùng phần cứng cục bộ (78 hội thoại, 0 dữ liệu thật):**
+
+| Tập đo | `rules_engine` (Mặc định) | `ollama_local` (`qwen3:1.7b`) | Chênh lệch & Quyết định |
+|---|---|---|---|
+| `eval` (30 ca) | `resolved=19/19`, `timely=11/11`, `wrong_field=0/16`, `F1=1.000`, **`0.42 ms`** | `resolved=7/19`, `timely=7/11`, `wrong_field=16/20`, `F1=0.835`, `1,213 ms` | **`rules_engine` thắng áp đảo (`2,888×` nhanh hơn)** |
+| `v4_slang` (24 ca) | `resolved=19/19`, `timely=5/5`, `wrong_field=0/18`, `F1=1.000`, **`0.47 ms`** | `resolved=5/19`, `timely=3/5`, `wrong_field=15/19`, `F1=0.433`, `1,103 ms` | **`rules_engine` thắng áp đảo (`+0.567` F1)** |
+| `v5_multistep` (24 ca) | `resolved=17/17`, `timely=7/7`, `wrong_field=0/13`, `F1=1.000`, **`0.57 ms`** | `resolved=5/17`, `timely=4/7`, `wrong_field=14/17`, `F1=0.734`, `1,181 ms` | **`rules_engine` thắng áp đảo (`+0.266` F1)** |
+| **Tổng 78 ca** | **`resolved=55/55 (100%)`, `timely=23/23`, `wrong_field=0/47`** | **`resolved=17/55 (30.9%)`, `timely=14/23`, `wrong_field=45/56`** | **KHÔNG tích hợp làm mặc định; giữ `rules_engine` làm mặc định và giữ Ollama ở chế độ tùy chọn có ghi rõ** |
+
+- **3 nhóm lỗi chính của `qwen3:1.7b` ghi nhận từ log đo:**
+  1. **Ảo giác trường `location`:** Nhầm tiêu đề sự kiện hoặc cụm động từ (`"nghiệm thu sản phẩm"`, `"thiết kế sản phẩm"`, `"được chốt sang 16h30"`, `"quán củ"`) thành địa điểm mới.
+  2. **Sai lệch dịch giờ tương đối & timestamp header:** Đọc `"lùi 30p"` thành `00:30` (`v4_03`), đọc nhầm `[08:15]` đầu dòng thành giờ họp mới (`v4_08`), bỏ sót dời cộng dồn nhiều bước (`v5_02`).
+  3. **Suy diễn quá tay trên ca cần hỏi:** Tự chốt câu hỏi thăm dò (`eval_06`) hoặc tự đoán giờ 12h (`eval_09`), khiến `timely_ask` chỉ đạt `14/23`.
+
 
 
 
