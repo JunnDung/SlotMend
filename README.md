@@ -2,7 +2,9 @@
 
 > **Plans change. Your calendar should keep up.**
 
-SlotMend là tiện ích cá nhân chạy **cục bộ 100% trên localhost** giúp cập nhật lịch đã có từ hội thoại tiếng Việt. Từ đoạn chat tự nhiên dán thủ công, SlotMend tìm đúng cuộc hẹn hiện có, phân tách rõ từng trường **Đổi / Giữ / Cần hỏi** kèm ngày tuyệt đối cạnh thứ trong tuần và câu chat làm căn cứ, cảnh báo xung đột lịch và chỉ lưu sau khi người dùng duyệt.
+![SlotMend demo: Đổi/Giữ/Cần hỏi, Gộp 3 chiều, Cảnh báo xung đột & Hoàn tác (100% dữ liệu giả lập)](docs/assets/slotmend-demo.gif)
+
+SlotMend là tiện ích cá nhân chạy **cục bộ 100% trên localhost** giúp cập nhật lịch đã có từ hội thoại tiếng Việt. Từ đoạn chat tự nhiên dán thủ công (hoặc ảnh chụp màn hình chat đọc bằng OCR cục bộ), SlotMend tìm đúng cuộc hẹn hiện có, phân tách rõ từng trường **Đổi / Giữ / Cần hỏi** kèm ngày tuyệt đối cạnh thứ trong tuần và câu chat làm căn cứ, cảnh báo xung đột lịch và chỉ lưu sau khi người dùng duyệt.
 
 ## Nguyên tắc bảo mật & riêng tư
 

@@ -35,7 +35,10 @@ flowchart LR
    - Bấm **Xuất bản sao .ics** (kèm cảnh báo nhập lại vào app khác có thể tạo trùng) hoặc đẩy có kiểm tra `If-Match` ETag khi bật quyền ghi CalDAV.
    - Bấm `?` để xem nhanh toàn bộ phím tắt.
 
-## 3. Ảnh chụp giao diện thực tế (100% dữ liệu giả lập tự soạn)
+## 3. Demo động & Ảnh chụp giao diện thực tế (100% dữ liệu giả lập tự soạn)
+
+### Luồng thao tác đầy đủ 6 bước (Đọc lịch → Đổi/Giữ/Căn cứ → Gộp 3 chiều → Xung đột → Hoàn tác)
+![SlotMend animated walkthrough (100% synthetic data)](assets/slotmend-demo.gif)
 
 ### Phân tách ĐỔI / GIỮ / CẦN HỎI kèm căn cứ chat & ngày tuyệt đối
 ![Màn hình duyệt Đổi/Giữ/Cần hỏi](assets/01-review-keep-vs-change.png)
@@ -58,7 +61,7 @@ flowchart LR
 ## 4. Đóng gói & cài đặt độc lập trên Windows (không cần Python, không cần Admin)
 
 ```powershell
-# Đóng gói bản portable khởi động nhanh (21.61 MB zip kèm AES-256-GCM, khởi động trung vị ~1.63s)
+# Đóng gói bản portable khởi động nhanh (19.95 MB zip kèm AES-256-GCM, khởi động trung vị ~1.17s)
 .\scripts\build-windows-exe.ps1 -Mode onedir
 
 # Cài bản portable vào %LOCALAPPDATA%\SlotMend (tùy chọn -AutoStart để bật chạy nền localhost + nhắc việc cục bộ, mặc định TẮT)
@@ -67,3 +70,14 @@ flowchart LR
 # Gỡ cài đặt (mặc định giữ nguyên dữ liệu lịch tại %LOCALAPPDATA%\SlotMendData)
 .\scripts\uninstall-windows-portable.ps1
 ```
+
+## 5. Hỏi đáp nhanh cho người dùng cuối
+
+- **Tôi chụp 2–3 ảnh màn hình một đoạn chat Zalo dài (kể cả chế độ tối Dark Mode) thì nạp thế nào?**
+  Bấm **Nhập ảnh chat (OCR cục bộ)** và chọn cùng lúc nhiều ảnh (hoặc kéo-thả nhiều ảnh vào ô chat). SlotMend tự chuẩn hóa nền tối, đọc OCR 100% cục bộ và tự loại bỏ các dòng trùng lặp ở phần nối ảnh, sau đó hiện văn bản để bạn kiểm tra trước khi phân tích.
+- **Tệp `.ics` gốc của tôi có bị sửa đè không?**
+  Không bao giờ. SlotMend chỉ đọc tệp `.ics` gốc và lưu bản làm việc trong SQLite cục bộ (`%LOCALAPPDATA%\SlotMendData\slotmend.db`). Khi muốn đưa sang ứng dụng lịch khác, bấm **Xuất bản sao** (`.ics`, `.csv` hoặc `.json`).
+- **Kết nối lịch ngoài (CalDAV / Google Calendar / Outlook) có tự động ghi đè lịch thật không?**
+  Không. Mọi kết nối lịch ngoài mặc định là **chỉ đọc (Read-First)**. Để đẩy ngược, bạn phải xem trước diff từng trường, có thể chạy thử **Dry-Run (`0` ghi)** trước, sau đó tự bật quyền ghi và chọn từng trường muốn đẩy. Mọi lần đẩy đều khóa lạc quan `If-Match` ETag, chặn HTTP không mã hóa ngoài `localhost`, và có nút **Hoàn tác** ngay trên giao diện.
+- **Nếu muốn chuyển máy hoặc sao lưu an toàn?**
+  Mở ngăn **Sao lưu / Khôi phục mã hóa (`.smbak`)**, đặt mật khẩu từ 8 ký tự trở lên để xuất tệp sao lưu mã hóa AES-256-GCM (PBKDF2 600.000 vòng). Dữ liệu cục bộ không gửi ra ngoài và có thể xóa sạch bất kỳ lúc nào bằng nút **Xóa toàn bộ dữ liệu cục bộ**.

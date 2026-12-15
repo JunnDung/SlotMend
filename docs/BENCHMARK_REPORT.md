@@ -453,6 +453,59 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Thời gian khởi động lạnh `slotmend.exe` v1.1.0 (3 lần đo thực) | `1,626.3 ms` trung vị | **`1,610.8 ms` trung vị** (`1,605.0–1,806.8 ms`) |
 | Smoke test trực tiếp trên `slotmend.exe` đóng băng & sandbox install/uninstall | 8/8 | **`11/11 PASS`** + `SHA256SUMS.txt` & `release-manifest.json` xác minh 100% |
 
+## 37. Cải tiến hậu-1.0 #35 (`feat/ocr-darkmode-preprocessing-and-batch-stitch`) — Tiền xử lý OCR Dark-Mode/chữ nhỏ 0 MB & ghép nhiều ảnh chụp khử dòng trùng lặp (`14/14`)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_ocr_benchmark` và `pytest tests/test_local_ocr.py`.
+- **Kết quả đo trước → sau (14 ảnh chụp hội thoại giả lập: 8 sáng + 6 khó gồm Dark Mode Zalo, tương phản thấp, chữ nhỏ `12px`, nhãn ngày/biểu cảm & ghép 2–3 ảnh nối tiếp):**
+
+| Chỉ số | Trước (`e423f35`, không tiền xử lý / nối thô) | Sau (`65245bd`, tiền xử lý GDI+ + `stitch_ocr_transcripts`) |
+|---|---:|---:|
+| Khớp đề xuất SlotMend đầu cuối (14 ảnh) | 12/14 (`85.7%`) | **`14/14 (100%)`** |
+| Tập 6 ảnh khó (Dark Mode / chữ nhỏ / ghép nhiều ảnh) | 4/6 (`66.7%`) | **`6/6 (100%)`** |
+| CER trung bình toàn tập / tập 6 ảnh khó | `0.2212` / `0.3176` | **`0.1626` / `0.1810` (`1.75×` thấp hơn trên tập khó)** |
+| CER ghép 2 ảnh chồng lặp (`ocr_13`) / 3 ảnh Dark Mode (`ocr_14`) | `0.4082` / `0.6884` | **`0.1378` (`3.0×` giảm) / `0.1960` (`3.5×` giảm)** |
+| Trạng thái sức khỏe `/api/health` khi chỉ dùng OCR offline | Báo sai `False` khi Ollama tắt | **Báo đúng `ocr_available=True` + thêm `POST /api/ocr/extract-batch`** |
+
+## 38. Cải tiến hậu-1.0 #36 (`feat/v6-long-threads-and-chained-reminders`) — Bộ đo hội thoại dài 6–10 lượt `v6_long_threads` (24 ca) & nhắc việc tương đối nâng cao
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_benchmark --dataset benchmarks/dataset_v6_long_threads.json --split all` và `pytest tests/test_v6_long_threads_and_reminders.py`.
+- **Kết quả đo trước → sau (24 hội thoại dài 6–10 lượt: nhắc `nửa tiếng` / `1 tiếng rưỡi` / `1h15`, tắt/xóa nhắc tương đối giữ nguyên nhắc cố định, nhắc thăm dò chưa chốt, đổi giờ tuyệt đối nối tiếp dịch giờ tương đối & cộng dồn 3 bước chống đếm lặp echo):**
+
+| Chỉ số | `last_message_baseline` | `rules_engine` Trước (`65245bd`) | `rules_engine` Sau (`d349ed9`) |
+|---|---:|---:|---:|
+| Chọn sai cuộc hẹn (`wrong_event`) | 19/24 | 0/24 | **`0/24`** |
+| Đổi sai trường (`wrong_field`) | 19/19 | 13/21 | **`0/19`** |
+| Hỏi đúng lúc (`timely_ask`) | 0/4 | 1/4 | **`4/4 (100%)`** |
+| Giải quyết ca đủ thông tin (`resolved`) | 0/20 | 9/20 | **`20/20 (100%)`** |
+| Outcome Accuracy / Macro-F1 | `0.000` / `0.000` | `0.625` / `0.343` | **`1.000` / `1.000` (`1.43 ms`/ca)** |
+| Tổng toàn bộ **6 tập đo tiếng Việt** (`dev`+`eval`+`v2`+`v3`+`v4`+`v5`+`v6`) | — | 150/150 | **`174/174 (100%, 0 hồi quy)`** |
+
+## 39. Cải tiến hậu-1.0 #37 (`feat/batch-remote-sync-queue-and-https-guardrails`) — Hàng đợi đồng bộ lịch ngoài nhiều sự kiện (`queue/preview`, `queue/push`, `queue/rollback`), schema `v6`, nạp `token_file` & khóa HTTPS
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_integrations_benchmark` và `pytest tests/test_calendar_providers.py`.
+- **Kết quả đo trước → sau (100% mock HTTP server cục bộ, 0 kết nối tài khoản thật):**
+
+| Chỉ số | Trước (`d349ed9`) | Sau (`4d6611e`) |
+|---|---:|---:|
+| Ma trận kiểm định lịch ngoài (`CalDAV` + `Google` + `Outlook` + Batch Queue) | 21/21 | **`28/28 (100%, 867.7 ms)`** |
+| Hàng đợi đa sự kiện: xem diff tổng hợp, Batch Dry-Run (`0` ghi), duyệt chọn lọc & hoàn tác cả đợt (`batch_id`, schema `v6`) | Chưa có (chỉ từng sự kiện) | **Đạt 100% + cô lập xung đột `412` từng mục & chế độ `stop_on_conflict`** |
+| Bảo vệ truyền tải HTTPS & nạp token từ tệp cục bộ (`token_file` <= 32 KiB) | Chưa chặn HTTP ngoài localhost | **Chặn `400` mọi URL `http://` ngoài loopback, `0` lộ token/đường dẫn vào log & SQLite** |
+
+## 40. Cải tiến hậu-1.0 #38 (`feat/coldstart-bundle-optimization-and-animated-demo`) — Tối ưu thời gian khởi động lạnh & dung lượng gói Windows (`19.95 MB`, `1.17s`) + Demo động GIF cục bộ
+
+- **Lệnh tái hiện:** `.\scripts\build-windows-exe.ps1 -Mode onedir`, `python -m benchmarks.run_packaging_smoke --runs 3`, `python scripts/generate_demo_gif.py`, và `pytest tests/test_packaging_scripts.py`.
+- **Thay đổi kỹ thuật:** Lazy-import `cryptography` (AES-256-GCM) và `httpx` trong `backup.py`, `durability.py`, `llm_provider.py`, `vision_ocr.py`, `caldav_client.py`, `providers.py`; dò cổng loopback TCP nhanh (`< 2 ms`) trước khi gọi Ollama; truyền `http="h11", ws="none"` cho `uvicorn.run` và bật `optimize=1` + loại trừ gói stdlib/websocket không dùng trong `slotmend_onedir.spec` & `slotmend.spec`.
+- **Kết quả đo trước → sau (trên `slotmend.exe` thật, 3 lần chạy lạnh):**
+
+| Chỉ số | Trước (`e423f35`) | Sau (`feat/coldstart-bundle-optimization-and-animated-demo`) | Mức cải thiện |
+|---|---:|---:|---:|
+| Thời gian khởi động lạnh trung vị (3 lần đo thực) | `1,610.8 ms` (`1,605–1,807 ms`) | **`1,166.3 ms` (`1,142.0–1,350.1 ms`)** | **`1.38×` nhanh hơn (`-444.5 ms`)** |
+| Dung lượng gói `slotmend-windows-portable.zip` | `21.65 MB` | **`19.95 MB`** | **`-1.70 MB` (`-7.9%`, dưới 20 MB)** |
+| Dung lượng thư mục giải nén `slotmend-portable/` | `44.65 MB` | **`42.94 MB`** | **`-1.71 MB`** |
+| Tải lười lúc khởi động (`httpx`, `cryptography`) | Nạp sẵn toàn bộ lúc import | **`httpx=False`, `cryptography=False`** | Khóa hồi quy tự động trong pytest |
+| Smoke test đóng băng trên `slotmend.exe` (gồm AES-256-GCM + `schema v6`) | `11/11 PASS` | **`11/11 PASS`** | 0 hồi quy chức năng |
+| Demo động cục bộ `docs/assets/slotmend-demo.gif` (100% dữ liệu giả) | Chưa có | **6 khung hình GIF89a lặp vô hạn (`615.7 KB`)** | Nhúng trực tiếp vào `README.md` & `WALKTHROUGH.md` |
+
 
 
 

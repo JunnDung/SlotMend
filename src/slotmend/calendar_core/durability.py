@@ -20,7 +20,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from slotmend.calendar_core.backup import decrypt_backup_payload
 from slotmend.contracts import StorageIntegrityReport, StorageRecoveryResult
 
 CURRENT_SCHEMA_VERSION = 6
@@ -327,6 +326,8 @@ def recover_db_from_encrypted_backup(
     target.parent.mkdir(parents=True, exist_ok=True)
 
     # Step 1: Decrypt & validate backup BEFORE modifying anything on disk!
+    from slotmend.calendar_core.backup import decrypt_backup_payload
+
     state_data = decrypt_backup_payload(backup_bytes, passphrase)
 
     # Step 2: Build fresh temporary DB and verify PRAGMA integrity_check == ok

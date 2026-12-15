@@ -67,7 +67,14 @@ def main(argv: list[str] | None = None) -> int:
             enable_reminders=enable_reminders,
             reminder_interval_seconds=reminder_interval,
         )
-        uvicorn.run(app_instance, host=host, port=port, log_level="warning")
+        uvicorn.run(
+            app_instance,
+            host=host,
+            port=port,
+            log_level="warning",
+            http="h11",
+            ws="none",
+        )
         return 0
     return 1
 
