@@ -65,10 +65,19 @@ class ExtractedReminder:
 
 
 @dataclass(slots=True)
+class ExtractedTimeDelta:
+    delta_minutes: int
+    raw_phrase: str = ""
+    confirmed: bool = False
+    evidence: ChatEvidence | None = None
+
+
+@dataclass(slots=True)
 class ChatExtraction:
     turns: list[ChatTurn] = field(default_factory=list)
     date_intent: ExtractedDate | None = None
     time_intent: ExtractedTime | None = None
+    time_delta_intent: ExtractedTimeDelta | None = None
     location_intent: ExtractedLocation | None = None
     cancel_intent: ExtractedCancel | None = None
     reminder_intent: ExtractedReminder | None = None

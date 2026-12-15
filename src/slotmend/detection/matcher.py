@@ -16,7 +16,7 @@ STOPWORDS = {
     "tuan", "sau", "mai", "mot", "hom", "nay", "gio", "phut", "quan", "phong", "di",
     "lai", "nua", "chot", "ok", "oke", "kia", "minh", "ban", "moi",
     "nguoi", "nhom", "buoi", "lich", "cuoc", "hen", "keo", "huy", "bo", "hay", "la",
-    "nhu", "cu", "roi", "a", "o", "tai", "tu", "den",
+    "nhu", "cu", "roi", "a", "o", "tai", "tu", "den", "trua", "chieu", "toi", "dem",
 }
 
 
@@ -83,9 +83,10 @@ def match_candidate_event(
     chat_norm = _normalize(extraction.topic_text)
     chat_tokens = _tokens(extraction.topic_text)
 
-    scored: list[tuple[float, CalendarEvent]] = []
+    scored: list[tuple[float, float, CalendarEvent]] = []
     for ev in events:
-        score = 0.0
+        lexical_score = 0.0
+        temporal_score = 0.0
         sum_norm = _normalize(ev.summary)
         sum_tokens = _tokens(ev.summary)
         loc_norm = _normalize(ev.location)
@@ -93,36 +94,37 @@ def match_candidate_event(
 
         # Full or partial phrase match on summary
         if sum_norm and sum_norm in chat_norm:
-            score += 6.0
+            lexical_score += 6.0
         overlap = sum_tokens & chat_tokens
         if sum_tokens:
-            score += 4.0 * (len(overlap) / len(sum_tokens))
-            score += 0.8 * len(overlap)
+            lexical_score += 4.0 * (len(overlap) / len(sum_tokens))
+            lexical_score += 0.8 * len(overlap)
 
         # Location mention match (old location mentioned in chat)
         if loc_norm and loc_norm in chat_norm:
-            score += 3.0
+            lexical_score += 3.0
         elif loc_tokens:
             loc_overlap = loc_tokens & chat_tokens
             if loc_overlap:
-                score += 1.5 * (len(loc_overlap) / len(loc_tokens))
+                lexical_score += 1.5 * (len(loc_overlap) / len(loc_tokens))
 
         # Weekday / hour cues match original event start
         ev_start = datetime.fromisoformat(ev.start_at)
         if extraction.referenced_weekday is not None and ev_start.weekday() == extraction.referenced_weekday:
-            score += 1.5
+            temporal_score += 1.5
         if extraction.referenced_time_hour is not None and ev_start.hour == extraction.referenced_time_hour:
-            score += 1.5
+            temporal_score += 1.5
         if extraction.time_intent is not None and extraction.time_intent.is_keep and ev_start.hour == extraction.time_intent.hour:
-            score += 1.8
+            temporal_score += 1.8
 
+        total_score = lexical_score + temporal_score
         # Small penalty for already-cancelled events unless explicitly mentioned
         if ev.status.value == "CANCELLED":
-            score -= 0.5
+            total_score -= 0.5
 
-        scored.append((round(score, 3), ev))
+        scored.append((round(total_score, 3), round(lexical_score, 3), ev))
 
-    scored.sort(key=lambda pair: (-pair[0], pair[1].start_at))
+    scored.sort(key=lambda triple: (-triple[0], -triple[1], triple[2].start_at))
     top_candidates = [
         CandidateEventSummary(
             event_id=ev.id,
@@ -133,10 +135,10 @@ def match_candidate_event(
             score=sc,
             is_recurring=ev.is_recurring,
         )
-        for sc, ev in scored[:5]
+        for sc, _, ev in scored[:5]
     ]
 
-    best_score, best_ev = scored[0]
+    best_score, best_lexical, best_ev = scored[0]
 
     # If only 1 event exists in calendar and there is at least a weak cue (or score >= 0.8)
     if len(events) == 1 and best_score >= 0.8:
@@ -149,7 +151,8 @@ def match_candidate_event(
             )
         return MatchDecision(selected_event=best_ev, candidates=top_candidates)
 
-    if best_score < 1.2:
+    # Guard against matching unrelated events solely on weekday/hour coincidence when multiple events exist
+    if best_score < 1.2 or (len(events) > 1 and best_lexical <= 0.0):
         return MatchDecision(
             candidates=top_candidates,
             no_match=True,
@@ -161,7 +164,7 @@ def match_candidate_event(
 
     # Check ambiguity when 2+ events have nearly identical top scores (e.g., duplicate summaries!)
     if len(scored) >= 2:
-        second_score, second_ev = scored[1]
+        second_score, _, second_ev = scored[1]
         same_summary = _normalize(best_ev.summary) == _normalize(second_ev.summary)
         if second_score >= 1.2 and (best_score - second_score) <= 0.65:
             return MatchDecision(

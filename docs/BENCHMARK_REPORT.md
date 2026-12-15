@@ -61,3 +61,18 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 
 - Báo cáo chỉ đo **độ trễ xử lý của thuật toán** (`0.26 ms` cho quy tắc, `1692.77 ms` cho `qwen3:1.7b` trên GPU cục bộ).
 - **Chưa có số liệu thời gian thao tác thực tế từ người dùng so với sửa tay trên ứng dụng lịch.** Số liệu này cần thu thập ở bước thử nghiệm người dùng thật sau khi phát hành bản 1.0.
+
+## 6. Cải tiến hậu-1.0 #1 (`feat/matcher-semantic-guard`) — Đo trước / sau
+
+- **Thay đổi:**
+  1. Tách `lexical_score` và `temporal_score` trong `matcher.py`: yêu cầu có ít nhất một dấu hiệu ngữ nghĩa (tiêu đề hoặc địa điểm) khi lịch có nhiều cuộc hẹn, tránh khớp nhầm sự kiện không liên quan chỉ vì trùng thứ/giờ.
+  2. Hỗ trợ dịch giờ tương đối tiếng Việt (`lùi lại 30 phút`, `sớm hơn 1 tiếng`, `dời trễ thêm 15p`).
+  3. Hỗ trợ gõ tiếng Việt không dấu phổ biến trên điện thoại (`doi sang`, `huy lich`, `giu nguyen`, `lui 30p`) mà vẫn giữ bảo vệ `"sang"` (giới từ) ≠ `"sáng"` (buổi sáng).
+- **Kết quả đo trước → sau:**
+
+| Tập đo | Trước (`7280f0b`) | Sau (`feat/matcher-semantic-guard`) |
+|---|---|---|
+| `dev` (30 ca) | wrong_event 0/28 · wrong_field 0/16 · timely_ask 11/11 · resolved 19/19 | **wrong_event 0/28 · wrong_field 0/16 · timely_ask 11/11 · resolved 19/19** (0 tụt lùi) |
+| `eval` (30 ca) | wrong_event 1/29 · wrong_field 1/17 · timely_ask 10/11 · resolved 19/19 | **wrong_event 0/28 · wrong_field 0/16 · timely_ask 11/11 · resolved 19/19** |
+| `v2_hard` (18 ca nâng cao) | wrong_event 2/17 · wrong_field 9/11 · timely_ask 3/6 · resolved 3/12 | **wrong_event 0/15 · wrong_field 0/11 · timely_ask 6/6 · resolved 12/12** |
+

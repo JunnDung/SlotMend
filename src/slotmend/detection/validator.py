@@ -463,12 +463,23 @@ def build_validated_proposal(
     new_hour = cur_start.hour
     new_minute = cur_start.minute
     time_evidence: list[ChatEvidence] = []
+    delta_applied = False
     if extraction.time_intent is not None:
         if extraction.time_intent.evidence:
             time_evidence.append(extraction.time_intent.evidence)
         if not extraction.time_intent.is_keep:
             new_hour = extraction.time_intent.hour
             new_minute = extraction.time_intent.minute
+    elif extraction.time_delta_intent is not None:
+        if extraction.time_delta_intent.evidence:
+            time_evidence.append(extraction.time_delta_intent.evidence)
+        shifted_dt = datetime(
+            new_date.year, new_date.month, new_date.day, cur_start.hour, cur_start.minute, tzinfo=zone
+        ) + timedelta(minutes=extraction.time_delta_intent.delta_minutes)
+        new_date = shifted_dt.date()
+        new_hour = shifted_dt.hour
+        new_minute = shifted_dt.minute
+        delta_applied = True
 
     new_start = datetime(
         new_date.year,
@@ -487,7 +498,11 @@ def build_validated_proposal(
         reason_parts: list[str] = []
         if new_date != cur_start.date():
             reason_parts.append(f"Đổi ngày sang {format_vn_date(new_date)}")
-        if (new_hour, new_minute) != (cur_start.hour, cur_start.minute):
+        if delta_applied and extraction.time_delta_intent is not None:
+            mins = extraction.time_delta_intent.delta_minutes
+            direction = "lùi" if mins > 0 else "đẩy sớm"
+            reason_parts.append(f"Dịch giờ {direction} {abs(mins)} phút sang {new_hour:02d}:{new_minute:02d}")
+        elif (new_hour, new_minute) != (cur_start.hour, cur_start.minute):
             reason_parts.append(f"Đổi giờ sang {new_hour:02d}:{new_minute:02d}")
         else:
             reason_parts.append(f"Giữ nguyên giờ {cur_start.strftime('%H:%M')}")
