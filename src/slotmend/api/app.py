@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -46,7 +47,16 @@ from slotmend.ocr.vision_ocr import extract_chat_from_image, is_vision_ocr_avail
 
 logger = logging.getLogger("slotmend.api")
 
-WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+def _resolve_web_dir() -> Path:
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        bundled = Path(str(meipass)) / "slotmend" / "web"
+        if bundled.exists():
+            return bundled
+    return Path(__file__).resolve().parent.parent / "web"
+
+
+WEB_DIR = _resolve_web_dir()
 DEFAULT_DB_PATH = Path("data") / "slotmend.db"
 
 

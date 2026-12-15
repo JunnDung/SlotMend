@@ -67,7 +67,16 @@ Mở trình duyệt tại `http://127.0.0.1:8000` và bấm **Nạp dữ liệu 
 - `Ctrl+Enter` trong ô chat: Phân tích đề xuất
 - `Alt+A`: Duyệt & Lưu đề xuất hiện tại
 - `Alt+Z`: Hoàn tác thay đổi gần nhất
-- `Esc`: Đóng hộp thoại chỉnh sửa hoặc bảng xem trước bản gộp
+- `/`: Nhảy nhanh tới ô tìm kiếm cuộc hẹn
+- `?`: Mở bảng hướng dẫn phím tắt
+- `Esc`: Đóng hộp thoại hoặc bảng xem trước bản gộp
+
+## Đóng gói file chạy độc lập Windows (không cần cài Python)
+
+```powershell
+.\scripts\build-windows-exe.ps1
+# Xuất file độc lập tại D:\temp\slotmend-exe\slotmend.exe (~18.7 MB, khởi động lạnh ~2.9s)
+```
 
 ## Lệnh kiểm thử, chất lượng & benchmark
 
@@ -95,5 +104,6 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 - [docs/DECISIONS.md](docs/DECISIONS.md) — Các quyết định kiến trúc (ADR)
 - [docs/BENCHMARK_REPORT.md](docs/BENCHMARK_REPORT.md) — Báo cáo đo 60 hội thoại (dev/eval) & phân tích ca thất bại
 - [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) — Kịch bản demo 60–90 giây
+- [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) — Sơ đồ kiến trúc và hướng dẫn sử dụng hằng ngày
 - [docs/LICENSES.md](docs/LICENSES.md) — Danh sách giấy phép và phụ thuộc đã kiểm tra
 - [docs/BACKLOG.md](docs/BACKLOG.md) — Hạng mục dự kiến sau bản 1.0
