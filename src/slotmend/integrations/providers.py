@@ -723,6 +723,21 @@ def compute_3way_remote_reconcile(
         else:
             merged_snap[field] = rem_v
 
+    # Semantic guardrail: if either side cancelled the event while the other side
+    # edited another field (not merely a convergent cancellation), force CONFLICT_STOPPED.
+    remote_cancelled_vs_local = (
+        "status" in remote_changed
+        and str(live_snap.get("status") or "").upper() == EventStatus.CANCELLED.value
+        and any(f != "status" for f in local_changed)
+    )
+    local_cancelled_vs_remote = (
+        "status" in local_changed
+        and str(local_snap.get("status") or "").upper() == EventStatus.CANCELLED.value
+        and any(f != "status" for f in remote_changed)
+    )
+    if (remote_cancelled_vs_local or local_cancelled_vs_remote) and "status" not in conflicting:
+        conflicting.append("status")
+
     if conflicting:
         status = "CONFLICT_STOPPED"
     elif not local_changed and not remote_changed:

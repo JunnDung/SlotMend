@@ -125,6 +125,7 @@ class _GoogleState:
             },
         }
         self.patch_count = 0
+        self.force_next_patch_412 = False
 
 
 def _start_mock_google(state: _GoogleState) -> tuple[HTTPServer, str]:
@@ -147,6 +148,13 @@ def _start_mock_google(state: _GoogleState) -> tuple[HTTPServer, str]:
             ev = state.events.get(ev_id)
             if ev is None:
                 self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if state.force_next_patch_412:
+                state.force_next_patch_412 = False
+                ev["etag"] = f'"g-etag-race-{state.patch_count + 99}"'
+                self.send_response(412)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
@@ -958,6 +966,334 @@ def run_benchmark() -> dict[str, Any]:
                                         ("reconcile_3way_remote_deleted_and_zero_pii", rec_6),
                                     ]:
                                         results.append(_run_check(n, f))
+
+                                # ------------------------------------------------------------------
+                                # 6. Cross-protocol 3-way drift matrix (CalDAV + Google + Race + RRULE conflict)
+                                # ------------------------------------------------------------------
+                                cd3_state = _CalDavState()
+                                cd3_state.ics = (
+                                    "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//SlotMend//MockCalDAV3W//EN\r\n"
+                                    "BEGIN:VEVENT\r\nUID:cd3-evt-1@slotmend.local\r\nSUMMARY:Họp thiết kế CalDAV\r\n"
+                                    "DTSTART;TZID=Asia/Ho_Chi_Minh:20261218T140000\r\n"
+                                    "DTEND;TZID=Asia/Ho_Chi_Minh:20261218T150000\r\n"
+                                    "LOCATION:Phòng Cũ CD\r\nDESCRIPTION:Ghi chú gốc CD\r\n"
+                                    "STATUS:CONFIRMED\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+                                )
+                                cd3_srv, cd3_url = _start_mock_caldav(cd3_state)
+                                g3_state = _GoogleState()
+                                g3_srv, g3_url = _start_mock_google(g3_state)
+                                try:
+                                    c6 = TestClient(create_app(db_path=str(Path(tmp) / "reconcile_matrix.db")))
+                                    c6.__enter__()
+                                    x_box: dict[str, str] = {}
+
+                                    def x_1() -> str:
+                                        # CalDAV RFC 4791 3-way disjoint merge (remote DESCRIPTION + local LOCATION) & rollback
+                                        p = c6.post(
+                                            "/api/integrations/pull",
+                                            json={"provider": "caldav", "endpoint_url": cd3_url},
+                                        )
+                                        assert p.status_code == 200 and p.json()["linked_count"] == 1
+                                        ev = next(
+                                            e for e in c6.get("/api/events").json() if e["uid"] == "cd3-evt-1@slotmend.local"
+                                        )
+                                        x_box["cd_id"] = ev["id"]
+                                        c6.patch(f"/api/events/{ev['id']}", json={"location": "Phòng CalDAV 3W"})
+                                        # Remote edits DESCRIPTION and bumps ETag
+                                        cd3_state.ics = cd3_state.ics.replace(
+                                            "DESCRIPTION:Ghi chú gốc CD",
+                                            "DESCRIPTION:Mang bản vẽ kỹ thuật",
+                                        )
+                                        cd3_state.etag = '"cd-etag-remote-2"'
+
+                                        prev = c6.post(
+                                            "/api/integrations/push/reconcile",
+                                            json={"event_id": ev["id"], "resolution": "preview"},
+                                        ).json()
+                                        assert prev["status"] == "SAFE_MERGE_AVAILABLE"
+                                        assert "notes" in prev["remote_changed_fields"]
+                                        assert "location" in prev["local_changed_fields"]
+                                        assert cd3_state.put_count == 0
+
+                                        merged = c6.post(
+                                            "/api/integrations/push/reconcile",
+                                            json={
+                                                "event_id": ev["id"],
+                                                "resolution": "merge_and_push",
+                                                "expected_live_etag": prev["live_remote_etag"],
+                                                "allow_write": True,
+                                                "confirm_merge": True,
+                                            },
+                                        ).json()
+                                        assert merged["status"] == "MERGED_AND_PUSHED"
+                                        assert cd3_state.put_count == 1
+                                        assert "Phòng CalDAV 3W" in cd3_state.ics
+                                        assert "Mang bản vẽ kỹ thuật" in cd3_state.ics
+
+                                        # Local event synced with remote notes
+                                        loc_after = next(
+                                            e for e in c6.get("/api/events").json() if e["id"] == ev["id"]
+                                        )
+                                        assert "Mang bản vẽ kỹ thuật" in loc_after["notes"]
+
+                                        # Rollback restores pre-merge CalDAV state safely
+                                        rb = c6.post(
+                                            "/api/integrations/push/rollback",
+                                            json={
+                                                "push_id": merged["push_id"],
+                                                "allow_write": True,
+                                                "confirm_rollback": True,
+                                            },
+                                        ).json()
+                                        assert rb["status"] == "APPLIED"
+                                        assert "Phòng Cũ CD" in cd3_state.ics
+                                        assert "Mang bản vẽ kỹ thuật" in cd3_state.ics
+                                        return "caldav_3way_merge_and_rollback=ok"
+
+                                    def x_2() -> str:
+                                        # CalDAV same-field conflict AND remote CANCELLED vs local edit -> CONFLICT_STOPPED (0 PUT)
+                                        puts_before = cd3_state.put_count
+                                        cd_id = x_box["cd_id"]
+                                        # Re-sync local baseline then diverge on LOCATION on both sides
+                                        cd3_state.ics = cd3_state.ics.replace("Phòng Cũ CD", "Phòng Từ Xa CD")
+                                        cd3_state.etag = '"cd-etag-remote-conflict"'
+                                        c6.patch(f"/api/events/{cd_id}", json={"location": "Phòng Cục Bộ CD"})
+                                        same_res = c6.post(
+                                            "/api/integrations/push/reconcile",
+                                            json={
+                                                "event_id": cd_id,
+                                                "resolution": "merge_and_push",
+                                                "allow_write": True,
+                                                "confirm_merge": True,
+                                            },
+                                        ).json()
+                                        assert same_res["status"] == "CONFLICT_STOPPED"
+                                        assert "location" in same_res["conflicting_fields"]
+                                        assert cd3_state.put_count == puts_before
+
+                                        # Remote STATUS:CANCELLED while local only changed location -> semantic conflict!
+                                        cd3_state.ics = (
+                                            cd3_state.ics.replace("Phòng Từ Xa CD", "Phòng Cũ CD").replace(
+                                                "STATUS:CONFIRMED",
+                                                "STATUS:CANCELLED",
+                                            )
+                                        )
+                                        cd3_state.etag = '"cd-etag-remote-cancel"'
+                                        cancel_res = c6.post(
+                                            "/api/integrations/push/reconcile",
+                                            json={
+                                                "event_id": cd_id,
+                                                "resolution": "merge_and_push",
+                                                "allow_write": True,
+                                                "confirm_merge": True,
+                                            },
+                                        ).json()
+                                        assert cancel_res["status"] == "CONFLICT_STOPPED"
+                                        assert "status" in cancel_res["conflicting_fields"]
+                                        assert cd3_state.put_count == puts_before
+                                        return "caldav_same_field_and_cancel_guardrail=ok"
+
+                                    def x_3() -> str:
+                                        # Google Calendar v3 3-way disjoint merge & rollback
+                                        p = c6.post(
+                                            "/api/integrations/pull",
+                                            json={
+                                                "provider": "google_calendar",
+                                                "endpoint_url": g3_url,
+                                                "bearer_token": "ya29.G3_RECONCILE_SECRET",
+                                            },
+                                        )
+                                        assert p.status_code == 200 and p.json()["linked_count"] == 2
+                                        ev = next(
+                                            e for e in c6.get("/api/events").json() if e["uid"] == "g-evt-1@slotmend.local"
+                                        )
+                                        x_box["g_id"] = ev["id"]
+                                        c6.patch(f"/api/events/{ev['id']}", json={"location": "Quán Google 3W"})
+                                        g3_state.events["g-1"]["description"] = "Ghi chú thêm từ Google"
+                                        g3_state.events["g-1"]["etag"] = '"g-etag-remote-2"'
+
+                                        prev = c6.post(
+                                            "/api/integrations/push/reconcile",
+                                            json={
+                                                "event_id": ev["id"],
+                                                "resolution": "preview",
+                                                "bearer_token": "ya29.G3_RECONCILE_SECRET",
+                                            },
+                                        ).json()
+                                        assert prev["status"] == "SAFE_MERGE_AVAILABLE"
+                                        assert "notes" in prev["remote_changed_fields"]
+                                        assert "location" in prev["local_changed_fields"]
+                                        assert g3_state.patch_count == 0
+
+                                        merged = c6.post(
+                                            "/api/integrations/push/reconcile",
+                                            json={
+                                                "event_id": ev["id"],
+                                                "resolution": "merge_and_push",
+                                                "expected_live_etag": prev["live_remote_etag"],
+                                                "allow_write": True,
+                                                "confirm_merge": True,
+                                                "bearer_token": "ya29.G3_RECONCILE_SECRET",
+                                            },
+                                        ).json()
+                                        assert merged["status"] == "MERGED_AND_PUSHED"
+                                        assert g3_state.patch_count == 1
+                                        assert g3_state.events["g-1"]["location"] == "Quán Google 3W"
+                                        assert g3_state.events["g-1"]["description"] == "Ghi chú thêm từ Google"
+
+                                        rb = c6.post(
+                                            "/api/integrations/push/rollback",
+                                            json={
+                                                "push_id": merged["push_id"],
+                                                "allow_write": True,
+                                                "confirm_rollback": True,
+                                                "bearer_token": "ya29.G3_RECONCILE_SECRET",
+                                            },
+                                        ).json()
+                                        assert rb["status"] == "APPLIED"
+                                        assert g3_state.events["g-1"]["location"] == "Quán Cũ Google"
+                                        assert g3_state.events["g-1"]["description"] == "Ghi chú thêm từ Google"
+                                        return "google_3way_merge_and_rollback=ok"
+
+                                    def x_4() -> str:
+                                        # Google Calendar v3 same-field conflict on summary -> CONFLICT_STOPPED (0 PATCH)
+                                        patches_before = g3_state.patch_count
+                                        g_id = x_box["g_id"]
+                                        c6.patch(f"/api/events/{g_id}", json={"summary": "Ăn tối Cục Bộ"})
+                                        g3_state.events["g-1"]["summary"] = "Ăn tối Đối Tác Google"
+                                        g3_state.events["g-1"]["etag"] = '"g-etag-remote-conflict"'
+
+                                        res = c6.post(
+                                            "/api/integrations/push/reconcile",
+                                            json={
+                                                "event_id": g_id,
+                                                "resolution": "merge_and_push",
+                                                "allow_write": True,
+                                                "confirm_merge": True,
+                                                "bearer_token": "ya29.G3_RECONCILE_SECRET",
+                                            },
+                                        ).json()
+                                        assert res["status"] == "CONFLICT_STOPPED"
+                                        assert "summary" in res["conflicting_fields"]
+                                        assert g3_state.patch_count == patches_before
+                                        return "google_same_field_conflict_stop=ok"
+
+                                    def x_5() -> str:
+                                        # Mid-merge concurrent race: (a) stale preview ETag, (b) in-flight HTTP 412 race
+                                        patches_before = g3_state.patch_count
+                                        g_id = x_box["g_id"]
+                                        # Reset summary to align, create clean disjoint drift
+                                        c6.patch(f"/api/events/{g_id}", json={"summary": "Ăn tối nhóm Google", "location": "Quán Đua 3W"})
+                                        g3_state.events["g-1"]["summary"] = "Ăn tối nhóm Google"
+                                        g3_state.events["g-1"]["description"] = "Ghi chú đợt 3"
+                                        g3_state.events["g-1"]["etag"] = '"g-etag-preview-v3"'
+
+                                        # (a) User reviewed preview at "g-etag-preview-v3", then remote bumped to v4 before click
+                                        g3_state.events["g-1"]["etag"] = '"g-etag-preview-v4"'
+                                        stale = c6.post(
+                                            "/api/integrations/push/reconcile",
+                                            json={
+                                                "event_id": g_id,
+                                                "resolution": "merge_and_push",
+                                                "expected_live_etag": '"g-etag-preview-v3"',
+                                                "allow_write": True,
+                                                "confirm_merge": True,
+                                                "bearer_token": "ya29.G3_RECONCILE_SECRET",
+                                            },
+                                        ).json()
+                                        assert stale["status"] == "CONFLICT_STOPPED"
+                                        assert stale["etag_drifted"] is True
+                                        assert g3_state.patch_count == patches_before
+
+                                        # (b) Matching preview ETag, but another writer commits right between GET and PATCH -> 412
+                                        g3_state.force_next_patch_412 = True
+                                        race412 = c6.post(
+                                            "/api/integrations/push/reconcile",
+                                            json={
+                                                "event_id": g_id,
+                                                "resolution": "merge_and_push",
+                                                "expected_live_etag": '"g-etag-preview-v4"',
+                                                "allow_write": True,
+                                                "confirm_merge": True,
+                                                "bearer_token": "ya29.G3_RECONCILE_SECRET",
+                                            },
+                                        ).json()
+                                        assert race412["status"] == "CONFLICT_STOPPED"
+                                        assert race412["etag_drifted"] is True
+                                        assert g3_state.patch_count == patches_before
+                                        assert g3_state.events["g-1"]["location"] == "Quán Cũ Google"
+                                        return "stale_preview_and_inflight_412_race_safe_stop=ok"
+
+                                    def x_6() -> str:
+                                        # accept_remote shifts time into a local RRULE occurrence -> conflict + free_slots + zero mutation of RRULE
+                                        g_id = x_box["g_id"]
+                                        # Import a local recurring Friday 20:00-21:00 meeting (2026-12-18 is Friday!)
+                                        recur_ics = (
+                                            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//SlotMend//LocalRRULE//EN\r\n"
+                                            "BEGIN:VEVENT\r\nUID:local-fri-rrule@slotmend.local\r\n"
+                                            "SUMMARY:Họp kiểm thử thứ Sáu\r\n"
+                                            "DTSTART;TZID=Asia/Ho_Chi_Minh:20261204T200000\r\n"
+                                            "DTEND;TZID=Asia/Ho_Chi_Minh:20261204T210000\r\n"
+                                            "RRULE:FREQ=WEEKLY;BYDAY=FR\r\nLOCATION:Phòng 4B\r\nEND:VEVENT\r\n"
+                                            "END:VCALENDAR\r\n"
+                                        )
+                                        imp = c6.post(
+                                            "/api/calendar/import",
+                                            files={"file": ("fri_rrule.ics", recur_ics.encode("utf-8"), "text/calendar")},
+                                        )
+                                        assert imp.status_code == 200
+                                        # Remote Google shifts g-1 to Friday 2026-12-18 20:00-21:30 (collides with RRULE!)
+                                        g3_state.events["g-1"]["start"] = {
+                                            "dateTime": "2026-12-18T20:00:00+07:00",
+                                            "timeZone": "Asia/Ho_Chi_Minh",
+                                        }
+                                        g3_state.events["g-1"]["end"] = {
+                                            "dateTime": "2026-12-18T21:30:00+07:00",
+                                            "timeZone": "Asia/Ho_Chi_Minh",
+                                        }
+                                        g3_state.events["g-1"]["etag"] = '"g-etag-remote-shift-fri"'
+
+                                        acc = c6.post(
+                                            "/api/integrations/push/reconcile",
+                                            json={
+                                                "event_id": g_id,
+                                                "resolution": "accept_remote",
+                                                "bearer_token": "ya29.G3_RECONCILE_SECRET",
+                                            },
+                                        ).json()
+                                        assert acc["status"] == "ACCEPTED_REMOTE_PROPOSAL"
+                                        prop = acc["proposal"]
+                                        assert prop is not None
+                                        conflict_summaries = [c["conflicting_summary"] for c in prop["conflicts"]]
+                                        assert any("Họp kiểm thử thứ Sáu" in s for s in conflict_summaries), prop["conflicts"]
+                                        assert len(prop["alternative_slots"]) >= 1
+                                        assert prop["suggested_reply_vi"] and "trùng" in prop["suggested_reply_vi"].lower()
+                                        # Verify recurring event is untouched and zero secret leak in API logs
+                                        r_ev = next(
+                                            e for e in c6.get("/api/events").json() if e["uid"] == "local-fri-rrule@slotmend.local"
+                                        )
+                                        assert r_ev["version"] == 1 and r_ev["is_recurring"] is True
+                                        assert "G3_RECONCILE_SECRET" not in "\n".join(log_records)
+                                        return (
+                                            f"rrule_conflicts={len(prop['conflicts'])}, "
+                                            f"alt_slots={len(prop['alternative_slots'])}"
+                                        )
+
+                                    for n, f in [
+                                        ("reconcile_caldav_3way_disjoint_merge_and_rollback", x_1),
+                                        ("reconcile_caldav_3way_same_field_and_cancel_conflict_stop", x_2),
+                                        ("reconcile_google_3way_disjoint_merge_and_rollback", x_3),
+                                        ("reconcile_google_3way_same_field_conflict_stop", x_4),
+                                        ("reconcile_mid_merge_stale_preview_and_412_race_safe_stop", x_5),
+                                        ("reconcile_accept_remote_detects_rrule_conflict_and_free_slots", x_6),
+                                    ]:
+                                        results.append(_run_check(n, f))
+                                finally:
+                                    c6.__exit__(None, None, None)
+                                    cd3_srv.shutdown()
+                                    cd3_srv.server_close()
+                                    g3_srv.shutdown()
+                                    g3_srv.server_close()
                             finally:
                                 r_srv.shutdown()
                                 r_srv.server_close()

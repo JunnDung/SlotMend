@@ -465,6 +465,11 @@ def _fuzz_reconcile_3way_250(rng: random.Random) -> dict[str, Any]:
                 for f in (rem_fields & loc_fields)
                 if str(rem_upd[f]) != str(loc_upd[f])
             }
+            # Semantic cancellation guardrail: cancelling on one side vs editing another field on the opposite side
+            if ("status" in rem_fields and rem_upd["status"] == EventStatus.CANCELLED and (loc_fields - {"status"})) or (
+                "status" in loc_fields and loc_upd["status"] == EventStatus.CANCELLED and (rem_fields - {"status"})
+            ):
+                expected_conflicts.add("status")
             assert set(res["conflicting_fields"]) == expected_conflicts
             if expected_conflicts:
                 assert res["status"] == "CONFLICT_STOPPED"
