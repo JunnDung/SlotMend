@@ -8,6 +8,7 @@ import uuid
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from slotmend.calendar_core.free_slots import find_alternative_free_slots
 from slotmend.calendar_core.recurrence import expand_event_occurrences
 from slotmend.contracts import (
     CalendarEvent,
@@ -891,6 +892,21 @@ def build_validated_proposal(
         if new_start != cur_start
         else []
     )
+    alternative_slots = []
+    suggested_reply_vi: str | None = None
+    if conflicts:
+        dur_mins = max(15, int((new_end - new_start).total_seconds() // 60))
+        fs_res = find_alternative_free_slots(
+            all_events,
+            new_start_iso,
+            dur_mins,
+            timezone_name=tz_for_calc,
+            exclude_event_id=target.id,
+            max_suggestions=3,
+            conflicts=conflicts,
+        )
+        alternative_slots = fs_res.suggestions
+        suggested_reply_vi = fs_res.reply_draft_vi or None
 
     return Proposal(
         proposal_id=proposal_id,
@@ -905,6 +921,8 @@ def build_validated_proposal(
         base_snapshot=base_snap,
         field_changes=field_changes,
         conflicts=conflicts,
+        alternative_slots=alternative_slots,
+        suggested_reply_vi=suggested_reply_vi,
         candidates=match.candidates,
         warnings=warnings,
     )

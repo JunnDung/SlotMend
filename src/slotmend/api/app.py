@@ -40,6 +40,7 @@ from slotmend.calendar_core.formats import (
     parse_calendar_file_bytes,
     parse_vcard_bytes,
 )
+from slotmend.calendar_core.free_slots import find_alternative_free_slots
 from slotmend.calendar_core.ics_codec import export_ics_copy, parse_ics_bytes
 from slotmend.calendar_core.store import CalendarStore
 from slotmend.contracts import (
@@ -61,6 +62,8 @@ from slotmend.contracts import (
     EventManualUpdateRequest,
     EventStatus,
     ExportResult,
+    FreeSlotsRequest,
+    FreeSlotsResult,
     HealthResponse,
     ImportResult,
     MultiFormatExportResult,
@@ -379,6 +382,32 @@ def create_app(
             stats.conflict_count,
         )
         return stats
+
+    @app.post("/api/calendar/free-slots", response_model=FreeSlotsResult)
+    def suggest_free_slots(req: FreeSlotsRequest) -> FreeSlotsResult:
+        try:
+            res = find_alternative_free_slots(
+                store.list_events(),
+                req.desired_start_at,
+                req.duration_minutes,
+                timezone_name=req.timezone,
+                exclude_event_id=req.exclude_event_id,
+                max_suggestions=req.max_suggestions,
+                search_days=req.search_days,
+                work_start_hour=req.work_start_hour,
+                work_end_hour=req.work_end_hour,
+                buffer_minutes=req.buffer_minutes,
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400, detail=f"Thời điểm mong muốn không hợp lệ: {exc}"
+            ) from exc
+        logger.info(
+            "free_slots suggestions=%d duration=%d",
+            len(res.suggestions),
+            req.duration_minutes,
+        )
+        return res
 
     @app.patch("/api/events/{event_id}", response_model=CalendarEvent)
     def manual_update_event(event_id: str, req: EventManualUpdateRequest) -> CalendarEvent:
