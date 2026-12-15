@@ -43,6 +43,7 @@ class ApplyStatus(StrEnum):
     MERGE_REQUIRED = "MERGE_REQUIRED"
     CONFLICT_STOPPED = "CONFLICT_STOPPED"
     REJECTED = "REJECTED"
+    DRY_RUN = "DRY_RUN"
 
 
 class UndoStatus(StrEnum):
@@ -396,6 +397,8 @@ class CalDavPushResult(BaseModel):
     event_id: str
     new_etag: str | None = None
     push_id: str | None = None
+    dry_run: bool = False
+    pushed_fields: list[str] = Field(default_factory=list)
     message: str = ""
 
 
@@ -443,6 +446,8 @@ class RemotePushRequest(BaseModel):
     event_id: str
     allow_write: bool = False
     confirm_push: bool = False
+    dry_run: bool = False
+    approved_fields: list[str] | None = None
     username: str | None = None
     password: str | None = None
     bearer_token: str | None = None

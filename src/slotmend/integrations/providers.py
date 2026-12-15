@@ -372,6 +372,42 @@ def compute_outbound_diff(
     return diffs
 
 
+def build_selective_outbound_event(
+    local_event: CalendarEvent,
+    remote_snapshot: dict[str, SnapshotValue],
+    approved_fields: list[str] | None = None,
+) -> tuple[CalendarEvent, list[str]]:
+    """Build outbound CalendarEvent applying ONLY user-approved fields over remote_snapshot.
+
+    Unapproved fields retain their last-pulled remote values so partial pushes never overwrite
+    unrelated fields on the remote calendar.
+    """
+    diffs = compute_outbound_diff(local_event, remote_snapshot)
+    diff_field_names = [str(d["field"]) for d in diffs]
+    if approved_fields is None:
+        selected = diff_field_names
+        return local_event, selected
+
+    allowed = set(approved_fields)
+    selected = [f for f in diff_field_names if f in allowed]
+    if not remote_snapshot:
+        return local_event, selected
+
+    merged: dict[str, Any] = {}
+    local_snap = local_event.mutable_snapshot()
+    for field in ("summary", "start_at", "end_at", "location", "notes", "status"):
+        if field in allowed:
+            val = local_snap.get(field)
+        else:
+            val = remote_snapshot.get(field, local_snap.get(field))
+        if field == "status":
+            merged[field] = EventStatus(str(val or local_event.status.value))
+        else:
+            merged[field] = str(val or "")
+
+    return local_event.model_copy(update=merged), selected
+
+
 def push_remote_event(
     provider: str,
     event: CalendarEvent,

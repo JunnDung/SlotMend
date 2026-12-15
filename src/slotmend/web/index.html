@@ -156,10 +156,17 @@
               <input id="caldav-allow-write" type="checkbox" /> Tôi xác nhận cho phép ghi ngược bản đã duyệt (mặc định chỉ đọc)
             </label>
             <div class="btn-row">
+              <button id="btn-remote-dryrun" type="button" class="btn btn-secondary btn-small">Chạy thử (Dry-Run)</button>
               <button id="btn-caldav-push-last" type="button" class="btn btn-primary btn-small" disabled aria-disabled="true">
                 Xác nhận đẩy (If-Match ETag)
               </button>
             </div>
+          </div>
+
+          <div class="btn-row">
+            <button id="btn-remote-rollback-last" type="button" class="btn btn-secondary btn-small" disabled aria-disabled="true">
+              Hoàn tác lần đẩy gần nhất (If-Match)
+            </button>
           </div>
         </form>
       </details>

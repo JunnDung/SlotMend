@@ -447,13 +447,18 @@ def test_e2e_reminders_panel_and_msgraph_diff_preview_push_ui(page: Page) -> Non
             "() => document.getElementById('status-toast').textContent.includes('nhắc việc')"
         )
 
-        # 3. Preview outbound diff -> verify Push stays disabled until allow_write is checked!
+        # 3. Preview outbound diff -> Dry-Run performs 0 writes -> Push stays disabled until allow_write is checked!
         page.locator("#btn-remote-preview-push").click()
         page.locator("#remote-diff-panel").wait_for(state="visible")
         diff_text = page.locator("#remote-diff-panel").text_content() or ""
         assert "Quán Cũ Outlook" in diff_text
         assert "Quán Outlook Mới" in diff_text
         assert page.locator("#btn-caldav-push-last").is_disabled()
+
+        page.locator("#btn-remote-dryrun").click()
+        page.wait_for_function(
+            "() => document.getElementById('status-toast').textContent.includes('Dry-Run')"
+        )
         assert ms_state.patch_count == 0
 
         # 4. Check explicit write opt-in and confirm ETag-guarded push
@@ -465,6 +470,14 @@ def test_e2e_reminders_panel_and_msgraph_diff_preview_push_ui(page: Page) -> Non
         )
         assert ms_state.patch_count == 1
         assert ms_state.events["ms-evt-1"]["location"]["displayName"] == "Quán Outlook Mới"
+
+        # 5. Rollback remote push directly from UI (If-Match ETag) -> remote reverts cleanly!
+        assert not page.locator("#btn-remote-rollback-last").is_disabled()
+        page.locator("#btn-remote-rollback-last").click()
+        page.wait_for_function(
+            "() => document.getElementById('status-toast').textContent.includes('hoàn tác an toàn')"
+        )
+        assert ms_state.events["ms-evt-1"]["location"]["displayName"] == "Quán Cũ Outlook"
     finally:
         srv.shutdown()
         srv.server_close()

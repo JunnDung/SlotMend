@@ -89,6 +89,7 @@ from slotmend.detection.llm_provider import is_ollama_available
 from slotmend.detection.pipeline import analyze_chat_against_calendar
 from slotmend.integrations.caldav_client import pull_caldav_calendar, push_event_to_caldav
 from slotmend.integrations.providers import (
+    build_selective_outbound_event,
     compute_outbound_diff,
     pull_remote_calendar,
     push_remote_event,
@@ -585,9 +586,42 @@ def create_app(
         before_snap: dict[str, SnapshotValue] = (
             raw_before_snap if isinstance(raw_before_snap, dict) else {}
         )
+        outbound_ev, pushed_fields = build_selective_outbound_event(
+            ev, before_snap, req.approved_fields
+        )
+        if req.dry_run:
+            if outbound_ev.is_recurring:
+                return CalDavPushResult(
+                    status=ApplyStatus.REJECTED,
+                    event_id=req.event_id,
+                    dry_run=True,
+                    message="Dry-Run: Không hỗ trợ đẩy sự kiện lặp lại lên lịch gốc.",
+                )
+            logger.info(
+                "remote_push_dryrun provider=%s fields=%d", provider, len(pushed_fields)
+            )
+            return CalDavPushResult(
+                status=ApplyStatus.DRY_RUN,
+                event_id=req.event_id,
+                dry_run=True,
+                pushed_fields=pushed_fields,
+                message=(
+                    f"Dry-Run ({provider}): Sẽ đẩy {len(pushed_fields)} trường đã chọn "
+                    f"({', '.join(pushed_fields) if pushed_fields else 'không có thay đổi'}) "
+                    "với khóa lạc quan If-Match ETag. Chưa gửi ghi thực nào."
+                ),
+            )
+
+        if req.approved_fields is not None and not pushed_fields:
+            return CalDavPushResult(
+                status=ApplyStatus.REJECTED,
+                event_id=req.event_id,
+                message="Chưa chọn trường thay đổi hợp lệ nào để đẩy lên lịch ngoài.",
+            )
+
         out = push_remote_event(
             provider=provider,
-            event=ev,
+            event=outbound_ev,
             remote_href=str(link["remote_href"]),
             remote_etag=before_etag,
             allow_write=req.allow_write,
@@ -598,7 +632,7 @@ def create_app(
         )
         push_id: str | None = None
         if out.status == "APPLIED" and out.new_etag is not None:
-            after_snap = ev.mutable_snapshot()
+            after_snap = outbound_ev.mutable_snapshot()
             audit_rec = store.record_remote_push(
                 event_id=ev.id,
                 event_uid=ev.uid,
@@ -620,12 +654,14 @@ def create_app(
                 provider=provider,
                 remote_snapshot=after_snap,
             )
-        logger.info("remote_push provider=%s status=%s", provider, out.status)
+        logger.info("remote_push provider=%s status=%s fields=%d", provider, out.status, len(pushed_fields))
         return CalDavPushResult(
             status=ApplyStatus(out.status),
             event_id=req.event_id,
             new_etag=out.new_etag,
             push_id=push_id,
+            dry_run=False,
+            pushed_fields=pushed_fields,
             message=out.message,
         )
 
