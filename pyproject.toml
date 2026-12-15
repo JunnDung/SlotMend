@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "slotmend"
-version = "0.1.0"
+version = "1.1.0"
 description = "Plans change. Your calendar should keep up. Local-first Vietnamese chat-to-calendar update utility."
 readme = "README.md"
 license = { text = "MIT" }

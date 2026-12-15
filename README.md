@@ -123,10 +123,18 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 
 ## Tài liệu dự án
 
+- [CHANGELOG.md](CHANGELOG.md) — Ghi chú phát hành đầy đủ từ v1.0.0 tới v1.1.0
 - [docs/HANDOFF.md](docs/HANDOFF.md) — Bản giao việc và tiêu chí nghiệm thu v1.0
 - [docs/DECISIONS.md](docs/DECISIONS.md) — Các quyết định kiến trúc (ADR)
-- [docs/BENCHMARK_REPORT.md](docs/BENCHMARK_REPORT.md) — Báo cáo đo 60 hội thoại (dev/eval) & phân tích ca thất bại
+- [docs/BENCHMARK_REPORT.md](docs/BENCHMARK_REPORT.md) — Báo cáo đo 150 hội thoại (6 tập) & toàn bộ phép đo hậu-1.0
 - [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) — Kịch bản demo 60–90 giây
 - [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) — Sơ đồ kiến trúc và hướng dẫn sử dụng hằng ngày
 - [docs/LICENSES.md](docs/LICENSES.md) — Danh sách giấy phép và phụ thuộc đã kiểm tra
-- [docs/BACKLOG.md](docs/BACKLOG.md) — Hạng mục dự kiến sau bản 1.0
+- [docs/BACKLOG.md](docs/BACKLOG.md) — Hạng mục hậu-1.0 đã hoàn thành và hướng mở tiếp theo
+
+### Chuẩn bị gói phát hành có kiểm chứng SHA-256
+
+```powershell
+# Đóng gói wheel + sdist + Windows portable zip vào D:\temp\slotmend-release kèm SHA256SUMS.txt & release-manifest.json
+.\scripts\prepare-release.ps1
+```

@@ -58,8 +58,10 @@
     - Đạt **`12/12 (100%)`** kịch bản (quét 50 sự kiện chỉ **`1.21 ms`**, `EXDATE`/`RECURRENCE-ID`/DST chính xác, 0 báo nhầm lịch đã hủy), thêm 5 nút lọc nhanh & ngăn thống kê trên UI giữ vững WCAG AA `14/14` và `0` lộ PII trong log.
 28. **[ĐÃ XONG] Nhật ký đẩy lịch ngoài & hoàn tác lịch ngoài khóa lạc quan `If-Match` ETag (`POST /api/integrations/push/rollback`, schema `v4_remote_push_audit`, 100% mock-tested) (`9e247a5`):**
     - Khép kín vòng an toàn Đọc trước → Xem diff → Duyệt đẩy → Hoàn tác lịch ngoài trên cả 3 nhà cung cấp (`CalDAV`/`Google`/`Outlook`), đạt **`18/18 (100%)`** (từ `15/15`), chặn hoàn tác lặp & dừng an toàn `CONFLICT_STOPPED` khi HTTP `412`.
-29. **[ĐÃ XONG — ĐO & GIỮ BASELINE] Đối đầu thực tế mô hình cục bộ `qwen3:1.7b` (Ollama) vs `rules_engine` trên 78 hội thoại khó (`eval` + `v4_slang` + `v5_multistep`):**
+29. **[ĐÃ XONG — ĐO & GIỮ BASELINE] Đối đầu thực tế mô hình cục bộ `qwen3:1.7b` (Ollama) vs `rules_engine` trên 78 hội thoại khó (`eval` + `v4_slang` + `v5_multistep`) (`73dc1f3`):**
     - `qwen3:1.7b` chỉ đạt **`17/55 (30.9%)`** resolved, `14/23` timely_ask, `45/56` wrong_field (`~1,166 ms`/ca) so với `rules_engine` **`55/55 (100%)`**, `23/23` timely_ask, `0/47` wrong_field (`0.48 ms`/ca). Đúng nguyên tắc khoa học: **bỏ ý định đưa mô hình nhỏ lên mặc định**, giữ `rules_engine` làm mặc định và ghi đủ số liệu + 3 nhóm lỗi trong [docs/BENCHMARK_REPORT.md](BENCHMARK_REPORT.md).
+30. **[ĐÃ XONG] Đồng bộ phát hành `v1.1.0`, `CHANGELOG.md` & quy trình tự động đóng gói kiểm chứng `SHA256SUMS.txt` (`scripts/prepare_release.py` + `scripts/prepare-release.ps1`):**
+    - Đồng bộ phiên bản `1.1.0` trên `pyproject.toml`, `slotmend.__version__`, trình cài Windows và `CHANGELOG.md`; đóng gói kiểm chứng thực tế `wheel` (`0.12 MB`) + `sdist` (`1.14 MB`) + `slotmend-windows-portable.zip` (`21.61 MB`) kèm phát hiện lật 1 byte trong `tests/test_release_pipeline.py`.
 
 ## Còn mở cho giai đoạn tiếp theo
 
