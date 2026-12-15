@@ -8,13 +8,13 @@ Tất cả các bản phát hành tuân thủ nguyên tắc **cục bộ 100% tr
 
 ## [1.1.0] — 2026-12-16
 
-### Hiểu hội thoại tiếng Việt & Benchmark (238/238 ca trên 9 tập đo)
+### Hiểu hội thoại tiếng Việt & Benchmark (262/262 ca trên 10 tập đo)
 - **Tách điểm khớp ngữ nghĩa & thời gian + tiếng Việt không dấu + dịch giờ tương đối** (`v2_hard` 18 ca).
 - **Đa múi giờ tường minh** (`giờ Nhật/JST`, `giờ Hàn/KST`, `giờ Singapore/SGT`, `UTC`, hỏi lại khu vực đa múi giờ mơ hồ như `giờ Mỹ`), khoảng giờ tường minh (`19h–20h30`), thời lượng (`kéo dài 2 tiếng`) & nền tảng họp trực tuyến (`Google Meet`, `Zoom`, `Microsoft Teams`) (`v3_hard` 24 ca).
 - **Teencode, tiếng lóng, lỗi chính tả & tiêu đề timestamp** (`v4_slang` 24 ca).
 - **Đổi lịch nhiều bước, phủ định cục bộ, câu điều kiện (`nếu...thì`), quay lại lịch cũ & phản đề xuất chưa chốt** (`v5_multistep` 24 ca) kèm báo cáo **Accuracy / Macro-F1** (`1.000 / 1.000`, `0.58 ms`/ca).
-- **Đánh giá đối đầu mô hình cục bộ Ollama (`qwen3:1.7b`) vs `rules_engine` trên 102 hội thoại khó (`eval` + `v4` + `v5` + `v8`):** `rules_engine` thắng áp đảo (`74/74` vs `17/74`, nhanh hơn `~1,884–2,888×`) → tiếp tục giữ `rules_engine` làm mặc định và giữ Ollama ở chế độ tùy chọn có ghi rõ.
-- **Hội thoại dài 6–10 lượt (`v6_long_threads` 24 ca), tách đa cuộc hẹn trong cùng 1 đoạn chat (`v7_multi_event` 16 ca + duyệt thẻ ngay trên Web UI), thành ngữ giờ/thời lượng (`v8_idioms` 24 ca) & hội thoại đời thực không dấu/viết tắt/emoji/sticker/trích dẫn `>`/pha Anh–Việt/dời giờ dây chuyền qua nửa đêm (`v9_messy` 24 ca).**
+- **Đánh giá đối đầu mô hình cục bộ Ollama (`qwen3:1.7b`) vs `rules_engine` trên 126 hội thoại khó (`eval` + `v4` + `v5` + `v8` + `v10`):** `rules_engine` thắng áp đảo (`94/94` vs `19/94`, nhanh hơn `~1,884–2,888×`) → tiếp tục giữ `rules_engine` làm mặc định và giữ Ollama ở chế độ tùy chọn có ghi rõ.
+- **Hội thoại dài 6–10 lượt (`v6` 24 ca), tách đa cuộc hẹn trong 1 đoạn chat (`v7` 16 ca + duyệt thẻ Web UI), thành ngữ giờ/thời lượng (`v8` 24 ca), hội thoại đời thực không dấu/emoji/trích dẫn/Anh–Việt/dời giờ dây chuyền (`v9` 24 ca) & biên lịch giao năm/múi giờ Anh–Pháp–Úc (`v10` 24 ca).**
 
 ### Lõi lịch, Độ bền dữ liệu & Đa định dạng
 - **Khai triển sự kiện lặp chuẩn RFC 5545 (`RRULE` / `EXDATE` / `RECURRENCE-ID` + DST)** và tùy chọn tường minh **Tách ngoại lệ 1 buổi** (mặc định giữ chuỗi `RRULE` ở chế độ chỉ đọc).
@@ -27,15 +27,16 @@ Tất cả các bản phát hành tuân thủ nguyên tắc **cục bộ 100% tr
 - **Kiểm định Fuzz & Adversarial** (`32/32` + 100 chuỗi ngẫu nhiên, sửa 11 lỗi thực tế về ngày `29/02`, DST gap/fold, Outlook TZID, `VALARM`, NFD/BiDi/NUL).
 
 ### OCR ảnh chụp cục bộ & Cầu nối lịch ngoài (Đọc trước · Xem diff · Duyệt ghi · Hoàn tác)
-- **OCR cục bộ 3 tầng (`26/26` ảnh di động giả lập):** Ollama Vision (`qwen3-vl:2b`, `127.0.0.1`) → **Tesseract (`vie+eng`)** đa nền tảng → **Windows WinRT OCR** 0 MB tải thêm, hỗ trợ Dark-Mode, ghép nhiều ảnh khử dòng chồng lặp, bong bóng màu Messenger, JPEG nén `q=35`, ảnh nghiêng `2.5°`, mờ Gaussian `0.9px`, `[Sticker]`/emoji, trích dẫn Zalo `Trả lời`, hình nền tối & tách 2 cuộc hẹn trên cùng 1 ảnh (`avg_cer=0.1928`, `715 ms`/ảnh, 100% offline).
+- **OCR cục bộ 3 tầng (`30/30` ảnh di động giả lập):** Ollama Vision (`qwen3-vl:2b`, `127.0.0.1`) → **Tesseract (`vie+eng`)** đa nền tảng → **Windows WinRT OCR** 0 MB tải thêm, hỗ trợ Dark-Mode, ánh sáng chói (`light_glare`), lọc thanh nhập chat `Nhập tin nhắn... Gửi`, ghép tới 4 ảnh khử dòng chồng lặp, bong bóng màu Messenger, JPEG nén `q=35`, ảnh nghiêng `3.5°`, mờ Gaussian `0.9px`, `[Sticker]`/emoji, trích dẫn Zalo `Trả lời`, hình nền tối & tách 2 cuộc hẹn trên cùng 1 ảnh (`avg_cer=0.1761`, `761 ms`/ảnh, 100% offline).
+- **Kiểm thử tính chất & fuzz đột biến `2,000` ca (`0` lỗi trong `1.98s`):** NLP, `.ics`, CSV/JSON/vCard, `RRULE`/DST, SQLite 3-way merge/Undo, RFC 5546 iTIP (`250` ca) & 3-way remote reconcile (`250` ca).
 - **Gắn nhãn đa lịch (`source_calendar`, schema `v5`) & xung đột liên lịch `RRULE` phức tạp / DST Bắc–Nam bán cầu:** Hỗ trợ `BYDAY=-1FR`, `BYDAY=2TU`, `BYSETPOS=-1`, `INTERVAL=2`, `America/New_York` + `Europe/London` + `Australia/Sydney` vs `Asia/Ho_Chi_Minh`.
 - **Kiểm thử tính chất & fuzz đột biến 1,500 ca:** 0 crash trên NLP, `.ics`, CSV/JSON/vCard, `RRULE`/DST & SQLite 3-way merge/Undo; vá lỗi thực tế thứ tự LIFO cùng microsecond trên Windows (`ORDER BY created_at DESC, rowid DESC`).
 - **Adapter lịch ngoài chuẩn mở (`34/34` kịch bản mock cục bộ, không tự kết nối tài khoản thật):** `CalDAV (RFC 4791)`, `Google Calendar v3 REST`, và `Outlook / Microsoft Graph v1.0`, kèm xem trước diff từng trường, **chế độ chạy thử `Dry-Run` (0 ghi)**, **duyệt đẩy từng trường (`approved_fields`)**, **hàng đợi đa lịch**, **giải quyết xung đột trôi dạt 3 chiều (`POST /api/integrations/push/reconcile` — gộp khác trường, chặn cùng trường, hoặc kéo bản lịch ngoài về `Proposal` có Hoàn tác)**, khóa kép `allow_write` + `confirm_push`, khóa lạc quan `If-Match` ETag (`412` dừng an toàn), nhật ký kiểm toán và **Hoàn tác lịch ngoài có khóa ETag**.
 
 ### Giao diện, Accessibility & Đóng gói phát hành Windows
 - **Giao diện một màn hình nâng cấp:** Bộ lọc nhanh, ngăn Thống kê lịch & xung đột, Nhắc việc sắp tới, Sao lưu/Khôi phục `.smbak`, Xem trước diff 3 nhà cung cấp + Dry-Run + Hoàn tác lịch ngoài, bộ chọn định dạng xuất `.ics/.csv/.json`, tìm kiếm nhanh (`/`) và bảng phím tắt (`?`).
-- **Kiểm thử trình duyệt thật & WCAG 2.1 AA tự động trong CI (`ubuntu-latest` + `windows-latest`):** **`11` ca Playwright E2E** và **`22/22` hạng mục WCAG 2.1 AA + Screen-Reader + Bàn phím** (0 lỗi tương phản, 0 nút `< 36px`, 0 trùng ID DOM, 0 nhảy cấp tiêu đề, `0px` tràn ngang ở `360px` & `375px`).
-- **Đóng gói & cài đặt Windows không cần Python / không cần Admin:** Gói `onedir` portable **v1.1.0** (`20.01 MB` zip, khởi động lạnh trung vị **`1.16s`**, **`16/16` smoke test** trên `slotmend.exe` PASS gồm cả `schema v6` + AES-256-GCM `.smbak` + iTIP API/CLI + `v9_messy` + UTF-8 CLI Windows), trình cài đặt/gỡ cài đặt user-level (`install-windows-portable.ps1` / `uninstall-windows-portable.ps1`) hỗ trợ `-AutoStart` tùy chọn (mặc định tắt) và bảo toàn dữ liệu người dùng khi gỡ.
+- **Kiểm thử trình duyệt thật & WCAG 2.1 AA tự động trong CI (`ubuntu-latest` + `windows-latest`):** **`12` ca Playwright E2E** (gồm giao diện giải quyết xung đột đồng bộ 3 chiều) và **`24/24` hạng mục WCAG 2.1 AA + Screen-Reader + Bàn phím** (0 lỗi tương phản, 0 nút `< 36px`, 0 trùng ID DOM, 0 nhảy cấp tiêu đề, `0px` tràn ngang ở `360px` & `375px`).
+- **Đóng gói & cài đặt Windows không cần Python / không cần Admin:** Gói `onedir` portable **v1.1.0** (`20.01 MB` zip, khởi động lạnh trung vị **`1.15s`**, **`17/17` smoke test** trên `slotmend.exe` PASS gồm cả `schema v6` + AES-256-GCM `.smbak` + iTIP API/CLI + `v9`/`v10` + UTF-8 CLI Windows), trình cài đặt/gỡ cài đặt user-level (`install-windows-portable.ps1` / `uninstall-windows-portable.ps1`) hỗ trợ `-AutoStart` tùy chọn (mặc định tắt) và bảo toàn dữ liệu người dùng khi gỡ.
 - **Quy trình phát hành có kiểm chứng checksum:** `scripts/prepare-release.ps1` + `SHA256SUMS.txt` + `release-manifest.json`.
 
 ---

@@ -634,6 +634,48 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
   - **Hiệu năng API SQLite WAL (`run_perf.py`):** `list_events` **`3.62 ms`** p50 · `analyze` **`5.96 ms`** p50 · `apply+undo` **`7.99 ms`** p50 · `export` **`4.37 ms`** p50.
   - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.01 MB`**, khởi động lạnh trung vị **`1,164.7 ms`** (`1,153.4 ms` min), **`16/16` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm kiểm thử `v9_messy` trích dẫn + `kém` + emoji & 7 hội thoại mẫu), xác minh `SHA256SUMS.txt` 100%.
 
+## 52. Cải tiến hậu-1.0 #52 (`07a9e7c`) — Bộ đo biên lịch `v10_edge_calendar` (24 ca: giao năm `2/1`/`mùng 3 tháng 1`, múi giờ Anh/Pháp/Úc `GMT`/`CET`/`AEDT`, sửa 4 trường, `7 rưỡi`/`10h kém 5`, `31/02/2027`) & Đối đầu `qwen3:1.7b`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_benchmark --dataset benchmarks/dataset_v10_edge_calendar.json --split all --include-ollama` và `pytest tests/test_v10_edge_calendar.py`.
+- **Kết quả đo trước → sau trên `v10_edge_calendar` (24 hội thoại, mốc cuối năm `2026-12-28`):**
+
+| Bộ phân tích (`v10_edge_calendar`, 24 ca) | `wrong_event` | `wrong_field` | `timely_ask` | `resolved` | Accuracy / Macro-F1 | Độ trễ TB |
+|---|---:|---:|---:|---:|---:|---:|
+| `rules_engine` Trước (`081cbdd`) | 0/24 | 7/20 | 1/4 | 14/20 | `0.875 / 0.625` | `0.72 ms` |
+| `last_message_baseline` (Sau #52) | 1/24 | 0/19 | 4/4 | 19/20 | `0.958 / 0.630` | `1.28 ms` |
+| `ollama_local` (`qwen3:1.7b`, `127.0.0.1:11434`) | 0/24 | 22/23 | 0/4 | 2/20 | `0.833 / 0.635` | `1,333.89 ms` |
+| **`rules_engine` Sau #52 (`07a9e7c`, Mặc định)** | **`0/24`** | **`0/19`** | **`4/4 (100%)`** | **`20/20 (100%)`** | **`1.000 / 1.000`** | **`0.56 ms`** |
+
+- **Quyết định:** `rules_engine` thắng tuyệt đối (`20/20` vs `2/20`, nhanh hơn **`2,382×`**; tổng 126 hội thoại khó đo đối đầu `qwen3:1.7b` trên 5 tập: `rules_engine` đạt `94/94` vs `qwen3:1.7b` `19/94`) → giữ `rules_engine` làm mặc định. Tổng **10 bộ benchmark tiếng Việt (`dev`..`v10`): `262/262 (100%, 0 hồi quy)`**.
+
+## 53. Cải tiến hậu-1.0 #53 (`5971d75`) — Giao diện Web Giải quyết xung đột 3 chiều (`POST /api/integrations/push/reconcile`), WCAG `24/24` & Playwright Chrome E2E `12/12`
+
+- **Lệnh tái hiện:** `pytest tests/test_a11y_audit.py tests/test_e2e_playwright.py` và `python -m benchmarks.run_a11y_audit`.
+- **Kết quả đo trước → sau:**
+
+| Chỉ số | Trước (`07a9e7c`) | Sau (`5971d75`) |
+|---|---:|---:|
+| Kiểm định WCAG 2.1 AA + Screen-Reader + `360px` trên Chrome thật | 22/22 | **`24/24 (100%)`** (thêm điều khiển trôi dạt 3 chiều & bộ chọn 7 preset mẫu: `0` lỗi tương phản, `>= 36px`, `0px` tràn ngang) |
+| Kiểm thử E2E trình duyệt thật Playwright (`tests/test_e2e_playwright.py`) | 11/11 | **`12/12 PASS`** (thêm toàn luồng trôi dạt 3 chiều mock Outlook: Preview → Dry-Run `0` ghi → Gộp đẩy `If-Match` → Xung đột cùng trường → Kéo về `Proposal` → Duyệt → Hoàn tác) |
+
+## 54. Cải tiến hậu-1.0 #54 (`e1b96f7`) — OCR ảnh chụp di động mở rộng `30/30` (lọc thanh nhập chat `Nhập tin nhắn... Gửi`, ánh sáng chói `light_glare`, nghiêng `3.5°` & ghép 4 ảnh dài)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_ocr_benchmark` và `pytest tests/test_local_ocr.py`.
+- **Kết quả đo trước → sau (30 ảnh chụp hội thoại giả lập, chế độ offline `winrt` 0 MB tải thêm):**
+
+| Chỉ số | Trước (`5971d75`) | Sau (`e1b96f7`) |
+|---|---:|---:|
+| Khớp đề xuất đầu cuối (30 ảnh) | `28/30` (`93.3%`) | **`30/30 (100%)`** |
+| Tập 22 ảnh khó (Dark / JPEG `q=35` / Blur / Tilt `3.5°` / Glare / Sticker / Quote / Compose-bar / 4-stitch) | `20/22` (`90.9%`) | **`22/22 (100%)`** |
+| CER trung bình toàn tập / tập khó | `0.2041` / `0.2251` | **`0.1761` / `0.1870` (`761.1 ms`/ảnh)** |
+
+## 55. Cải tiến hậu-1.0 #55 (Chốt Đợt 13) — Property-based & Fuzz `2,000/2,000` (`itip_250` + `reconcile_3way_250`) & Tái kiểm chứng `slotmend.exe` (`17/17` smoke, `20.01 MB`, `1.15s`) + `SHA256SUMS.txt`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_property_fuzz`, `.\scripts\build-windows-exe.ps1 -Mode onedir`, `python -m benchmarks.run_packaging_smoke`, và `python scripts/prepare_release.py`.
+- **Kết quả đo cuối Đợt 13:**
+  - **Property-based & Fuzz (`seed=20261216`):** **`1,500/1,500 → 2,000/2,000 PASS (0 lỗi trong 1.98s)`** — bổ sung `250/250` ca bất biến RFC 5546 iTIP (`SEQUENCE` cũ, `UID` lạ, tiêm CRLF, byte rác) và `250/250` ca bất biến đại số gộp 3 chiều lịch ngoài (bảo toàn 100% khác trường, `0` ghi đè cùng trường).
+  - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.01 MB`**, khởi động lạnh trung vị **`1,151.3 ms`** (`1,142.4 ms` min), **`17/17` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm `v10` giao năm + múi giờ Pháp `CET`), xác minh `SHA256SUMS.txt` 100%.
+
 
 
 
