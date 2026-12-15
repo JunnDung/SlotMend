@@ -38,6 +38,15 @@ class ExtractedTime:
     raw_phrase: str = ""
     is_keep: bool = False
     confirmed: bool = False
+    source_timezone: str | None = None
+    evidence: ChatEvidence | None = None
+
+
+@dataclass(slots=True)
+class ExtractedDuration:
+    minutes: int
+    raw_phrase: str = ""
+    confirmed: bool = False
     evidence: ChatEvidence | None = None
 
 
@@ -77,6 +86,8 @@ class ChatExtraction:
     turns: list[ChatTurn] = field(default_factory=list)
     date_intent: ExtractedDate | None = None
     time_intent: ExtractedTime | None = None
+    end_time_intent: ExtractedTime | None = None
+    duration_intent: ExtractedDuration | None = None
     time_delta_intent: ExtractedTimeDelta | None = None
     location_intent: ExtractedLocation | None = None
     cancel_intent: ExtractedCancel | None = None
@@ -92,4 +103,8 @@ class ChatExtraction:
     conflict_evidence: list[ChatEvidence] = field(default_factory=list)
     ambiguous_time_phrase: str | None = None
     ambiguous_time_evidence: ChatEvidence | None = None
+    ambiguous_timezone_phrase: str | None = None
+    ambiguous_timezone_evidence: ChatEvidence | None = None
+    invalid_time_range_reason: str | None = None
+    invalid_time_range_evidence: ChatEvidence | None = None
     warnings: list[str] = field(default_factory=list)

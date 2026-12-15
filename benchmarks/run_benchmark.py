@@ -85,6 +85,10 @@ def _check_fields_match(proposal: Proposal, expected: dict[str, Any]) -> tuple[b
             fc = change_by_field.get("start_at")
             if fc is None or not str(fc.after or "").startswith(str(exp_val)):
                 reasons.append(f"start_at expected prefix {exp_val}, got {fc.after if fc else None}")
+        elif k == "end_at_prefix":
+            fc = change_by_field.get("end_at")
+            if fc is None or not str(fc.after or "").startswith(str(exp_val)):
+                reasons.append(f"end_at expected prefix {exp_val}, got {fc.after if fc else None}")
         else:
             fc = change_by_field.get(k)
             if fc is None:
@@ -105,6 +109,9 @@ def _check_fields_match(proposal: Proposal, expected: dict[str, Any]) -> tuple[b
     if "start_at_prefix" in allowed_fields:
         allowed_fields.discard("start_at_prefix")
         allowed_fields.update({"start_at", "end_at"})
+    if "end_at_prefix" in allowed_fields:
+        allowed_fields.discard("end_at_prefix")
+        allowed_fields.add("end_at")
     for actual_f in change_by_field:
         if actual_f not in allowed_fields:
             reasons.append(f"spurious change on field '{actual_f}' -> {change_by_field[actual_f].after}")

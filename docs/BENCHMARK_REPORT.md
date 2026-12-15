@@ -100,5 +100,21 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 
 - **Quyết định:** Giữ prompt few-shot phẳng cho chế độ **Ollama tùy chọn** vì cải thiện rõ mọi chỉ số so với zero-shot (+3 ca giải quyết, +2 ca hỏi đúng lúc, nhanh hơn 29%); **không đổi chế độ mặc định** vì `qwen3:1.7b` vẫn thua xa `rules_engine` (`7/19` so với `19/19`).
 
+## 9. Cải tiến hậu-1.0 #6 (`feat/multitz-v3-hard-nlp`) — Đa múi giờ, khoảng giờ, thời lượng & nền tảng online (`v3_hard`, 24 ca)
+
+- **Thay đổi:**
+  1. Quy đổi đa múi giờ tường minh (`giờ Nhật`/`Tokyo`/`JST`, `giờ Hàn Quốc`/`KST`, `giờ Singapore`/`SGT`, `giờ VN`/`ICT`, `UTC`/`GMT`, hỗ trợ lùi/tiến qua nửa đêm) và hỏi lại an toàn khi gặp khu vực đa múi giờ mơ hồ (`giờ Mỹ` → `AMBIGUOUS_TIMEZONE`).
+  2. Hỗ trợ khoảng giờ tường minh (`19h–20h30`, `từ 15:00 đến 16:30`), kéo dài giờ kết thúc (`kéo dài đến 16:30` giữ nguyên giờ bắt đầu), đổi thời lượng (`kéo dài thành 2 tiếng`, `rút ngắn còn 45 phút`), và chặn khoảng giờ nghịch lý (`20:00–18:00` → `INVALID_TIME_RANGE`).
+  3. Hỗ trợ chuyển địa điểm sang nền tảng họp online (`Google Meet`, `Zoom`, `Microsoft Teams`), nhắc việc di chuyển/chuẩn bị mở rộng (`xuất phát trước 25 phút`, `chuẩn bị trước 1 tiếng`, `đi trước 40p`), và tự đính chính cùng một người nói (`À nhầm, 16:30 mới đúng`).
+- **Kết quả đo trước → sau trên toàn bộ 102 hội thoại (`dev` 30 + `eval` 30 + `v2_hard` 18 + `v3_hard` 24):**
+
+| Tập đo | Trước (`c3a7202`) | Sau (`feat/multitz-v3-hard-nlp`) |
+|---|---|---|
+| `dev` (30 ca) | wrong_event 0/28 · wrong_field 0/16 · timely_ask 11/11 · resolved 19/19 | **0/28 · 0/16 · 11/11 · 19/19** (0 tụt lùi) |
+| `eval` (30 ca) | wrong_event 0/28 · wrong_field 0/16 · timely_ask 11/11 · resolved 19/19 | **0/28 · 0/16 · 11/11 · 19/19** (0 tụt lùi) |
+| `v2_hard` (18 ca) | wrong_event 0/15 · wrong_field 0/11 · timely_ask 6/6 · resolved 12/12 | **0/15 · 0/11 · 6/6 · 12/12** (0 tụt lùi) |
+| **`v3_hard` (24 ca mới)** | wrong_event 0/24 · wrong_field 22/22 · timely_ask 2/4 · resolved 0/20 | **wrong_event 0/24 · wrong_field 0/20 · timely_ask 4/4 · resolved 20/20** (`0.38 ms`) |
+
+
 
 
