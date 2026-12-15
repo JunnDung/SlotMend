@@ -11,6 +11,7 @@ from slotmend.detection.models import (
     ChatTurn,
     ExtractedCancel,
     ExtractedDate,
+    ExtractedDuration,
     ExtractedLocation,
     ExtractedReminder,
     ExtractedTime,
@@ -43,7 +44,49 @@ TIME_RE = re.compile(
 )
 
 REMINDER_RE = re.compile(
-    r"(?:rời\s*nhà|roi\s*nha|nhắc(?:\s*nhở|\s*mình|\s*lịch)?|nhac(?:\s*nho|\s*minh|\s*lich)?|báo|bao)\s*(?:lại\s*|lai\s*)?(?:trước|truoc)\s*(\d{1,3})\s*(phút|phut|p\b|tiếng|tieng|giờ|gio|h\b)",
+    r"(?:rời\s*nhà|roi\s*nha|xuất\s*phát|xuat\s*phat|chuẩn\s*bị|chuan\s*bi|\bđi\b|"
+    r"nhắc(?:\s*nhở|\s*mình|\s*lịch)?|nhac(?:\s*nho|\s*minh|\s*lich)?|báo|bao)\s*"
+    r"(?:lại\s*|lai\s*)?(?:trước|truoc)\s*(\d{1,3})\s*(phút|phut|p\b|tiếng|tieng|giờ|gio|h\b)",
+    re.IGNORECASE,
+)
+
+DURATION_RE = re.compile(
+    r"(?:kéo\s*dài\s*(?:thành|lên)|keo\s*dai\s*(?:thanh|len)|"
+    r"rút\s*ngắn\s*(?:còn|xuống)|rut\s*ngan\s*(?:con|xuong)|"
+    r"thời\s*lượng|thoi\s*luong|họp\s*(?:trong\s*)?)\s*"
+    r"(\d{1,3})\s*(phút|phut|p\b|tiếng|tieng|giờ|gio|h\b)",
+    re.IGNORECASE,
+)
+
+TIME_RANGE_RE = re.compile(
+    r"(?:từ\s+|tu\s+)?(\d{1,2})\s*(?:(?::|h|g|giờ|gio)\s*(\d{1,2})?|rưỡi|ruoi|r\b)\s*"
+    r"(?:[-–—~]|đến|den|tới|toi)\s*"
+    r"(\d{1,2})\s*(?:(?::|h|g|giờ|gio)\s*(\d{1,2})?|rưỡi|ruoi|r\b)",
+    re.IGNORECASE,
+)
+
+EXTEND_END_ONLY_RE = re.compile(
+    r"(?:kéo\s*dài|keo\s*dai|kết\s*thúc|ket\s*thuc)\s*(?:thêm\s*)?(?:đến|den|tới|toi|lúc|luc)\s*"
+    r"(\d{1,2})\s*(?:(?::|h|g|giờ|gio)\s*(\d{1,2})?|rưỡi|ruoi|r\b)",
+    re.IGNORECASE,
+)
+
+SOURCE_TIMEZONE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"\b(?:giờ\s*nhật|gio\s*nhat|giờ\s*tokyo|gio\s*tokyo|jst)\b", re.IGNORECASE), "Asia/Tokyo"),
+    (re.compile(r"\b(?:giờ\s*hàn(?:\s*quốc)?|gio\s*han(?:\s*quoc)?|giờ\s*seoul|kst)\b", re.IGNORECASE), "Asia/Seoul"),
+    (re.compile(r"\b(?:giờ\s*singapore|gio\s*singapore|giờ\s*sing|sgt)\b", re.IGNORECASE), "Asia/Singapore"),
+    (re.compile(r"\b(?:giờ\s*việt\s*nam|gio\s*viet\s*nam|giờ\s*vn|gio\s*vn|ict)\b", re.IGNORECASE), "Asia/Ho_Chi_Minh"),
+    (re.compile(r"\b(?:giờ\s*london|gmt|utc)\b", re.IGNORECASE), "UTC"),
+]
+
+AMBIGUOUS_TIMEZONE_RE = re.compile(
+    r"\b(giờ\s*mỹ|gio\s*my|giờ\s*us|giờ\s*hoa\s*kỳ|giờ\s*úc|gio\s*uc|giờ\s*canada)\b",
+    re.IGNORECASE,
+)
+
+ONLINE_PLATFORM_RE = re.compile(
+    r"(?:chuyển|chuyen|đổi|doi|họp|hop)\s*(?:sang|qua)?\s*(?:họp\s*|hop\s*)?"
+    r"(?:online\s*)?(?:qua\s+|bằng\s+|trên\s+)?\b(Google\s*Meet|Microsoft\s*Teams|MS\s*Teams|Zoom|Teams)\b",
     re.IGNORECASE,
 )
 
@@ -174,7 +217,7 @@ KEEP_LOCATION_RE = re.compile(
 )
 
 TIME_CHANGE_TRIGGER_RE = re.compile(
-    r"\b(?:dời|đổi|doi|chuyển|chuyen|lùi|lui|đẩy|day|sang|qua|thành|thanh|lên|len|xuống|xuong|về|ve|chốt|chot|lúc|luc)\b",
+    r"\b(?:dời|đổi|doi|chuyển|chuyen|lùi|lui|đẩy|day|sang|qua|thành|thanh|lên|len|xuống|xuong|về|ve|chốt|chot|lúc|luc|nhầm|nham|mới\s*đúng|moi\s*dung|sửa\s*lại)\b",
     re.IGNORECASE,
 )
 
@@ -185,7 +228,7 @@ DATE_SHIFT_TRIGGER_RE = re.compile(
 
 LOCATION_TAIL_CLEAN_RE = re.compile(
     r"\s*(?:\b(?:nhé|nhe|nha|nhá|đi|di|hen|ha|ạ|nhỉ|nha mọi người|mọi người|moi nguoi|"
-    r"được không|duoc khong|được ko|duoc ko|đc ko|dc ko|có được không|thấy sao|nghĩ sao|"
+    r"mới đúng|moi dung|được không|duoc khong|được ko|duoc ko|đc ko|dc ko|có được không|thấy sao|nghĩ sao|"
     r"cho tiện|cho gần|cho mát|cho rộng|lúc\s+\d.*|luc\s+\d.*|vào\s+lúc.*|vào\s+thứ.*|"
     r"nhưng.*|nhung.*|còn\s+giờ.*|nhớ\s+rời.*|nhắc\s+trước.*|rời\s+nhà.*))$",
     re.IGNORECASE,
@@ -263,9 +306,10 @@ def _infer_period_from_context(text: str, match_start: int) -> str | None:
 def _parse_times_in_text(text: str) -> list[tuple[int, int, bool, str, int]]:
     """Return list of (hour_24, minute, ambiguous_12h, raw_phrase, start_pos)."""
     results: list[tuple[int, int, bool, str, int]] = []
-    # Mask explicit DD/MM dates, reminders, and relative time-delta phrases so they don't look like clock times
+    # Mask explicit DD/MM dates, reminders, durations, and relative time-delta phrases so they don't look like clock times
     masked = EXPLICIT_DATE_RE.sub(lambda m: " " * len(m.group(0)), text)
     masked = REMINDER_RE.sub(lambda m: " " * len(m.group(0)), masked)
+    masked = DURATION_RE.sub(lambda m: " " * len(m.group(0)), masked)
     masked = TIME_DELTA_DELAY_RE.sub(lambda m: " " * len(m.group(0)), masked)
     masked = TIME_DELTA_EARLY_RE.sub(lambda m: " " * len(m.group(0)), masked)
     # Mask "thứ 2..7" / "t2..t7"
@@ -386,12 +430,54 @@ def _clean_location(raw_loc: str) -> str:
 def _extract_location_from_turn(text: str) -> str | None:
     if KEEP_LOCATION_RE.search(text):
         return None
+    m_online = ONLINE_PLATFORM_RE.search(text)
+    if m_online:
+        plat = m_online.group(1).strip()
+        low = plat.lower()
+        if "meet" in low:
+            return "Google Meet"
+        if "teams" in low:
+            return "Microsoft Teams"
+        if "zoom" in low:
+            return "Zoom"
+        return plat
     for pat in LOCATION_PATTERNS:
         m = pat.search(text)
         if m:
             candidate = _clean_location(m.group(1))
             if candidate:
                 return candidate
+    return None
+
+
+def _detect_source_timezone(text: str) -> tuple[str | None, str | None]:
+    """Return (iana_tz, ambiguous_phrase)."""
+    m_amb = AMBIGUOUS_TIMEZONE_RE.search(text)
+    if m_amb:
+        return None, m_amb.group(1).strip()
+    for pat, tz_name in SOURCE_TIMEZONE_PATTERNS:
+        if pat.search(text):
+            return tz_name, None
+    return None, None
+
+
+def _extract_duration(
+    text: str, evidence: ChatEvidence, confirmed: bool
+) -> ExtractedDuration | None:
+    cleaned = REMINDER_RE.sub(lambda m: " " * len(m.group(0)), text)
+    m = DURATION_RE.search(cleaned)
+    if not m:
+        return None
+    val = int(m.group(1))
+    unit = m.group(2).lower()
+    mins = val * 60 if unit in ("tiếng", "tieng", "giờ", "gio", "h") else val
+    if 0 < mins <= 720:
+        return ExtractedDuration(
+            minutes=mins,
+            raw_phrase=m.group(0).strip(),
+            confirmed=confirmed,
+            evidence=evidence,
+        )
     return None
 
 
@@ -444,6 +530,10 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
     # Track tentative vs confirmed candidates across turns
     tentative_times: list[ExtractedTime] = []
     confirmed_times: list[ExtractedTime] = []
+    tentative_end_times: list[ExtractedTime] = []
+    confirmed_end_times: list[ExtractedTime] = []
+    tentative_durations: list[ExtractedDuration] = []
+    confirmed_durations: list[ExtractedDuration] = []
     tentative_deltas: list[ExtractedTimeDelta] = []
     confirmed_deltas: list[ExtractedTimeDelta] = []
     tentative_dates: list[ExtractedDate] = []
@@ -466,6 +556,14 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
                 t = tentative_times[-1]
                 t.confirmed = True
                 confirmed_times.append(t)
+            if "end_time" in last_tentative_fields and tentative_end_times:
+                et_end = tentative_end_times[-1]
+                et_end.confirmed = True
+                confirmed_end_times.append(et_end)
+            if "duration" in last_tentative_fields and tentative_durations:
+                dur = tentative_durations[-1]
+                dur.confirmed = True
+                confirmed_durations.append(dur)
             if "time_delta" in last_tentative_fields and tentative_deltas:
                 td = tentative_deltas[-1]
                 td.confirmed = True
@@ -529,6 +627,21 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
                 tentative_deltas.append(tdelta)
                 turn_added_tentative.append("time_delta")
 
+        # 3c. Explicit duration ("kéo dài thành 2 tiếng", "rút ngắn còn 45 phút", "họp 90 phút")
+        dur_item = _extract_duration(text, ev, confirmed)
+        if dur_item is not None:
+            if confirmed:
+                confirmed_durations.append(dur_item)
+            else:
+                tentative_durations.append(dur_item)
+                turn_added_tentative.append("duration")
+
+        # Detect source timezone mention in this turn (e.g., "giờ Nhật", "JST", or ambiguous "giờ Mỹ")
+        source_tz, amb_tz = _detect_source_timezone(text)
+        if amb_tz is not None and confirmed:
+            extraction.ambiguous_timezone_phrase = amb_tz
+            extraction.ambiguous_timezone_evidence = ev
+
         # 4. Explicit KEEP time ("giữ 19h", "vẫn 19:00")
         keep_time_match = KEEP_TIME_RE.search(text)
         keep_time_handled = False
@@ -544,6 +657,7 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
                     raw_phrase=kraw,
                     is_keep=True,
                     confirmed=confirmed,
+                    source_timezone=source_tz,
                     evidence=ev,
                 )
                 if confirmed:
@@ -553,9 +667,75 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
                     turn_added_tentative.append("time")
                 keep_time_handled = True
 
-        # 5. Time changes
+        # 4b. End-only extension ("kéo dài đến 16:30") or explicit start-end range ("19h–20h30", "từ 15:00 đến 16:30")
+        range_handled = False
+        m_ext_end = EXTEND_END_ONLY_RE.search(text)
+        if m_ext_end and not keep_time_handled:
+            end_parsed = _parse_times_in_text(m_ext_end.group(0))
+            if end_parsed:
+                eh, em, eamb, eraw, _ = end_parsed[-1]
+                end_t = ExtractedTime(
+                    hour=eh,
+                    minute=em,
+                    ambiguous_12h=eamb,
+                    raw_phrase=eraw,
+                    is_keep=False,
+                    confirmed=confirmed,
+                    source_timezone=source_tz,
+                    evidence=ev,
+                )
+                if confirmed:
+                    confirmed_end_times.append(end_t)
+                else:
+                    tentative_end_times.append(end_t)
+                    turn_added_tentative.append("end_time")
+                range_handled = True
+
+        m_range = TIME_RANGE_RE.search(text) if not range_handled else None
+        if m_range and not keep_time_handled:
+            range_times = _parse_times_in_text(m_range.group(0))
+            if len(range_times) >= 2:
+                sh, sm, samb, sraw, _ = range_times[0]
+                eh, em, eamb, eraw, _ = range_times[1]
+                if (eh, em) <= (sh, sm) and not (samb or eamb):
+                    extraction.invalid_time_range_reason = (
+                        f"Khoảng giờ '{m_range.group(0).strip()}' có giờ kết thúc không muộn hơn giờ bắt đầu. "
+                        "Vui lòng xác nhận lại khoảng giờ hợp lệ."
+                    )
+                    extraction.invalid_time_range_evidence = ev
+                else:
+                    st_obj = ExtractedTime(
+                        hour=sh,
+                        minute=sm,
+                        ambiguous_12h=samb,
+                        raw_phrase=sraw,
+                        is_keep=False,
+                        confirmed=confirmed,
+                        source_timezone=source_tz,
+                        evidence=ev,
+                    )
+                    en_obj = ExtractedTime(
+                        hour=eh,
+                        minute=em,
+                        ambiguous_12h=eamb,
+                        raw_phrase=eraw,
+                        is_keep=False,
+                        confirmed=confirmed,
+                        source_timezone=source_tz,
+                        evidence=ev,
+                    )
+                    if confirmed:
+                        confirmed_times.append(st_obj)
+                        confirmed_end_times.append(en_obj)
+                    else:
+                        tentative_times.append(st_obj)
+                        tentative_end_times.append(en_obj)
+                        turn_added_tentative.extend(["time", "end_time"])
+                range_handled = True
+
+        # 5. Single time changes
         parsed_times = _parse_times_in_text(text)
-        if parsed_times and not keep_time_handled:
+        if parsed_times and not keep_time_handled and not range_handled:
             if extraction.referenced_time_hour is None:
                 extraction.referenced_time_hour = parsed_times[0][0]
             # If two times appear ("từ 19h sang 20h" / "thay vì 19h thì 20h"), take the target (last) one
@@ -576,6 +756,7 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
                     raw_phrase=raw_t,
                     is_keep=False,
                     confirmed=confirmed,
+                    source_timezone=source_tz,
                     evidence=ev,
                 )
                 if confirmed:
@@ -629,6 +810,14 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
                     ed.evidence = ev
                     if confirmed:
                         confirmed_dates.append(ed)
+            elif tentative_dates and not _has_confirm_signal(text):
+                # Counter-proposal date from another speaker (e.g. "Chủ Nhật mới rảnh được")
+                ed = _parse_date_in_segment(text)
+                if ed is not None:
+                    ed.confirmed = False
+                    ed.evidence = ev
+                    tentative_dates.append(ed)
+                    turn_added_tentative.append("date")
 
         # 7. Location changes or explicit KEEP location
         if KEEP_LOCATION_RE.search(text):
@@ -735,6 +924,10 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
             extraction.ambiguous_time_evidence = extraction.time_intent.evidence
     elif confirmed_deltas:
         extraction.time_delta_intent = confirmed_deltas[-1]
+    if confirmed_end_times:
+        extraction.end_time_intent = confirmed_end_times[-1]
+    if confirmed_durations:
+        extraction.duration_intent = confirmed_durations[-1]
     if confirmed_dates:
         extraction.date_intent = confirmed_dates[-1]
     if confirmed_locs:
@@ -747,11 +940,15 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
         [
             extraction.cancel_intent is not None,
             extraction.time_intent is not None,
+            extraction.end_time_intent is not None,
+            extraction.duration_intent is not None,
             extraction.time_delta_intent is not None,
             extraction.date_intent is not None,
             extraction.location_intent is not None,
             extraction.reminder_intent is not None,
             extraction.explicit_no_change,
+            extraction.invalid_time_range_reason is not None,
+            extraction.ambiguous_timezone_phrase is not None,
         ]
     )
     if not has_any_confirmed:
@@ -759,6 +956,12 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
         for t_item in tentative_times:
             if t_item.evidence is not None:
                 tentative_pool.append(t_item.evidence)
+        for et_item in tentative_end_times:
+            if et_item.evidence is not None:
+                tentative_pool.append(et_item.evidence)
+        for dur_it in tentative_durations:
+            if dur_it.evidence is not None:
+                tentative_pool.append(dur_it.evidence)
         for td_item in tentative_deltas:
             if td_item.evidence is not None:
                 tentative_pool.append(td_item.evidence)

@@ -1,0 +1,1496 @@
+[
+  {
+    "id": "v3_01",
+    "split": "v3_hard",
+    "family_id": "v3_fam_01",
+    "category": "tz_japan_19h",
+    "calendar_events": [
+      {
+        "id": "id-v3-f01-jp@slotmend.local",
+        "uid": "v3-f01-jp@slotmend.local",
+        "summary": "Họp đối tác kỹ thuật Nhật",
+        "start_at": "2026-12-18T14:00:00+07:00",
+        "end_at": "2026-12-18T15:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Zoom",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v3-dist@slotmend.local",
+        "uid": "v3-dist@slotmend.local",
+        "summary": "Đặt lịch cắt tóc",
+        "start_at": "2026-12-20T11:00:00+07:00",
+        "end_at": "2026-12-20T12:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Tiệm Tóc Nam",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Khang: Họp đối tác kỹ thuật Nhật chốt dời sang 19h giờ Nhật nhé.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v3-f01-jp@slotmend.local",
+      "changed_fields": {
+        "start_at_prefix": "2026-12-18T17:00",
+        "end_at_prefix": "2026-12-18T18:00"
+      },
+      "kept_fields": [
+        "location"
+      ],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v3_02",
+    "split": "v3_hard",
+    "family_id": "v3_fam_01",
+    "category": "tz_jst_10h",
+    "calendar_events": [
+      {
+        "id": "id-v3-f01-jp@slotmend.local",
+        "uid": "v3-f01-jp@slotmend.local",
+        "summary": "Họp đối tác kỹ thuật Nhật",
+        "start_at": "2026-12-18T14:00:00+07:00",
+        "end_at": "2026-12-18T15:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Zoom",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v3-dist@slotmend.local",
+        "uid": "v3-dist@slotmend.local",
+        "summary": "Đặt lịch cắt tóc",
+        "start_at": "2026-12-20T11:00:00+07:00",
+        "end_at": "2026-12-20T12:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Tiệm Tóc Nam",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Khang: Họp đối tác kỹ thuật Nhật chốt chuyển sang 10:00 JST nha.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v3-f01-jp@slotmend.local",
+      "changed_fields": {
+        "start_at_prefix": "2026-12-18T08:00",
+        "end_at_prefix": "2026-12-18T09:00"
+      },
+      "kept_fields": [
+        "location"
+      ],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v3_03",
+    "split": "v3_hard",
+    "family_id": "v3_fam_01",
+    "category": "tz_tokyo_21h",
+    "calendar_events": [
+      {
+        "id": "id-v3-f01-jp@slotmend.local",
+        "uid": "v3-f01-jp@slotmend.local",
+        "summary": "Họp đối tác kỹ thuật Nhật",
+        "start_at": "2026-12-18T14:00:00+07:00",
+        "end_at": "2026-12-18T15:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Zoom",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v3-dist@slotmend.local",
+        "uid": "v3-dist@slotmend.local",
+        "summary": "Đặt lịch cắt tóc",
+        "start_at": "2026-12-20T11:00:00+07:00",
+        "end_at": "2026-12-20T12:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Tiệm Tóc Nam",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Khang: Họp đối tác kỹ thuật Nhật chốt đổi sang 21h giờ Tokyo nhé.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v3-f01-jp@slotmend.local",
+      "changed_fields": {
+        "start_at_prefix": "2026-12-18T19:00",
+        "end_at_prefix": "2026-12-18T20:00"
+      },
+      "kept_fields": [
+        "location"
+      ],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v3_04",
+    "split": "v3_hard",
+    "family_id": "v3_fam_02",
+    "category": "tz_singapore",
+    "calendar_events": [
+      {
+        "id": "id-v3-f02-apac@slotmend.local",
+        "uid": "v3-f02-apac@slotmend.local",
+        "summary": "Đồng bộ sản phẩm khu vực",
+        "start_at": "2026-12-18T10:00:00+07:00",
+        "end_at": "2026-12-18T11:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Google Meet",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v3-dist@slotmend.local",
+        "uid": "v3-dist@slotmend.local",
+        "summary": "Đặt lịch cắt tóc",
+        "start_at": "2026-12-20T11:00:00+07:00",
+        "end_at": "2026-12-20T12:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Tiệm Tóc Nam",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Lan: Đồng bộ sản phẩm khu vực chốt dời sang 15:00 giờ Singapore nhé.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v3-f02-apac@slotmend.local",
+      "changed_fields": {
+        "start_at_prefix": "2026-12-18T14:00",
+        "end_at_prefix": "2026-12-18T15:00"
+      },
+      "kept_fields": [],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v3_05",
+    "split": "v3_hard",
+    "family_id": "v3_fam_02",
+    "category": "tz_korea",
+    "calendar_events": [
+      {
+        "id": "id-v3-f02-apac@slotmend.local",
+        "uid": "v3-f02-apac@slotmend.local",
+        "summary": "Đồng bộ sản phẩm khu vực",
+        "start_at": "2026-12-18T10:00:00+07:00",
+        "end_at": "2026-12-18T11:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Google Meet",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v3-dist@slotmend.local",
+        "uid": "v3-dist@slotmend.local",
+        "summary": "Đặt lịch cắt tóc",
+        "start_at": "2026-12-20T11:00:00+07:00",
+        "end_at": "2026-12-20T12:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Tiệm Tóc Nam",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Lan: Đồng bộ sản phẩm khu vực chốt đổi sang 11:00 giờ Hàn Quốc nha.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v3-f02-apac@slotmend.local",
+      "changed_fields": {
+        "start_at_prefix": "2026-12-18T09:00",
+        "end_at_prefix": "2026-12-18T10:00"
+      },
+      "kept_fields": [],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v3_06",
+    "split": "v3_hard",
+    "family_id": "v3_fam_02",
+    "category": "tz_ambiguous_us",
+    "calendar_events": [
+      {
+        "id": "id-v3-f02-apac@slotmend.local",
+        "uid": "v3-f02-apac@slotmend.local",
+        "summary": "Đồng bộ sản phẩm khu vực",
+        "start_at": "2026-12-18T10:00:00+07:00",
+        "end_at": "2026-12-18T11:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Google Meet",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v3-dist@slotmend.local",
+        "uid": "v3-dist@slotmend.local",
+        "summary": "Đặt lịch cắt tóc",
+        "start_at": "2026-12-20T11:00:00+07:00",
+        "end_at": "2026-12-20T12:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Tiệm Tóc Nam",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Lan: Đồng bộ sản phẩm khu vực chốt dời sang 9h sáng giờ Mỹ nhé.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "NEEDS_CLARIFICATION",
+      "target_uid": "v3-f02-apac@slotmend.local",
+      "changed_fields": {},
+      "kept_fields": [],
+      "should_ask": true,
+      "sufficient_info": false
+    }
+  },
+  {
+    "id": "v3_07",
+    "split": "v3_hard",
+    "family_id": "v3_fam_03",
+    "category": "range_dash",
+    "calendar_events": [
+      {
+        "id": "id-v3-f03-sprint@slotmend.local",
+        "uid": "v3-f03-sprint@slotmend.local",
+        "summary": "Rà soát kế hoạch tuần",
+        "start_at": "2026-12-18T14:00:00+07:00",
+        "end_at": "2026-12-18T15:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 302",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v3-dist@slotmend.local",
+        "uid": "v3-dist@slotmend.local",
+        "summary": "Đặt lịch cắt tóc",
+        "start_at": "2026-12-20T11:00:00+07:00",
+        "end_at": "2026-12-20T12:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Tiệm Tóc Nam",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Minh: Rà soát kế hoạch tuần chốt đổi sang 19h–20h30 nhé.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v3-f03-sprint@slotmend.local",
+      "changed_fields": {
+        "start_at_prefix": "2026-12-18T19:00",
+        "end_at_prefix": "2026-12-18T20:30"
+      },
+      "kept_fields": [],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v3_08",
+    "split": "v3_hard",
+    "family_id": "v3_fam_03",
+    "category": "range_tu_den",
+    "calendar_events": [
+      {
+        "id": "id-v3-f03-sprint@slotmend.local",
+        "uid": "v3-f03-sprint@slotmend.local",
+        "summary": "Rà soát kế hoạch tuần",
+        "start_at": "2026-12-18T14:00:00+07:00",
+        "end_at": "2026-12-18T15:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 302",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v3-dist@slotmend.local",
+        "uid": "v3-dist@slotmend.local",
+        "summary": "Đặt lịch cắt tóc",
+        "start_at": "2026-12-20T11:00:00+07:00",
+        "end_at": "2026-12-20T12:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Tiệm Tóc Nam",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Minh: Rà soát kế hoạch tuần chốt đổi từ 15:00 đến 16:30 nha.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v3-f03-sprint@slotmend.local",
+      "changed_fields": {
+        "start_at_prefix": "2026-12-18T15:00",
+        "end_at_prefix": "2026-12-18T16:30"
+      },
+      "kept_fields": [],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v3_09",
+    "split": "v3_hard",
+    "family_id": "v3_fam_03",
+    "category": "extend_end_only",
+    "calendar_events": [
+      {
+        "id": "id-v3-f03-sprint@slotmend.local",
+        "uid": "v3-f03-sprint@slotmend.local",
+        "summary": "Rà soát kế hoạch tuần",
+        "start_at": "2026-12-18T14:00:00+07:00",
+        "end_at": "2026-12-18T15:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 302",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v3-dist@slotmend.local",
+        "uid": "v3-dist@slotmend.local",
+        "summary": "Đặt lịch cắt tóc",
+        "start_at": "2026-12-20T11:00:00+07:00",
+        "end_at": "2026-12-20T12:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Tiệm Tóc Nam",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Minh: Rà soát kế hoạch tuần chốt kéo dài đến 16:30 nhé.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v3-f03-sprint@slotmend.local",
+      "changed_fields": {
+        "end_at_prefix": "2026-12-18T16:30"
+      },
+      "kept_fields": [
+        "start_at"
+      ],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v3_10",
+    "split": "v3_hard",
+    "family_id": "v3_fam_04",
+    "category": "duration_2h",
+    "calendar_events": [
+      {
+        "id": "id-v3-f04-design@slotmend.local",
+        "uid": "v3-f04-design@slotmend.local",
+        "summary": "Thảo luận thiết kế giao diện",
+        "start_at": "2026-12-18T13:30:00+07:00",
+        "end_at": "2026-12-18T14:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng Sáng Tạo",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v3-dist@slotmend.local",
+        "uid": "v3-dist@slotmend.local",
+        "summary": "Đặt lịch cắt tóc",
+        "start_at": "2026-12-20T11:00:00+07:00",
+        "end_at": "2026-12-20T12:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Tiệm Tóc Nam",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Hải: Thảo luận thiết kế giao diện chốt kéo dài thành 2 tiếng nhé.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v3-f04-design@slotmend.local",
+      "changed_fields": {
+        "end_at_prefix": "2026-12-18T15:30"
+      },
+      "kept_fields": [
+        "start_at"
+      ],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v3_11",
+    "split": "v3_hard",
+    "family_id": "v3_fam_04",
+    "category": "duration_shorten_45m",
+    "calendar_events": [
+      {
+        "id": "id-v3-f04-design@slotmend.local",
+        "uid": "v3-f04-design@slotmend.local",
+        "summary": "Thảo luận thiết kế giao diện",
+        "start_at": "2026-12-18T13:30:00+07:00",
+        "end_at": "2026-12-18T14:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng Sáng Tạo",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v3-dist@slotmend.local",
+        "uid": "v3-dist@slotmend.local",
+        "summary": "Đặt lịch cắt tóc",
+        "start_at": "2026-12-20T11:00:00+07:00",
+        "end_at": "2026-12-20T12:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Tiệm Tóc Nam",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Hải: Thảo luận thiết kế giao diện chốt rút ngắn còn 45 phút nha.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v3-f04-design@slotmend.local",
+      "changed_fields": {
+        "end_at_prefix": "2026-12-18T14:15"
+      },
+      "kept_fields": [
+        "start_at"
+      ],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v3_12",
+    "split": "v3_hard",
+    "family_id": "v3_fam_04",
+    "category": "new_start_and_duration_90m",
+    "calendar_events": [
+      {
+        "id": "id-v3-f04-design@slotmend.local",
+        "uid": "v3-f04-design@slotmend.local",
+        "summary": "Thảo luận thiết kế giao diện",
+        "start_at": "2026-12-18T13:30:00+07:00",
+        "end_at": "2026-12-18T14:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng Sáng Tạo",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v3-dist@slotmend.local",
+        "uid": "v3-dist@slotmend.local",
+        "summary": "Đặt lịch cắt tóc",
+        "start_at": "2026-12-20T11:00:00+07:00",
+        "end_at": "2026-12-20T12:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Tiệm Tóc Nam",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Hải: Thảo luận thiết kế giao diện chốt dời sang 15:00, họp 90 phút nhé.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v3-f04-design@slotmend.local",
+      "changed_fields": {
+        "start_at_prefix": "2026-12-18T15:00",
+        "end_at_prefix": "2026-12-18T16:30"
+      },
+      "kept_fields": [],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v3_13",
+    "split": "v3_hard",
+    "family_id": "v3_fam_05",
+    "category": "switch_google_meet",
+    "calendar_events": [
+      {
+        "id": "id-v3-f05-online@slotmend.local",
+        "uid": "v3-f05-online@slotmend.local",
+        "summary": "Trao đổi kiến trúc dữ liệu",
+        "start_at": "2026-12-17T10:00:00+07:00",
+        "end_at": "2026-12-17T11:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 502",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v3-dist@slotmend.local",
+        "uid": "v3-dist@slotmend.local",
+        "summary": "Đặt lịch cắt tóc",
+        "start_at": "2026-12-20T11:00:00+07:00",
+        "end_at": "2026-12-20T12:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Tiệm Tóc Nam",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Nga: Trao đổi kiến trúc dữ liệu chốt chuyển sang họp online qua Google Meet nhé.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v3-f05-online@slotmend.local",
+      "changed_fields": {
+        "location": "Google Meet"
+      },
+      "kept_fields": [
+        "start_at"
+      ],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v3_14",
+    "split": "v3_hard",
+    "family_id": "v3_fam_05",
+    "category": "switch_zoom",
+    "calendar_events": [
+      {
+        "id": "id-v3-f05-online@slotmend.local",
+        "uid": "v3-f05-online@slotmend.local",
+        "summary": "Trao đổi kiến trúc dữ liệu",
+        "start_at": "2026-12-17T10:00:00+07:00",
+        "end_at": "2026-12-17T11:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 502",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v3-dist@slotmend.local",
+        "uid": "v3-dist@slotmend.local",
+        "summary": "Đặt lịch cắt tóc",
+        "start_at": "2026-12-20T11:00:00+07:00",
+        "end_at": "2026-12-20T12:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Tiệm Tóc Nam",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Nga: Trao đổi kiến trúc dữ liệu chốt đổi qua họp Zoom nha.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v3-f05-online@slotmend.local",
+      "changed_fields": {
+        "location": "Zoom"
+      },
+      "kept_fields": [
+        "start_at"
+      ],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v3_15",
+    "split": "v3_hard",
+    "family_id": "v3_fam_05",
+    "category": "switch_teams",
+    "calendar_events": [
+      {
+        "id": "id-v3-f05-online@slotmend.local",
+        "uid": "v3-f05-online@slotmend.local",
+        "summary": "Trao đổi kiến trúc dữ liệu",
+        "start_at": "2026-12-17T10:00:00+07:00",
+        "end_at": "2026-12-17T11:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 502",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v3-dist@slotmend.local",
+        "uid": "v3-dist@slotmend.local",
+        "summary": "Đặt lịch cắt tóc",
+        "start_at": "2026-12-20T11:00:00+07:00",
+        "end_at": "2026-12-20T12:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Tiệm Tóc Nam",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Nga: Trao đổi kiến trúc dữ liệu chốt chuyển sang họp Microsoft Teams nhé.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v3-f05-online@slotmend.local",
+      "changed_fields": {
+        "location": "Microsoft Teams"
+      },
+      "kept_fields": [
+        "start_at"
+      ],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v3_16",
+    "split": "v3_hard",
+    "family_id": "v3_fam_06",
+    "category": "reminder_xuat_phat",
+    "calendar_events": [
+      {
+        "id": "id-v3-f06-travel@slotmend.local",
+        "uid": "v3-f06-travel@slotmend.local",
+        "summary": "Gặp khách hàng hội thảo",
+        "start_at": "2026-12-19T09:00:00+07:00",
+        "end_at": "2026-12-19T10:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Trung tâm Hội nghị Nam",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v3-dist@slotmend.local",
+        "uid": "v3-dist@slotmend.local",
+        "summary": "Đặt lịch cắt tóc",
+        "start_at": "2026-12-20T11:00:00+07:00",
+        "end_at": "2026-12-20T12:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Tiệm Tóc Nam",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Quân: Gặp khách hàng hội thảo chốt xuất phát trước 25 phút nhé.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v3-f06-travel@slotmend.local",
+      "changed_fields": {
+        "relative_reminder_minutes": 25
+      },
+      "kept_fields": [
+        "start_at",
+        "location"
+      ],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v3_17",
+    "split": "v3_hard",
+    "family_id": "v3_fam_06",
+    "category": "reminder_chuan_bi_1h",
+    "calendar_events": [
+      {
+        "id": "id-v3-f06-travel@slotmend.local",
+        "uid": "v3-f06-travel@slotmend.local",
+        "summary": "Gặp khách hàng hội thảo",
+        "start_at": "2026-12-19T09:00:00+07:00",
+        "end_at": "2026-12-19T10:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Trung tâm Hội nghị Nam",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v3-dist@slotmend.local",
+        "uid": "v3-dist@slotmend.local",
+        "summary": "Đặt lịch cắt tóc",
+        "start_at": "2026-12-20T11:00:00+07:00",
+        "end_at": "2026-12-20T12:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Tiệm Tóc Nam",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Quân: Gặp khách hàng hội thảo nhớ chuẩn bị trước 1 tiếng nha.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v3-f06-travel@slotmend.local",
+      "changed_fields": {
+        "relative_reminder_minutes": 60
+      },
+      "kept_fields": [
+        "start_at",
+        "location"
+      ],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v3_18",
+    "split": "v3_hard",
+    "family_id": "v3_fam_06",
+    "category": "reminder_di_truoc_40p",
+    "calendar_events": [
+      {
+        "id": "id-v3-f06-travel@slotmend.local",
+        "uid": "v3-f06-travel@slotmend.local",
+        "summary": "Gặp khách hàng hội thảo",
+        "start_at": "2026-12-19T09:00:00+07:00",
+        "end_at": "2026-12-19T10:30:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Trung tâm Hội nghị Nam",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v3-dist@slotmend.local",
+        "uid": "v3-dist@slotmend.local",
+        "summary": "Đặt lịch cắt tóc",
+        "start_at": "2026-12-20T11:00:00+07:00",
+        "end_at": "2026-12-20T12:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Tiệm Tóc Nam",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Quân: Gặp khách hàng hội thảo đi trước 40p để khỏi kẹt xe nhé.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v3-f06-travel@slotmend.local",
+      "changed_fields": {
+        "relative_reminder_minutes": 40
+      },
+      "kept_fields": [
+        "start_at",
+        "location"
+      ],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v3_19",
+    "split": "v3_hard",
+    "family_id": "v3_fam_07",
+    "category": "same_speaker_time_self_correction",
+    "calendar_events": [
+      {
+        "id": "id-v3-f07-corr@slotmend.local",
+        "uid": "v3-f07-corr@slotmend.local",
+        "summary": "Họp rà soát bảo mật",
+        "start_at": "2026-12-18T15:00:00+07:00",
+        "end_at": "2026-12-18T16:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 401",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v3-dist@slotmend.local",
+        "uid": "v3-dist@slotmend.local",
+        "summary": "Đặt lịch cắt tóc",
+        "start_at": "2026-12-20T11:00:00+07:00",
+        "end_at": "2026-12-20T12:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Tiệm Tóc Nam",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Sơn: Họp rà soát bảo mật đổi sang 16:00 nhé.\nSơn: À nhầm, 16:30 mới đúng nha.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v3-f07-corr@slotmend.local",
+      "changed_fields": {
+        "start_at_prefix": "2026-12-18T16:30"
+      },
+      "kept_fields": [],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v3_20",
+    "split": "v3_hard",
+    "family_id": "v3_fam_07",
+    "category": "same_speaker_location_self_correction",
+    "calendar_events": [
+      {
+        "id": "id-v3-f07-corr@slotmend.local",
+        "uid": "v3-f07-corr@slotmend.local",
+        "summary": "Họp rà soát bảo mật",
+        "start_at": "2026-12-18T15:00:00+07:00",
+        "end_at": "2026-12-18T16:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 401",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v3-dist@slotmend.local",
+        "uid": "v3-dist@slotmend.local",
+        "summary": "Đặt lịch cắt tóc",
+        "start_at": "2026-12-20T11:00:00+07:00",
+        "end_at": "2026-12-20T12:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Tiệm Tóc Nam",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Sơn: Họp rà soát bảo mật đổi sang Phòng 405 nhé.\nSơn: Xin lỗi gõ nhầm, sang Phòng 408 mới đúng.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v3-f07-corr@slotmend.local",
+      "changed_fields": {
+        "location": "Phòng 408"
+      },
+      "kept_fields": [
+        "start_at"
+      ],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v3_21",
+    "split": "v3_hard",
+    "family_id": "v3_fam_07",
+    "category": "cross_speaker_date_conflict",
+    "calendar_events": [
+      {
+        "id": "id-v3-f07-corr@slotmend.local",
+        "uid": "v3-f07-corr@slotmend.local",
+        "summary": "Họp rà soát bảo mật",
+        "start_at": "2026-12-18T15:00:00+07:00",
+        "end_at": "2026-12-18T16:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng 401",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v3-dist@slotmend.local",
+        "uid": "v3-dist@slotmend.local",
+        "summary": "Đặt lịch cắt tóc",
+        "start_at": "2026-12-20T11:00:00+07:00",
+        "end_at": "2026-12-20T12:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Tiệm Tóc Nam",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Sơn: Họp rà soát bảo mật hay là dời sang thứ Bảy?\nTrang: Chủ Nhật mới rảnh được.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "NEEDS_CLARIFICATION",
+      "target_uid": "v3-f07-corr@slotmend.local",
+      "changed_fields": {},
+      "kept_fields": [],
+      "should_ask": true,
+      "sufficient_info": false
+    }
+  },
+  {
+    "id": "v3_22",
+    "split": "v3_hard",
+    "family_id": "v3_fam_08",
+    "category": "tz_cross_midnight_rollover",
+    "calendar_events": [
+      {
+        "id": "id-v3-f08-edge@slotmend.local",
+        "uid": "v3-f08-edge@slotmend.local",
+        "summary": "Trực triển khai ban đêm",
+        "start_at": "2026-12-19T21:00:00+07:00",
+        "end_at": "2026-12-19T22:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng Trực",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v3-dist@slotmend.local",
+        "uid": "v3-dist@slotmend.local",
+        "summary": "Đặt lịch cắt tóc",
+        "start_at": "2026-12-20T11:00:00+07:00",
+        "end_at": "2026-12-20T12:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Tiệm Tóc Nam",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Vy: Trực triển khai ban đêm chốt dời sang 00:30 giờ Nhật nhé.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "PROPOSE_UPDATE",
+      "target_uid": "v3-f08-edge@slotmend.local",
+      "changed_fields": {
+        "start_at_prefix": "2026-12-18T22:30",
+        "end_at_prefix": "2026-12-18T23:30"
+      },
+      "kept_fields": [],
+      "should_ask": false,
+      "sufficient_info": true
+    }
+  },
+  {
+    "id": "v3_23",
+    "split": "v3_hard",
+    "family_id": "v3_fam_08",
+    "category": "invalid_inverted_time_range",
+    "calendar_events": [
+      {
+        "id": "id-v3-f08-edge@slotmend.local",
+        "uid": "v3-f08-edge@slotmend.local",
+        "summary": "Trực triển khai ban đêm",
+        "start_at": "2026-12-19T21:00:00+07:00",
+        "end_at": "2026-12-19T22:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng Trực",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v3-dist@slotmend.local",
+        "uid": "v3-dist@slotmend.local",
+        "summary": "Đặt lịch cắt tóc",
+        "start_at": "2026-12-20T11:00:00+07:00",
+        "end_at": "2026-12-20T12:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Tiệm Tóc Nam",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Vy: Trực triển khai ban đêm chốt đổi sang 20:00–18:00 nhé.",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "NEEDS_CLARIFICATION",
+      "target_uid": "v3-f08-edge@slotmend.local",
+      "changed_fields": {},
+      "kept_fields": [],
+      "should_ask": true,
+      "sufficient_info": false
+    }
+  },
+  {
+    "id": "v3_24",
+    "split": "v3_hard",
+    "family_id": "v3_fam_08",
+    "category": "tentative_cross_tz",
+    "calendar_events": [
+      {
+        "id": "id-v3-f08-edge@slotmend.local",
+        "uid": "v3-f08-edge@slotmend.local",
+        "summary": "Trực triển khai ban đêm",
+        "start_at": "2026-12-19T21:00:00+07:00",
+        "end_at": "2026-12-19T22:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Phòng Trực",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      },
+      {
+        "id": "id-v3-dist@slotmend.local",
+        "uid": "v3-dist@slotmend.local",
+        "summary": "Đặt lịch cắt tóc",
+        "start_at": "2026-12-20T11:00:00+07:00",
+        "end_at": "2026-12-20T12:00:00+07:00",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "location": "Tiệm Tóc Nam",
+        "notes": "",
+        "status": "CONFIRMED",
+        "is_recurring": false,
+        "rrule": null,
+        "parent_uid": null,
+        "recurrence_id": null,
+        "sequence": 0,
+        "version": 1,
+        "relative_reminder_minutes": null,
+        "fixed_reminders": [],
+        "has_explicit_timezone": true
+      }
+    ],
+    "chat_text": "Vy: Trực triển khai ban đêm hay là chuyển sang 23:00 giờ Nhật được không?",
+    "reference_date": "2026-12-15",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "expected": {
+      "outcome": "NEEDS_CLARIFICATION",
+      "target_uid": "v3-f08-edge@slotmend.local",
+      "changed_fields": {},
+      "kept_fields": [],
+      "should_ask": true,
+      "sufficient_info": false
+    }
+  }
+]

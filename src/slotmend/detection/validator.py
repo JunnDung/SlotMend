@@ -257,9 +257,80 @@ def build_validated_proposal(
             warnings=warnings,
         )
 
+    # 5b. Invalid inverted time range guard (e.g. "20:00–18:00")
+    if extraction.invalid_time_range_reason:
+        ev_list = (
+            [extraction.invalid_time_range_evidence]
+            if extraction.invalid_time_range_evidence is not None
+            else []
+        )
+        return Proposal(
+            proposal_id=proposal_id,
+            proposal_fingerprint=f"ask-range-{target.uid}",
+            outcome=ProposalOutcome.NEEDS_CLARIFICATION,
+            engine_mode=engine_mode,
+            target_event_id=target.id,
+            target_event_uid=target.uid,
+            target_summary=target.summary,
+            base_version=target.version,
+            base_snapshot=base_snap,
+            candidates=match.candidates,
+            field_changes=[
+                FieldChange(
+                    field="start_at",
+                    kind=FieldKind.ASK,
+                    before=target.start_at,
+                    display_before=format_vn_datetime(target.start_at),
+                    display_after="Khoảng giờ không hợp lệ",
+                    evidence=ev_list,
+                    reason=extraction.invalid_time_range_reason,
+                )
+            ],
+            clarification_question=extraction.invalid_time_range_reason,
+            clarification_reasons=["INVALID_TIME_RANGE"],
+            warnings=warnings,
+        )
+
+    # 5c. Ambiguous multi-zone region mention (e.g. "giờ Mỹ" without ET/CT/PT)
+    if extraction.ambiguous_timezone_phrase:
+        ev_list = (
+            [extraction.ambiguous_timezone_evidence]
+            if extraction.ambiguous_timezone_evidence is not None
+            else []
+        )
+        q = (
+            f"Tin nhắn ghi '{extraction.ambiguous_timezone_phrase}' nhưng khu vực này có nhiều múi giờ. "
+            "Bạn muốn dùng múi giờ cụ thể nào (ví dụ: America/New_York hay America/Los_Angeles)?"
+        )
+        return Proposal(
+            proposal_id=proposal_id,
+            proposal_fingerprint=f"ask-ambtz-{target.uid}",
+            outcome=ProposalOutcome.NEEDS_CLARIFICATION,
+            engine_mode=engine_mode,
+            target_event_id=target.id,
+            target_event_uid=target.uid,
+            target_summary=target.summary,
+            base_version=target.version,
+            base_snapshot=base_snap,
+            candidates=match.candidates,
+            field_changes=[
+                FieldChange(
+                    field="timezone",
+                    kind=FieldKind.ASK,
+                    display_before=target.timezone,
+                    display_after="Cần chọn múi giờ cụ thể",
+                    evidence=ev_list,
+                    reason=q,
+                )
+            ],
+            clarification_question=q,
+            clarification_reasons=["AMBIGUOUS_TIMEZONE"],
+            warnings=warnings,
+        )
+
     # 6. Ambiguous 12-hour time ("7 giờ" without AM/PM evidence)
     if extraction.ambiguous_time_phrase:
-        ev_list: list[ChatEvidence] = (
+        ev_list = (
             [extraction.ambiguous_time_evidence]
             if extraction.ambiguous_time_evidence is not None
             else []
@@ -471,12 +542,30 @@ def build_validated_proposal(
     new_minute = cur_start.minute
     time_evidence: list[ChatEvidence] = []
     delta_applied = False
+    tz_conversion_note: str | None = None
+    src_tz_zone: ZoneInfo | None = None
+
     if extraction.time_intent is not None:
         if extraction.time_intent.evidence:
             time_evidence.append(extraction.time_intent.evidence)
         if not extraction.time_intent.is_keep:
             new_hour = extraction.time_intent.hour
             new_minute = extraction.time_intent.minute
+            if extraction.time_intent.source_timezone:
+                src_tz_name = extraction.time_intent.source_timezone
+                src_tz_zone = ZoneInfo(src_tz_name)
+                if src_tz_name != tz_for_calc:
+                    src_dt = datetime(
+                        new_date.year, new_date.month, new_date.day, new_hour, new_minute, tzinfo=src_tz_zone
+                    )
+                    converted = src_dt.astimezone(zone)
+                    new_date = converted.date()
+                    new_hour = converted.hour
+                    new_minute = converted.minute
+                    tz_conversion_note = (
+                        f"Quy đổi từ {src_dt.strftime('%H:%M')} {src_tz_name} "
+                        f"sang {converted.strftime('%H:%M')} {tz_for_calc}"
+                    )
     elif extraction.time_delta_intent is not None:
         if extraction.time_delta_intent.evidence:
             time_evidence.append(extraction.time_delta_intent.evidence)
@@ -496,16 +585,61 @@ def build_validated_proposal(
         new_minute,
         tzinfo=zone,
     )
-    new_end = new_start + duration
+
+    # Compute end time: explicit end_time_intent > duration_intent > preserve original duration
+    end_evidence: list[ChatEvidence] = []
+    explicit_end_reason: str | None = None
+    if extraction.end_time_intent is not None:
+        if extraction.end_time_intent.evidence:
+            end_evidence.append(extraction.end_time_intent.evidence)
+        end_zone = ZoneInfo(extraction.end_time_intent.source_timezone) if extraction.end_time_intent.source_timezone else zone
+        raw_end_dt = datetime(
+            new_start.year,
+            new_start.month,
+            new_start.day,
+            extraction.end_time_intent.hour,
+            extraction.end_time_intent.minute,
+            tzinfo=end_zone,
+        ).astimezone(zone)
+        if raw_end_dt <= new_start:
+            return Proposal(
+                proposal_id=proposal_id,
+                proposal_fingerprint=f"ask-end-{target.uid}",
+                outcome=ProposalOutcome.NEEDS_CLARIFICATION,
+                engine_mode=engine_mode,
+                target_event_id=target.id,
+                target_event_uid=target.uid,
+                target_summary=target.summary,
+                base_version=target.version,
+                base_snapshot=base_snap,
+                candidates=match.candidates,
+                clarification_question="Giờ kết thúc đề xuất không muộn hơn giờ bắt đầu. Vui lòng kiểm tra lại.",
+                clarification_reasons=["INVALID_TIME_RANGE"],
+                warnings=warnings,
+            )
+        new_end = raw_end_dt
+        explicit_end_reason = f"Cập nhật giờ kết thúc theo hội thoại ({new_end.strftime('%H:%M')})."
+    elif extraction.duration_intent is not None:
+        if extraction.duration_intent.evidence:
+            end_evidence.append(extraction.duration_intent.evidence)
+        new_end = new_start + timedelta(minutes=extraction.duration_intent.minutes)
+        explicit_end_reason = f"Cập nhật thời lượng thành {extraction.duration_intent.minutes} phút."
+    else:
+        new_end = new_start + duration
+
     new_start_iso = new_start.isoformat()
     new_end_iso = new_end.isoformat()
 
     dt_evidence = date_evidence + [e for e in time_evidence if e not in date_evidence]
+    all_end_evidence = end_evidence or dt_evidence
+
     if new_start != cur_start:
         reason_parts: list[str] = []
         if new_date != cur_start.date():
             reason_parts.append(f"Đổi ngày sang {format_vn_date(new_date)}")
-        if delta_applied and extraction.time_delta_intent is not None:
+        if tz_conversion_note:
+            reason_parts.append(tz_conversion_note)
+        elif delta_applied and extraction.time_delta_intent is not None:
             mins = extraction.time_delta_intent.delta_minutes
             direction = "lùi" if mins > 0 else "đẩy sớm"
             reason_parts.append(f"Dịch giờ {direction} {abs(mins)} phút sang {new_hour:02d}:{new_minute:02d}")
@@ -534,8 +668,9 @@ def build_validated_proposal(
                 after=new_end_iso,
                 display_before=format_vn_datetime(target.end_at),
                 display_after=format_vn_datetime(new_end_iso),
-                evidence=dt_evidence,
-                reason=f"Tự động giữ nguyên thời lượng ({int(duration.total_seconds() // 60)} phút).",
+                evidence=all_end_evidence,
+                reason=explicit_end_reason
+                or f"Tự động giữ nguyên thời lượng ({int(duration.total_seconds() // 60)} phút).",
             )
         )
     else:
@@ -556,6 +691,19 @@ def build_validated_proposal(
                 reason=keep_reason,
             )
         )
+        if new_end != cur_end:
+            field_changes.append(
+                FieldChange(
+                    field="end_at",
+                    kind=FieldKind.CHANGE,
+                    before=target.end_at,
+                    after=new_end_iso,
+                    display_before=format_vn_datetime(target.end_at),
+                    display_after=format_vn_datetime(new_end_iso),
+                    evidence=all_end_evidence,
+                    reason=explicit_end_reason or "Cập nhật giờ kết thúc.",
+                )
+            )
 
     # Location
     if extraction.location_intent is not None:
