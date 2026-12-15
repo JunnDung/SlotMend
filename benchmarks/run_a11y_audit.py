@@ -527,6 +527,77 @@ def _audit_page(page: Page, base_url: str) -> list[A11yCheck]:
         )
     )
 
+    # Check 21: Multi-event batch proposal tablist (role=tablist/tab, aria-selected, contrast, >=36px, 0px @ 360px)
+    page.locator("#chat-textarea").fill(
+        "Minh: Họp rà soát giao diện chốt dời sang thứ Sáu 15h30 nhé.\n"
+        "Lan: Còn Ăn tối nhóm sản phẩm vẫn giữ 19h nhưng đổi sang Quán Tre Xanh nha."
+    )
+    page.locator("#btn-analyze").click()
+    page.locator("#batch-proposal-wrap").wait_for(state="visible")
+    batch_check = page.evaluate(
+        """() => {
+            const list = document.getElementById('batch-proposal-tabs');
+            const tabs = Array.from(document.querySelectorAll('#batch-proposal-tabs button[role="tab"]'));
+            const minH = tabs.reduce((m, el) => Math.min(m, Math.round(el.getBoundingClientRect().height)), 999);
+            const selectedCount = tabs.filter((el) => el.getAttribute('aria-selected') === 'true').length;
+            return {
+                role: list ? list.getAttribute('role') : '',
+                tabCount: tabs.length,
+                minH: tabs.length ? minH : 0,
+                selectedCount,
+            };
+        }"""
+    )
+    c_batch = page.evaluate(CONTRAST_JS)
+    page.set_viewport_size({"width": 360, "height": 800})
+    page.wait_for_timeout(80)
+    batch_overflow = int(page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth"))
+    page.set_viewport_size({"width": 1280, "height": 860})
+    checks.append(
+        A11yCheck(
+            "a11y_21_multi_event_batch_tablist_aria_contrast_360px",
+            batch_check["role"] == "tablist"
+            and batch_check["tabCount"] == 2
+            and batch_check["selectedCount"] == 1
+            and batch_check["minH"] >= 36
+            and len(c_batch["issues"]) == 0
+            and batch_overflow <= 0,
+            f"{batch_check} low_contrast={len(c_batch['issues'])} overflow_360px={batch_overflow}px",
+        )
+    )
+
+    # Check 22: Event-card iTIP buttons + inbound iTIP upload control have ARIA names, >=36px targets & 0px @ 360px
+    itip_ui = page.evaluate(
+        """() => {
+            const up = document.getElementById('itip-upload-label');
+            const btns = Array.from(document.querySelectorAll('.btn-itip-ev'));
+            const allNamed = btns.every((b) => (b.getAttribute('aria-label') || '').trim().length > 8);
+            const minH = btns.reduce((m, b) => Math.min(m, Math.round(b.getBoundingClientRect().height)), 999);
+            return {
+                upTabIndex: up ? up.getAttribute('tabindex') : '',
+                upRole: up ? up.getAttribute('role') : '',
+                upLabel: up ? (up.getAttribute('aria-label') || '') : '',
+                upH: up ? Math.round(up.getBoundingClientRect().height) : 0,
+                btnCount: btns.length,
+                allNamed,
+                minH: btns.length ? minH : 0,
+            };
+        }"""
+    )
+    checks.append(
+        A11yCheck(
+            "a11y_22_itip_export_and_inspect_controls_aria_and_touch",
+            itip_ui["upTabIndex"] == "0"
+            and itip_ui["upRole"] == "button"
+            and bool(itip_ui["upLabel"])
+            and itip_ui["upH"] >= 36
+            and itip_ui["btnCount"] >= 3
+            and itip_ui["allNamed"] is True
+            and itip_ui["minH"] >= 36,
+            str(itip_ui),
+        )
+    )
+
     return checks
 
 

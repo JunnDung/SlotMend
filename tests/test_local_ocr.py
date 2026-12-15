@@ -97,7 +97,7 @@ def test_postprocess_strips_mobile_chrome_and_normalizes_latin_ocr_glitches() ->
     assert "09:41" not in cleaned
     assert "18:02" not in cleaned
     assert "18:05" not in cleaned
-    assert "Minh: Toi thu Sau an toi nhóm san pham giU 19h nhé." in cleaned
+    assert "Minh: Toi thu Sau an toi nhóm san pham giữ 19h nhé." in cleaned
     assert "Ok chot đổi sang Quan Bép Xanh" in cleaned
     assert "rời nhà trước 30 phut" in cleaned
 
@@ -269,3 +269,25 @@ def test_api_ocr_extract_batch_and_offline_health(
     )
     assert too_many.status_code == 200
     assert too_many.json()["ok"] is False
+
+
+def test_ocr_glitch_and_inline_read_receipt_cleanup() -> None:
+    from slotmend.ocr.vision_ocr import _merge_wrapped_chat_lines
+
+    raw_lines = [
+        "09:41 5G 98%",
+        "Nhóm Sản Phẩm",
+        "Huy: Hop ra soat giao dién đổi sang th(f Sau 16h30 nhé. 18•uO • oa xem",
+        "An: Ok chot 16h30 tai Phong 305. a",
+        "08:18 xem",
+        "Minh: Gọi điện chốt Idi lei nea tiéng nhé.",
+        "Lan: GiU 14h và kéo dài thém 30 phut nhé.",
+    ]
+    cleaned = _merge_wrapped_chat_lines(raw_lines)
+    assert "thứ Sau" in cleaned
+    assert "oa xem" not in cleaned
+    assert "08:18" not in cleaned
+    assert "Phong 305." in cleaned and not cleaned.splitlines()[1].endswith(". a")
+    assert "lùi lại nửa tiếng" in cleaned
+    assert "thêm 30 phut" in cleaned
+    assert "GiU" not in cleaned or "giữ" in cleaned.lower()

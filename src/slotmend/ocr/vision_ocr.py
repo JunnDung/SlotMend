@@ -282,13 +282,15 @@ _SPEAKER_LINE_RE = re.compile(
     r"^(?!\d{1,2}:\d{2}\b)(?=[A-Za-zÀ-ỹ0-9_.\- ]*[A-Za-zÀ-ỹ])[A-Za-zÀ-ỹ0-9_.\- ]{1,24}\s*:\s*\S"
 )
 _MOBILE_META_LINE_RE = re.compile(
-    r"^\d{1,2}:?\d{2}\s*(?:[·•.\-]\s*)?(?:(?:đã|da|dä|đä|oa|oä|0a|dã)\s*)?(?:xem|gửi|gui|nhận|nhan|seen|sent|delivered)?\s*$",
+    r"^(?:[0-9oOuU]{1,2}[:•.]?[0-9oOuU]{2,3}\s*)?(?:[·•.\-]\s*)?(?:(?:đã|da|dä|đä|oa|oä|0a|dã)\s+)?(?:xem|gửi|gui|nhận|nhan|seen|sent|delivered)\s*$|"
+    r"^\d{1,2}:?\d{2}\s*$",
     re.IGNORECASE,
 )
 _INLINE_READ_RECEIPT_RE = re.compile(
-    r"\s*(?:\d{1,2}:?\d{2}\s*)?[·•]\s*(?:(?:đã|da|dä|đä|oa|oä|0a)\s*)?(?:xem|gửi|gui|nhận|nhan|seen|sent|delivered)\s*$",
+    r"\s+(?:[0-9oOuU]{1,2}[:•.]?[0-9oOuU]{2,3}\s+)?(?:[·•]\s*)?(?:(?:đã|da|dä|đä|oa|oä|0a)\s+)?(?:xem|gửi|gui|nhận|nhan|seen|sent|delivered)\s*$",
     re.IGNORECASE,
 )
+_TRAILING_REACTION_ARTIFACT_RE = re.compile(r"(?<=[.!?])\s+[a-z]\s*$")
 _DATE_DIVIDER_LINE_RE = re.compile(
     r"^(?:h[oô]m\s+nay|h[oô]m\s+qua|ch[uư]a\s+[dđ][oọ]c|th[uứ]\s+\w+,\s*\d{1,2}/\d{1,2}(?:/\d{2,4})?)"
     r"(?:\s*[·•\-]\s*(?:ch[uư]a\s+[dđ][oọ]c|unread|h[oô]m\s+nay))?\s*$",
@@ -331,8 +333,17 @@ _OCR_GLITCH_REPLACEMENTS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"(\d{1,2})\s+h\s*(\d{2})\b", re.IGNORECASE), r"\1h\2"),
     (re.compile(r"(\d{1,2})\s*gid\b", re.IGNORECASE), r"\1 giờ"),
     (re.compile(r"\bch6t\b", re.IGNORECASE), "chốt"),
+    (re.compile(r"\bchdt\b", re.IGNORECASE), "chốt"),
     (re.compile(r"\bh6p\b", re.IGNORECASE), "họp"),
     (re.compile(r"\bt6i\b", re.IGNORECASE), "tối"),
+    (re.compile(r"\bth[\(\[\{][fr]\b(?=\s+(?:hai|ba|t[uư]|n[aă]m|s[aá]u|b[aả]y|[2-7])\b)", re.IGNORECASE), "thứ"),
+    (re.compile(r"\bthém\b", re.IGNORECASE), "thêm"),
+    (re.compile(r"\btiéng\b", re.IGNORECASE), "tiếng"),
+    (re.compile(r"\b[Gg]iU\b"), "giữ"),
+    (re.compile(r"\b(?:[Il1]di|l[uù]i)\s+l[ae][ij]\b", re.IGNORECASE), "lùi lại"),
+    (re.compile(r"\bn[eưử]a\s+ti[eéế]ng\b", re.IGNORECASE), "nửa tiếng"),
+    (re.compile(r"\bnhdng\b", re.IGNORECASE), "nhưng"),
+    (re.compile(r"\bchuyén\b", re.IGNORECASE), "chuyển"),
 ]
 
 
@@ -363,6 +374,7 @@ def _merge_wrapped_chat_lines(lines: list[str], *, strip_mobile_chrome: bool = T
             continue
         if strip_mobile_chrome:
             line = _INLINE_READ_RECEIPT_RE.sub("", line).strip()
+            line = _TRAILING_REACTION_ARTIFACT_RE.sub("", line).strip()
             if not line:
                 continue
             if _MOBILE_META_LINE_RE.match(line):
@@ -381,6 +393,13 @@ def _merge_wrapped_chat_lines(lines: list[str], *, strip_mobile_chrome: bool = T
             filtered.append(line)
         else:
             filtered[-1] = f"{filtered[-1]} {line}"
+
+    if strip_mobile_chrome:
+        filtered = [
+            _TRAILING_REACTION_ARTIFACT_RE.sub("", _INLINE_READ_RECEIPT_RE.sub("", ln)).strip()
+            for ln in filtered
+        ]
+        filtered = [ln for ln in filtered if ln]
 
     joined = "\n".join(filtered)
     return _normalize_latin_ocr_glitches(joined)

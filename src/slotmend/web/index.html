@@ -34,6 +34,10 @@
             Nhập tệp (.ics/.csv/.json)
             <input id="ics-file-input" type="file" accept=".ics,.csv,.json,text/calendar,text/csv,application/json" hidden />
           </label>
+          <label id="itip-upload-label" class="btn btn-secondary file-btn" tabindex="0" role="button" aria-label="Kiểm tra tệp cập nhật iTIP RFC 5546 gửi tới trước khi duyệt">
+            Kiểm tra iTIP (.ics)
+            <input id="itip-file-input" type="file" accept=".ics,text/calendar" hidden />
+          </label>
           <button id="btn-load-demo" type="button" class="btn btn-primary">Nạp dữ liệu mẫu</button>
         </div>
       </div>
@@ -241,6 +245,12 @@
           <button id="btn-clear-chat" type="button" class="btn btn-secondary">Xóa ô chat</button>
         </div>
       </form>
+
+      <!-- Multi-Event Batch Proposal Switcher -->
+      <div id="batch-proposal-wrap" class="batch-proposal-wrap hidden" role="region" aria-label="Đề xuất tách nhiều cuộc hẹn trong cùng đoạn chat">
+        <div id="batch-proposal-summary" class="event-meta"></div>
+        <div id="batch-proposal-tabs" class="btn-row batch-tabs" role="tablist" aria-label="Chọn từng cuộc hẹn để duyệt"></div>
+      </div>
 
       <!-- Proposal Review Card -->
       <div id="proposal-section" class="proposal-card hidden" aria-live="polite" tabindex="-1">

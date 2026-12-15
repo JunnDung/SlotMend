@@ -1,10 +1,11 @@
-"""Offline local OCR benchmark on 8 synthetic Vietnamese mobile chat screenshots.
+"""Offline local OCR benchmark on 20 synthetic Vietnamese mobile chat screenshots.
 
-Generates 8 clean synthetic PNG screenshots via headless Chrome/Edge (100% fictional data,
-saved only in a temporary directory and never committed) and evaluates:
-1) Local Windows WinRT OCR accuracy (CER, token accuracy, end-to-end SlotMend proposal match)
-2) Local Tesseract OCR availability & graceful fallback behavior (cross-platform)
-3) Post-OCR noise filtering (stripping mobile status-bar timestamps / 'Đã xem' / OCR glyph glitches)
+Generates 20 synthetic PNG/JPEG screenshots via headless Chrome/Edge (100% fictional data,
+saved only in a temporary directory and never committed) covering:
+1) Standard light chats (8 cases)
+2) Dark-mode, low-contrast dark, compact small-font, date dividers, multi-screenshot stitching (6 cases)
+3) Mixed Messenger colored bubbles, compressed JPEG (q=35), v8 Vietnamese idioms, slight 2.2° tilt,
+   and multi-event single-screenshot decomposition (6 cases)
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from playwright.sync_api import Browser, sync_playwright
 from slotmend.calendar_core.ics_codec import parse_ics_bytes
 from slotmend.contracts import AnalyzeChatRequest
 from slotmend.demo_data import load_demo_ics_bytes
+from slotmend.detection.multi_event import analyze_multi_event_chat
 from slotmend.detection.pipeline import analyze_chat_against_calendar
 from slotmend.ocr.vision_ocr import extract_chat_from_image
 
@@ -34,11 +36,14 @@ class SyntheticOcrCase:
     expected_outcome: str
     expected_field_contains: dict[str, str]
     reference_date: str = "2026-12-15"
-    theme: str = "light"  # "light" | "dark" | "dark_low_contrast"
+    theme: str = "light"  # "light" | "dark" | "dark_low_contrast" | "messenger_mixed"
     compact: bool = False
     date_divider: str | None = None
     reaction_pill: str | None = None
     screenshot_slices: tuple[tuple[int, int], ...] | None = None  # (start, end) slices into messages
+    jpeg_quality: int | None = None
+    rotate_deg: float = 0.0
+    expected_multi_count: int | None = None
 
 
 CASES: list[SyntheticOcrCase] = [
@@ -191,6 +196,70 @@ CASES: list[SyntheticOcrCase] = [
         theme="dark",
         screenshot_slices=((0, 2), (1, 3), (2, 4)),
     ),
+    SyntheticOcrCase(
+        case_id="ocr_15_messenger_colored_bubbles",
+        header_title="Nhóm Sản Phẩm",
+        messages=[
+            ("Minh", "Ăn tối nhóm sản phẩm thứ Sáu vẫn giữ 19h nhé.", "17:45"),
+            ("Lan", "Ok chốt đổi sang Quán Tre Xanh nha mọi người.", "17:48"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"location": "Tre Xanh"},
+        theme="messenger_mixed",
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_16_jpeg_low_quality_q35",
+        header_title="Họp Giao Diện",
+        messages=[
+            ("Huy", "Họp rà soát giao diện dời sang thứ Sáu 16h30 nhé.", "08:15"),
+            ("An", "Ok chốt 16h30 tại Phòng 305.", "08:18"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T16:30", "location": "305"},
+        jpeg_quality=35,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_17_dark_vietnamese_kem_idiom",
+        header_title="Nhóm Sản Phẩm",
+        messages=[
+            ("Minh", "Ăn tối nhóm sản phẩm chốt dời sang 8h kém 15 tối thứ Sáu nhé.", "19:10"),
+            ("Lan", "Ok chốt 8h kém 15 tối.", "19:12"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T19:45"},
+        theme="dark",
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_18_compact_half_hour_delay_idiom",
+        header_title="Kỹ Thuật",
+        messages=[
+            ("An", "Gọi điện đối tác kỹ thuật chốt lùi lại nửa tiếng nhé.", "18:40"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T21:00"},
+        compact=True,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_19_slight_tilt_camera_capture",
+        header_title="Họp Giao Diện",
+        messages=[
+            ("Lan", "Họp rà soát giao diện giữ 14h và chốt kéo dài thêm 30 phút nhé.", "11:05"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"end_at": "2026-12-17T16:00"},
+        rotate_deg=2.2,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_20_multi_event_single_screenshot",
+        header_title="Lịch Thứ Sáu",
+        messages=[
+            ("Minh", "Họp rà soát giao diện chốt dời sang 15h30 nhé.", "09:00"),
+            ("Lan", "Còn Ăn tối nhóm sản phẩm vẫn giữ 19h nhưng đổi sang Quán Bếp Xanh nha.", "09:05"),
+        ],
+        expected_outcome="MULTI_EVENT_2",
+        expected_field_contains={},
+        expected_multi_count=2,
+    ),
 ]
 
 
@@ -246,19 +315,35 @@ def _render_chat_html(
         body_bg, header_bg, header_fg = "#18181b", "#27272a", "#a1a1aa"
         bub_l_bg, bub_r_bg, txt_fg, meta_fg = "#27272a", "#263240", "#9ca3af", "#71717a"
         sep_bg, sep_fg = "#27272a", "#71717a"
+        txt_r_fg, meta_r_fg = txt_fg, meta_fg
+    elif case.theme == "messenger_mixed":
+        body_bg, header_bg, header_fg = "#f8fafc", "#4f46e5", "#ffffff"
+        bub_l_bg, bub_r_bg, txt_fg, meta_fg = "#e2e8f0", "#4f46e5", "#0f172a", "#475569"
+        txt_r_fg, meta_r_fg = "#ffffff", "#e0e7ff"
+        sep_bg, sep_fg = "#cbd5e1", "#334155"
     else:
         body_bg, header_bg, header_fg = "#e8eef5", "#145da0", "#ffffff"
         bub_l_bg, bub_r_bg, txt_fg, meta_fg = "#ffffff", "#dbeafe", "#111827", "#64748b"
         sep_bg, sep_fg = "#cbd5e1", "#334155"
+        txt_r_fg, meta_r_fg = txt_fg, meta_fg
+
+    if case.theme == "dark":
+        txt_r_fg, meta_r_fg = txt_fg, meta_fg
 
     width_px = 360 if case.compact else 460
     font_px = 12 if case.compact else 18
     pad_px = "7px 9px" if case.compact else "12px 14px"
+    wrap_style = (
+        f"transform: rotate({case.rotate_deg}deg); transform-origin: center center; margin: 14px;"
+        if case.rotate_deg
+        else ""
+    )
 
     return f"""<!DOCTYPE html>
 <html lang="vi"><head><meta charset="utf-8" />
 <style>
   body {{ margin: 0; background: {body_bg}; font-family: "Segoe UI", Arial, sans-serif; width: {width_px}px; }}
+  .frame {{ {wrap_style} }}
   .status-bar {{ background: {header_bg}; color: {header_fg}; font-size: 12px; padding: 6px 14px; display: flex; justify-content: space-between; }}
   .chat-header {{ background: {header_bg}; color: {header_fg}; padding: 8px 14px 12px; font-weight: 700; font-size: 16px; }}
   .body {{ padding: 14px 12px 20px; display: flex; flex-direction: column; gap: 10px; }}
@@ -268,15 +353,18 @@ def _render_chat_html(
   .msg.left {{ justify-content: flex-start; }}
   .msg.right {{ justify-content: flex-end; }}
   .bubble {{ background: {bub_l_bg}; color: {txt_fg}; padding: {pad_px}; border-radius: 12px; max-width: 92%; box-shadow: 0 1px 2px rgba(0,0,0,0.12); }}
-  .msg.right .bubble {{ background: {bub_r_bg}; }}
+  .msg.right .bubble {{ background: {bub_r_bg}; color: {txt_r_fg}; }}
   .txt {{ font-size: {font_px}px; line-height: 1.45; }}
   .meta {{ font-size: 10px; color: {meta_fg}; margin-top: 4px; text-align: right; }}
+  .msg.right .meta {{ color: {meta_r_fg}; }}
   .react {{ font-size: 11px; color: {meta_fg}; margin-top: 3px; }}
 </style></head>
 <body>
-  <div class="status-bar"><span>09:41</span><span>5G 98%</span></div>
-  <div class="chat-header">{case.header_title}</div>
-  <div class="body">{"".join(bubbles)}</div>
+  <div class="frame">
+    <div class="status-bar"><span>09:41</span><span>5G 98%</span></div>
+    <div class="chat-header">{case.header_title}</div>
+    <div class="body">{"".join(bubbles)}</div>
+  </div>
 </body></html>"""
 
 
@@ -311,8 +399,12 @@ def run_ocr_benchmark(engine: str = "winrt", use_batch_stitch: bool = True) -> d
                 paths: list[Path] = []
                 for idx, (s_start, s_end) in enumerate(slices):
                     page.set_content(_render_chat_html(case, case.messages[s_start:s_end]), wait_until="load")
-                    out = tmp_dir / f"{case.case_id}_p{idx}.png"
-                    page.screenshot(path=str(out), full_page=True)
+                    if case.jpeg_quality is not None:
+                        out = tmp_dir / f"{case.case_id}_p{idx}.jpg"
+                        page.screenshot(path=str(out), full_page=True, type="jpeg", quality=case.jpeg_quality)
+                    else:
+                        out = tmp_dir / f"{case.case_id}_p{idx}.png"
+                        page.screenshot(path=str(out), full_page=True)
                     paths.append(out)
                 img_paths[case.case_id] = paths
                 ctx.close()
@@ -343,7 +435,22 @@ def run_ocr_benchmark(engine: str = "winrt", use_batch_stitch: bool = True) -> d
             )
             e2e_ok = False
             got_outcome = "OCR_FAILED"
-            if res.ok:
+            if res.ok and case.expected_multi_count is not None:
+                batch_res = analyze_multi_event_chat(
+                    AnalyzeChatRequest(
+                        chat_text=res.chat_text,
+                        reference_date=case.reference_date,
+                        timezone="Asia/Ho_Chi_Minh",
+                    ),
+                    events,
+                )
+                got_outcome = f"MULTI_EVENT_{len(batch_res.proposals)}"
+                e2e_ok = (
+                    batch_res.is_multi_event
+                    and len(batch_res.proposals) == case.expected_multi_count
+                    and all(p.outcome.value == "PROPOSE_UPDATE" for p in batch_res.proposals)
+                )
+            elif res.ok:
                 prop = analyze_chat_against_calendar(
                     AnalyzeChatRequest(
                         chat_text=res.chat_text,

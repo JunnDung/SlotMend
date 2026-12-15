@@ -523,3 +523,95 @@ def test_e2e_conflict_shows_free_slots_and_copy_reply_button(live_url: str, page
     page.wait_for_function(
         "() => document.getElementById('status-toast').textContent.includes('khung giờ trống')"
     )
+
+
+@pytest.mark.e2e
+def test_e2e_multi_event_batch_chat_review_and_selective_apply(
+    page: Page, live_url: str
+) -> None:
+    """Real browser E2E: paste a 2-event Vietnamese chat -> switch tabs -> approve both -> 0 duplicates."""
+    page.goto(live_url, wait_until="networkidle")
+    page.locator("#btn-load-demo").click()
+    page.locator("#event-list li.event-item").first.wait_for(state="visible")
+    initial_count = page.locator("#event-list li.event-item").count()
+
+    page.locator("#chat-textarea").fill(
+        "Minh: Họp rà soát giao diện chốt dời sang thứ Sáu 15h30 nhé.\n"
+        "Lan: Còn Ăn tối nhóm sản phẩm vẫn giữ 19h nhưng đổi sang Quán Tre Xanh nha."
+    )
+    page.locator("#btn-analyze").click()
+    page.locator("#batch-proposal-wrap").wait_for(state="visible")
+
+    tabs = page.locator("#batch-proposal-tabs button[role='tab']")
+    assert tabs.count() == 2
+
+    # Approve proposal 1
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        "() => document.querySelectorAll('#batch-proposal-tabs button.is-applied').length === 1"
+    )
+
+    # Switch to proposal 2 and approve it
+    tabs.nth(1).click()
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        "() => document.querySelectorAll('#batch-proposal-tabs button.is-applied').length === 2"
+    )
+
+    # Both events updated with ZERO duplicates
+    assert page.locator("#event-list li.event-item").count() == initial_count
+    all_text = page.locator("#event-list").text_content() or ""
+    assert "Quán Tre Xanh" in all_text
+    assert "15:30" in all_text
+
+
+@pytest.mark.e2e
+def test_e2e_itip_export_and_inbound_diff_review_undo(
+    page: Page, live_url: str, tmp_path: Path
+) -> None:
+    """Real browser E2E: click event iTIP export + upload inbound iTIP .ics -> review diff -> apply -> undo."""
+    page.goto(live_url, wait_until="networkidle")
+    page.locator("#btn-load-demo").click()
+    page.locator("#event-list li.event-item").first.wait_for(state="visible")
+
+    # 1. Click outbound iTIP export button on the first non-recurring event
+    first_itip_btn = page.locator(".btn-itip-ev").first
+    first_itip_btn.wait_for(state="visible")
+    with page.expect_download() as dl_info:
+        first_itip_btn.click()
+    download = dl_info.value
+    assert download.suggested_filename.startswith("slotmend-itip-")
+
+    # 2. Upload an inbound RFC 5546 METHOD:REQUEST update targeting demo-dinner-fri
+    inbound_ics = tmp_path / "inbound-update.ics"
+    inbound_ics.write_bytes(
+        (
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//VN\r\nMETHOD:REQUEST\r\n"
+            "BEGIN:VEVENT\r\n"
+            "UID:demo-dinner-fri@slotmend.local\r\n"
+            "SEQUENCE:2\r\n"
+            "DTSTAMP:20261215T100000Z\r\n"
+            "DTSTART:20261218T120000Z\r\n"
+            "DTEND:20261218T140000Z\r\n"
+            "SUMMARY:Ăn tối nhóm sản phẩm\r\n"
+            "LOCATION:Quán Sông Xanh iTIP\r\n"
+            "COMMENT:Chốt đổi sang Quán Sông Xanh nhé\r\n"
+            "END:VEVENT\r\nEND:VCALENDAR\r\n"
+        ).encode()
+    )
+    page.locator("#itip-file-input").set_input_files(str(inbound_ics))
+    page.locator("#proposal-section").wait_for(state="visible")
+    assert "iTIP (RFC 5546)" in (page.locator("#proposal-mode-tag").text_content() or "")
+    assert "Quán Sông Xanh iTIP" in (page.locator("#field-changes-list").text_content() or "")
+
+    # Apply and verify calendar updated
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        "() => document.getElementById('event-list').textContent.includes('Quán Sông Xanh iTIP')"
+    )
+
+    # Undo and verify restored
+    page.locator("#btn-undo").click()
+    page.wait_for_function(
+        "() => !document.getElementById('event-list').textContent.includes('Quán Sông Xanh iTIP')"
+    )

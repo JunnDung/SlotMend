@@ -7,6 +7,9 @@ const state = {
   searchQuery: "",
   activeFilter: "all",
   currentProposal: null,
+  batchProposals: [],
+  activeBatchIndex: 0,
+  appliedProposalIds: new Set(),
   lastAnalyzePayload: null,
   lastShortcutsTrigger: null,
   lastEditEventId: null,
@@ -322,9 +325,9 @@ async function exportItipForEvent(eventId) {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-    setStatus($("calendar-status"), res.warning, "success");
+    showToast(res.warning);
   } catch (err) {
-    setStatus($("calendar-status"), err.message, "error");
+    showToast(`Lỗi xuất iTIP: ${err.message}`);
   }
 }
 
@@ -401,7 +404,8 @@ function renderProposal(proposal) {
   $("proposal-title").textContent = proposal.target_summary
     ? `Cuộc hẹn: ${proposal.target_summary}`
     : "Chưa xác định được cuộc hẹn đích";
-  $("proposal-mode-tag").textContent = `Nguồn: ${proposal.engine_mode}`;
+  const modeLabel = proposal.engine_mode === "itip" ? "iTIP (RFC 5546)" : proposal.engine_mode;
+  $("proposal-mode-tag").textContent = `Nguồn: ${modeLabel}`;
 
   // Warnings
   const warnBox = $("proposal-warnings");
@@ -613,9 +617,68 @@ function renderMergePreview(result) {
   $("btn-confirm-merge").focus();
 }
 
+function renderBatchProposalTabs(message = "") {
+  const wrap = $("batch-proposal-wrap");
+  const tabsEl = $("batch-proposal-tabs");
+  const sumEl = $("batch-proposal-summary");
+  if (!wrap || !tabsEl || !sumEl) return;
+  if (!state.batchProposals || state.batchProposals.length <= 1) {
+    wrap.classList.add("hidden");
+    tabsEl.innerHTML = "";
+    sumEl.textContent = "";
+    return;
+  }
+  sumEl.textContent =
+    message || `Phát hiện ${state.batchProposals.length} cuộc hẹn trong cùng đoạn chat — hãy duyệt từng mục:`;
+  tabsEl.innerHTML = state.batchProposals
+    .map((p, idx) => {
+      const active = idx === state.activeBatchIndex;
+      const done = state.appliedProposalIds.has(p.proposal_id);
+      const label = p.target_summary ? `${idx + 1}. ${p.target_summary}` : `Đề xuất ${idx + 1}`;
+      const prefix = done ? "✓ " : "";
+      return `<button type="button" role="tab" class="btn btn-secondary btn-small batch-tab-btn ${active ? "is-active" : ""} ${done ? "is-applied" : ""}" data-batch-idx="${idx}" aria-selected="${active ? "true" : "false"}">${escapeHtml(prefix + label)}</button>`;
+    })
+    .join("");
+  for (const btn of tabsEl.querySelectorAll(".batch-tab-btn")) {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.dataset.batchIdx || "0");
+      state.activeBatchIndex = idx;
+      renderBatchProposalTabs(sumEl.textContent);
+      renderProposal(state.batchProposals[idx]);
+    });
+  }
+  wrap.classList.remove("hidden");
+}
+
 async function runAnalyze(payload) {
   state.lastAnalyzePayload = payload;
   try {
+    if (!payload.target_event_id && !payload.detach_recurring_occurrence) {
+      const batch = await apiJson("/api/proposals/analyze-batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (batch.is_multi_event && Array.isArray(batch.proposals) && batch.proposals.length > 1) {
+        state.batchProposals = batch.proposals;
+        state.activeBatchIndex = 0;
+        renderBatchProposalTabs(batch.message);
+        renderProposal(batch.proposals[0]);
+        showToast(batch.message || `Đã tách ${batch.proposals.length} cuộc hẹn để bạn duyệt từng mục.`);
+        return;
+      }
+      state.batchProposals = [];
+      state.activeBatchIndex = 0;
+      renderBatchProposalTabs();
+      if (Array.isArray(batch.proposals) && batch.proposals.length === 1) {
+        renderProposal(batch.proposals[0]);
+        showToast("Đã phân tích hội thoại xong.");
+        return;
+      }
+    }
+    state.batchProposals = [];
+    state.activeBatchIndex = 0;
+    renderBatchProposalTabs();
     const proposal = await apiJson("/api/proposals/analyze", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -651,6 +714,12 @@ async function applyCurrentProposal(confirmMerge = false) {
     $("merge-panel").classList.add("hidden");
     showToast(res.message);
     await refreshEventsAndRevisions();
+    if (res.status === "APPLIED" || res.status === "ALREADY_APPLIED") {
+      state.appliedProposalIds.add(state.currentProposal.proposal_id);
+      if (state.batchProposals.length > 1) {
+        renderBatchProposalTabs();
+      }
+    }
   } catch (err) {
     showToast(`Lỗi lưu đề xuất: ${err.message}`);
   }
@@ -673,6 +742,33 @@ function wireEvents() {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       $("ics-file-input").click();
+    }
+  });
+
+  $("itip-upload-label").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      $("itip-file-input").click();
+    }
+  });
+
+  $("itip-file-input").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("default_timezone", $("tz-input").value.trim() || "Asia/Ho_Chi_Minh");
+    try {
+      const prop = await apiJson("/api/calendar/inspect-itip-file", { method: "POST", body: fd });
+      state.batchProposals = [];
+      state.activeBatchIndex = 0;
+      renderBatchProposalTabs();
+      renderProposal(prop);
+      showToast("Đã kiểm tra gói iTIP (RFC 5546) — hãy xem thay đổi trước khi duyệt.");
+    } catch (err) {
+      showToast(`Lỗi kiểm tra tệp iTIP: ${err.message}`);
+    } finally {
+      e.target.value = "";
     }
   });
 

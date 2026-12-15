@@ -101,18 +101,18 @@ DURATION_RE = re.compile(
 )
 
 DURATION_DELTA_EXTEND_RE = re.compile(
-    r"(?:kéo\s*dài|keo\s*dai)\s*(?:thêm|them)\s*"
-    r"(?:(nửa|nua)\s*(tiếng|tieng|giờ|gio)|"
-    r"(\d{1,2})\s*(?:tiếng|tieng|giờ|gio)\s*(rưỡi|ruoi)|"
-    r"(\d{1,3})\s*(phút|phut|p\b|tiếng|tieng|giờ|gio|h\b))",
+    r"k[eé]o\s*d[aà]i\s*th[eêé]m\s*"
+    r"(?:(n[uử]a)\s*(ti[eếé]ng|gi[oờ])|"
+    r"(\d{1,2})\s*(?:ti[eếé]ng|gi[oờ])\s*(r[uư][oỡ]i)|"
+    r"(\d{1,3})\s*(ph[uú]t|p\b|ti[eếé]ng|gi[oờ]|h\b))",
     re.IGNORECASE,
 )
 
 DURATION_DELTA_SHORTEN_RE = re.compile(
-    r"(?:rút\s*ngắn|rut\s*ngan)\s*(?:bớt|bot|đi|di|xuống|xuong)\s*"
-    r"(?:(nửa|nua)\s*(tiếng|tieng|giờ|gio)|"
-    r"(\d{1,2})\s*(?:tiếng|tieng|giờ|gio)\s*(rưỡi|ruoi)|"
-    r"(\d{1,3})\s*(phút|phut|p\b|tiếng|tieng|giờ|gio|h\b))",
+    r"r[uú]t\s*ng[aắ]n\s*(?:b[oớ]t|đ[i]|di|xu[oố]ng)\s*"
+    r"(?:(n[uử]a)\s*(ti[eếé]ng|gi[oờ])|"
+    r"(\d{1,2})\s*(?:ti[eếé]ng|gi[oờ])\s*(r[uư][oỡ]i)|"
+    r"(\d{1,3})\s*(ph[uú]t|p\b|ti[eếé]ng|gi[oờ]|h\b))",
     re.IGNORECASE,
 )
 

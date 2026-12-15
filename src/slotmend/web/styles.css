@@ -229,6 +229,28 @@ button:disabled {
   border-color: var(--primary);
 }
 
+.batch-proposal-wrap {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.batch-tabs {
+  margin-top: 8px;
+}
+
+.batch-tab-btn.is-active {
+  background: var(--primary);
+  color: #fff;
+  border-color: var(--primary);
+}
+
+.batch-tab-btn.is-applied {
+  border-color: var(--keep-border);
+}
+
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
