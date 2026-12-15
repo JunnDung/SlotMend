@@ -2,9 +2,20 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
-DEMO_ICS_PATH = Path(__file__).parent / "demo_calendar.ics"
+
+def _resolve_demo_ics_path() -> Path:
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        bundled = Path(str(meipass)) / "slotmend" / "demo_data" / "demo_calendar.ics"
+        if bundled.exists():
+            return bundled
+    return Path(__file__).parent / "demo_calendar.ics"
+
+
+DEMO_ICS_PATH = _resolve_demo_ics_path()
 
 DEMO_CHAT_PRESETS: list[dict[str, str]] = [
     {

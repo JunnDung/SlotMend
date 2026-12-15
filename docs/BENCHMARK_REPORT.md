@@ -127,6 +127,26 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | `apply+undo` (n=50) | 33.96 ms / 37.15 ms | **7.98 ms / 9.01 ms** | **4.26× nhanh hơn** |
 | `export` (n=100) | 7.17 ms / 8.81 ms | **4.44 ms / 5.12 ms** | **1.61× nhanh hơn** |
 
+## 11. Cải tiến hậu-1.0 #8 (`feat/ux-a11y-audit-and-polish`) — Kiểm định Accessibility trình duyệt thật (Playwright)
+
+| Chỉ số đo trên trình duyệt thật (`1280×800` & `375×812`) | Trước (`8ceb5b6`) | Sau (`fa47c6f`) |
+|---|---|---|
+| Nút/điều khiển thiếu tên truy cập (`unnamedControls`) | 0 / 27 | **0 / 29** |
+| Phần tử dưới chuẩn tương phản WCAG AA `< 4.5:1` | 0 / 56 | **0 / 58** |
+| Bỏ bậc tiêu đề (`skippedHeadings`) | 0 | **0** |
+| Nút nhỏ hơn chuẩn chạm `< 36px` (`smallButtonsCount`) | 6 nút (`32px`) | **0 nút** (tất cả `>= 38px`) |
+| Ô tìm kiếm lịch trực tiếp (phím `/`) & bảng phím tắt (`?`) | Chưa có | **Có, kiểm chứng tương tác thật** |
+| Tràn ngang ở màn hình hẹp `375×812` & lỗi console | 0 tràn ngang · 0 lỗi | **0 tràn ngang (`360 <= 375`) · 0 lỗi** |
+
+## 12. Cải tiến hậu-1.0 #9 (`feat/windows-standalone-exe`) — Đóng gói Windows 1-file `.exe` (PyInstaller)
+
+- **Lệnh build:** `.\scripts\build-windows-exe.ps1` (PyInstaller 6.22.3, đóng gói sẵn UI `web/`, `demo_calendar.ics` và `tzdata`).
+- **Kết quả đo thực tế trên Windows:**
+  - **Dung lượng nhị phân độc lập (`slotmend.exe`):** **18.67 MB** (không cần cài sẵn Python).
+  - **Thời gian khởi động lạnh tới HTTP 200 `/api/health`:** **2,913.9 ms (~2.9 giây)**.
+  - **Kiểm thử đầu cuối trên chính `slotmend.exe`:** vượt qua toàn bộ luồng (`GET /`, `/static/app.js`, nạp demo, phân tích quy đổi `19h giờ Nhật` → `17:00+07:00`, duyệt lưu, xuất `.ics`, xóa cục bộ).
+
+
 
 
 

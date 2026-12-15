@@ -28,6 +28,9 @@ dev = [
   "build>=1.2.2,<2.0.0",
   "hatchling>=1.25.0",
 ]
+packaging = [
+  "pyinstaller>=6.10.0,<7.0.0",
+]
 
 [project.scripts]
 slotmend = "slotmend.cli:main"
