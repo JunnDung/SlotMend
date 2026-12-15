@@ -87,6 +87,8 @@ from slotmend.contracts import (
     RemoteQueuePushResult,
     RemoteQueueRollbackRequest,
     RemoteQueueRollbackResult,
+    RemoteReconcileRequest,
+    RemoteReconcileResult,
     RemoteRollbackRequest,
     RemoteRollbackResult,
     RevisionRecord,
@@ -105,8 +107,11 @@ from slotmend.detection.multi_event import analyze_multi_event_chat
 from slotmend.detection.pipeline import analyze_chat_against_calendar
 from slotmend.integrations.caldav_client import pull_caldav_calendar, push_event_to_caldav
 from slotmend.integrations.providers import (
+    build_accept_remote_proposal,
     build_selective_outbound_event,
+    compute_3way_remote_reconcile,
     compute_outbound_diff,
+    fetch_live_remote_event,
     pull_remote_calendar,
     push_remote_event,
     resolve_local_token_file,
@@ -989,6 +994,323 @@ def create_app(
             password=pwd,
             bearer_token=bearer,
             allow_insecure_http=req.allow_insecure_http,
+        )
+
+    @app.post("/api/integrations/push/reconcile", response_model=RemoteReconcileResult)
+    def reconcile_remote_drift(req: RemoteReconcileRequest) -> RemoteReconcileResult:
+        ev = store.get_event(req.event_id)
+        if ev is None:
+            raise HTTPException(status_code=404, detail="Không tìm thấy cuộc hẹn trong bản lịch.")
+        link = store.get_caldav_link(ev.uid)
+        if link is None:
+            raise HTTPException(status_code=404, detail="Cuộc hẹn này chưa liên kết với lịch ngoài.")
+
+        provider = str(link["provider"])
+        base_etag = str(link["remote_etag"])
+        raw_base = link.get("remote_snapshot")
+        base_snap: dict[str, SnapshotValue] = raw_base if isinstance(raw_base, dict) else {}
+
+        try:
+            bearer, user, pwd = resolve_local_token_file(
+                req.token_file,
+                bearer_token=req.bearer_token,
+                username=req.username,
+                password=req.password,
+            )
+            live_ev, live_etag = fetch_live_remote_event(
+                provider=provider,
+                calendar_url=str(link["calendar_url"]),
+                remote_href=str(link["remote_href"]),
+                event_uid=ev.uid,
+                username=user,
+                password=pwd,
+                bearer_token=bearer,
+                default_timezone=ev.timezone or "Asia/Ho_Chi_Minh",
+                allow_insecure_http=req.allow_insecure_http,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Không thể kiểm tra trạng thái hiện tại trên {provider}: {type(exc).__name__}",
+            ) from exc
+
+        if live_ev is None:
+            logger.info("remote_reconcile provider=%s resolution=%s status=REMOTE_DELETED", provider, req.resolution)
+            return RemoteReconcileResult(
+                status="REMOTE_DELETED",
+                provider=provider,
+                event_id=ev.id,
+                base_etag=base_etag,
+                live_remote_etag="",
+                etag_drifted=True,
+                base_snapshot=base_snap,
+                local_snapshot=ev.mutable_snapshot(),
+                message=(
+                    f"Sự kiện không còn tồn tại trên {provider}. "
+                    "SlotMend đã dừng an toàn và giữ nguyên bản lịch cục bộ."
+                ),
+            )
+
+        calc = compute_3way_remote_reconcile(
+            base_snap,
+            live_ev,
+            ev,
+            approved_fields=req.approved_fields,
+        )
+        etag_drifted = bool(base_etag and live_etag and base_etag != live_etag) or bool(
+            calc["remote_changed_fields"]
+        )
+
+        if req.resolution == "preview":
+            st = calc["status"]
+            msg_map = {
+                "UP_TO_DATE": "Không có thay đổi cục bộ cần đẩy (hoặc đã đồng bộ).",
+                "FAST_FORWARD_PUSH": "Lịch ngoài chưa bị sửa khác — có thể đẩy trực tiếp khi bạn duyệt.",
+                "SAFE_MERGE_AVAILABLE": (
+                    "Lịch ngoài và bản cục bộ sửa ở các trường KHÁC nhau — có thể gộp 3 chiều an toàn "
+                    "mà không ghi đè thay đổi của lịch ngoài."
+                ),
+                "CONFLICT_STOPPED": (
+                    "Xung đột cùng trường với lịch ngoài — đã dừng an toàn. "
+                    "Hãy chọn chấp nhận bản lịch ngoài hoặc chỉnh tay trước khi đẩy."
+                ),
+            }
+            logger.info(
+                "remote_reconcile provider=%s resolution=preview status=%s drifted=%s conflicts=%d",
+                provider,
+                st,
+                etag_drifted,
+                len(calc["conflicting_fields"]),
+            )
+            return RemoteReconcileResult(
+                status=st,
+                provider=provider,
+                event_id=ev.id,
+                base_etag=base_etag,
+                live_remote_etag=live_etag,
+                etag_drifted=etag_drifted,
+                remote_changed_fields=calc["remote_changed_fields"],
+                local_changed_fields=calc["local_changed_fields"],
+                conflicting_fields=calc["conflicting_fields"],
+                base_snapshot=base_snap,
+                live_remote_snapshot=calc["live_remote_snapshot"],
+                local_snapshot=calc["local_snapshot"],
+                merged_snapshot=calc["merged_snapshot"],
+                message=msg_map[st],
+            )
+
+        if req.resolution == "accept_remote":
+            prop = build_accept_remote_proposal(
+                provider=provider,
+                local_event=ev,
+                live_remote_event=live_ev,
+                all_events=store.list_events(),
+                live_etag=live_etag,
+            )
+            store.save_proposal(prop)
+            # Refresh base ETag/snapshot to match live remote for future diffs without mutating local event yet
+            store.save_caldav_link(
+                event_uid=ev.uid,
+                calendar_url=str(link["calendar_url"]),
+                remote_href=str(link["remote_href"]),
+                remote_etag=live_etag or base_etag,
+                read_only=bool(link["read_only"]),
+                provider=provider,
+                remote_snapshot=live_ev.mutable_snapshot(),
+            )
+            logger.info(
+                "remote_reconcile provider=%s resolution=accept_remote status=ACCEPTED_REMOTE_PROPOSAL outcome=%s",
+                provider,
+                prop.outcome.value,
+            )
+            return RemoteReconcileResult(
+                status="ACCEPTED_REMOTE_PROPOSAL",
+                provider=provider,
+                event_id=ev.id,
+                base_etag=base_etag,
+                live_remote_etag=live_etag,
+                etag_drifted=etag_drifted,
+                remote_changed_fields=calc["remote_changed_fields"],
+                local_changed_fields=calc["local_changed_fields"],
+                conflicting_fields=calc["conflicting_fields"],
+                base_snapshot=base_snap,
+                live_remote_snapshot=calc["live_remote_snapshot"],
+                local_snapshot=calc["local_snapshot"],
+                merged_snapshot=calc["live_remote_snapshot"],
+                proposal_id=prop.proposal_id,
+                message=(
+                    f"Đã tạo đề xuất xem duyệt từ bản mới nhất trên {provider} "
+                    "(chưa tự sửa lịch cục bộ; duyệt để lưu và hỗ trợ Hoàn tác)."
+                ),
+            )
+
+        # resolution == "merge_and_push"
+        if calc["conflicting_fields"]:
+            logger.info(
+                "remote_reconcile provider=%s resolution=merge_and_push status=CONFLICT_STOPPED conflicts=%d",
+                provider,
+                len(calc["conflicting_fields"]),
+            )
+            return RemoteReconcileResult(
+                status="CONFLICT_STOPPED",
+                provider=provider,
+                event_id=ev.id,
+                base_etag=base_etag,
+                live_remote_etag=live_etag,
+                etag_drifted=etag_drifted,
+                remote_changed_fields=calc["remote_changed_fields"],
+                local_changed_fields=calc["local_changed_fields"],
+                conflicting_fields=calc["conflicting_fields"],
+                base_snapshot=base_snap,
+                live_remote_snapshot=calc["live_remote_snapshot"],
+                local_snapshot=calc["local_snapshot"],
+                merged_snapshot=calc["merged_snapshot"],
+                message=(
+                    "Từ chối gộp đẩy vì phát hiện xung đột trên cùng trường với lịch ngoài "
+                    f"({', '.join(calc['conflicting_fields'])})."
+                ),
+            )
+
+        if bool(link["read_only"]) or ev.is_recurring:
+            return RemoteReconcileResult(
+                status="REJECTED",
+                provider=provider,
+                event_id=ev.id,
+                base_etag=base_etag,
+                live_remote_etag=live_etag,
+                etag_drifted=etag_drifted,
+                message="Nguồn lịch chỉ đọc hoặc là chuỗi lặp — không hỗ trợ ghi ngược.",
+            )
+
+        if req.dry_run:
+            logger.info("remote_reconcile provider=%s resolution=merge_and_push status=DRY_RUN", provider)
+            return RemoteReconcileResult(
+                status="DRY_RUN",
+                provider=provider,
+                event_id=ev.id,
+                base_etag=base_etag,
+                live_remote_etag=live_etag,
+                etag_drifted=etag_drifted,
+                remote_changed_fields=calc["remote_changed_fields"],
+                local_changed_fields=calc["local_changed_fields"],
+                conflicting_fields=[],
+                base_snapshot=base_snap,
+                live_remote_snapshot=calc["live_remote_snapshot"],
+                local_snapshot=calc["local_snapshot"],
+                merged_snapshot=calc["merged_snapshot"],
+                message=(
+                    f"[Dry-Run · 0 ghi] Đã mô phỏng gộp 3 chiều an toàn trên {provider} "
+                    f"(giữ nguyên {len(calc['remote_changed_fields'])} trường lịch ngoài & "
+                    f"đẩy {len(calc['local_changed_fields'])} trường cục bộ)."
+                ),
+            )
+
+        if not req.allow_write or not req.confirm_merge:
+            return RemoteReconcileResult(
+                status="REJECTED",
+                provider=provider,
+                event_id=ev.id,
+                base_etag=base_etag,
+                live_remote_etag=live_etag,
+                etag_drifted=etag_drifted,
+                remote_changed_fields=calc["remote_changed_fields"],
+                local_changed_fields=calc["local_changed_fields"],
+                merged_snapshot=calc["merged_snapshot"],
+                message="Gộp & đẩy bị khóa mặc định: cần bật allow_write=True và confirm_merge=True.",
+            )
+
+        merged_ev: CalendarEvent = calc["merged_event"]
+        out = push_remote_event(
+            provider=provider,
+            event=merged_ev,
+            remote_href=str(link["remote_href"]),
+            remote_etag=live_etag or base_etag,
+            allow_write=True,
+            confirm_push=True,
+            username=user,
+            password=pwd,
+            bearer_token=bearer,
+            allow_insecure_http=req.allow_insecure_http,
+        )
+        if out.status == "CONFLICT_STOPPED":
+            return RemoteReconcileResult(
+                status="CONFLICT_STOPPED",
+                provider=provider,
+                event_id=ev.id,
+                base_etag=base_etag,
+                live_remote_etag=live_etag,
+                etag_drifted=True,
+                message=out.message,
+            )
+        if out.status != "APPLIED" or not out.new_etag:
+            return RemoteReconcileResult(
+                status="REJECTED",
+                provider=provider,
+                event_id=ev.id,
+                base_etag=base_etag,
+                live_remote_etag=live_etag,
+                etag_drifted=etag_drifted,
+                message=out.message,
+            )
+
+        merged_after_snap = merged_ev.mutable_snapshot()
+        audit_rec = store.record_remote_push(
+            event_id=ev.id,
+            event_uid=ev.uid,
+            provider=provider,
+            remote_href=str(link["remote_href"]),
+            before_etag=live_etag or base_etag,
+            after_etag=out.new_etag,
+            before_snapshot=live_ev.mutable_snapshot(),
+            after_snapshot=merged_after_snap,
+            status="APPLIED",
+        )
+        store.save_caldav_link(
+            event_uid=ev.uid,
+            calendar_url=str(link["calendar_url"]),
+            remote_href=str(link["remote_href"]),
+            remote_etag=out.new_etag,
+            read_only=False,
+            provider=provider,
+            remote_snapshot=merged_after_snap,
+        )
+        # Keep local working calendar in sync with the merged remote fields (preserving revision history)
+        if calc["remote_changed_fields"]:
+            store.manual_update_event(
+                ev.id,
+                EventManualUpdateRequest(
+                    summary=merged_ev.summary,
+                    start_at=merged_ev.start_at,
+                    end_at=merged_ev.end_at,
+                    location=merged_ev.location,
+                    notes=merged_ev.notes,
+                ),
+            )
+        logger.info(
+            "remote_reconcile provider=%s resolution=merge_and_push status=MERGED_AND_PUSHED remote=%d local=%d",
+            provider,
+            len(calc["remote_changed_fields"]),
+            len(calc["local_changed_fields"]),
+        )
+        return RemoteReconcileResult(
+            status="MERGED_AND_PUSHED",
+            provider=provider,
+            event_id=ev.id,
+            base_etag=base_etag,
+            live_remote_etag=live_etag,
+            etag_drifted=etag_drifted,
+            remote_changed_fields=calc["remote_changed_fields"],
+            local_changed_fields=calc["local_changed_fields"],
+            conflicting_fields=[],
+            base_snapshot=base_snap,
+            live_remote_snapshot=calc["live_remote_snapshot"],
+            local_snapshot=calc["local_snapshot"],
+            merged_snapshot=calc["merged_snapshot"],
+            push_id=audit_rec.push_id,
+            new_etag=out.new_etag,
+            message=f"Đã gộp 3 chiều và đẩy an toàn lên {provider} (bảo toàn sửa đổi của lịch ngoài, khớp If-Match ETag).",
         )
 
     @app.post("/api/integrations/queue/preview", response_model=RemoteQueuePreviewResult)

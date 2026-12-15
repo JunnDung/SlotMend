@@ -743,6 +743,224 @@ def run_benchmark() -> dict[str, Any]:
                                 ("local_token_file_validation_and_zero_leak", q_7),
                             ]:
                                 results.append(_run_check(n, f))
+
+                            # --- 5. 3-Way Remote Drift Detection & Conflict Reconciliation (6 cases) ---
+                            r_state = _MsGraphState()
+                            r_srv, r_url = _start_mock_msgraph(r_state)
+                            r_box: dict[str, Any] = {}
+                            try:
+                                with TestClient(create_app(db_path=q_dir / "reconcile_3way.db")) as c5:
+
+                                    def rec_1() -> str:
+                                        # Pull initial state, then edit DIFFERENT fields on remote (notes) vs local (location)
+                                        p = c5.post(
+                                            "/api/integrations/pull",
+                                            json={
+                                                "provider": "microsoft_graph",
+                                                "endpoint_url": r_url,
+                                                "bearer_token": "eyJ.RECONCILE_SECRET_77",
+                                                "default_timezone": "Asia/Ho_Chi_Minh",
+                                            },
+                                        )
+                                        assert p.status_code == 200
+                                        evs = {e["uid"]: e for e in c5.get("/api/events").json()}
+                                        e1 = evs["ms-dinner-01@slotmend.local"]
+                                        e2 = evs["ms-tokyo-01@slotmend.local"]
+                                        r_box["id1"] = e1["id"]
+                                        r_box["id2"] = e2["id"]
+                                        # Local changes ONLY location on e1
+                                        c5.patch(f"/api/events/{e1['id']}", json={"location": "Quán Hợp Nhất 3W"})
+                                        # Remote concurrently edits ONLY body/notes + bumps ETag on ms-evt-1
+                                        r_state.events["ms-evt-1"]["body"] = {
+                                            "contentType": "text",
+                                            "content": "Sếp bổ sung mục ngân sách Q2",
+                                        }
+                                        r_state.events["ms-evt-1"]["@odata.etag"] = 'W/"ms-etag-remote-v2"'
+
+                                        prev = c5.post(
+                                            "/api/integrations/push/reconcile",
+                                            json={
+                                                "event_id": e1["id"],
+                                                "resolution": "preview",
+                                                "bearer_token": "eyJ.RECONCILE_SECRET_77",
+                                            },
+                                        ).json()
+                                        assert prev["status"] == "SAFE_MERGE_AVAILABLE"
+                                        assert prev["etag_drifted"] is True
+                                        assert "notes" in prev["remote_changed_fields"]
+                                        assert "location" in prev["local_changed_fields"]
+                                        assert prev["conflicting_fields"] == []
+                                        assert prev["merged_snapshot"]["location"] == "Quán Hợp Nhất 3W"
+                                        assert "ngân sách Q2" in str(prev["merged_snapshot"]["notes"])
+                                        assert r_state.patch_count == 0
+                                        return "preview=SAFE_MERGE_AVAILABLE, disjoint_fields=ok, writes=0"
+
+                                    def rec_2() -> str:
+                                        # Dry-Run & missing guardrails perform ZERO HTTP writes
+                                        dr = c5.post(
+                                            "/api/integrations/push/reconcile",
+                                            json={
+                                                "event_id": r_box["id1"],
+                                                "resolution": "merge_and_push",
+                                                "dry_run": True,
+                                                "bearer_token": "eyJ.RECONCILE_SECRET_77",
+                                            },
+                                        ).json()
+                                        assert dr["status"] == "DRY_RUN" and r_state.patch_count == 0
+                                        blocked = c5.post(
+                                            "/api/integrations/push/reconcile",
+                                            json={
+                                                "event_id": r_box["id1"],
+                                                "resolution": "merge_and_push",
+                                                "allow_write": True,
+                                                "confirm_merge": False,
+                                                "bearer_token": "eyJ.RECONCILE_SECRET_77",
+                                            },
+                                        ).json()
+                                        assert blocked["status"] == "REJECTED" and r_state.patch_count == 0
+                                        return "dryrun=0_writes, missing_confirm_rejected=ok"
+
+                                    def rec_3() -> str:
+                                        # Explicit merge_and_push preserves BOTH remote notes AND local location under If-Match & is rollbackable
+                                        mp = c5.post(
+                                            "/api/integrations/push/reconcile",
+                                            json={
+                                                "event_id": r_box["id1"],
+                                                "resolution": "merge_and_push",
+                                                "allow_write": True,
+                                                "confirm_merge": True,
+                                                "bearer_token": "eyJ.RECONCILE_SECRET_77",
+                                            },
+                                        ).json()
+                                        assert mp["status"] == "MERGED_AND_PUSHED"
+                                        assert mp["push_id"] is not None
+                                        assert r_state.events["ms-evt-1"]["location"]["displayName"] == "Quán Hợp Nhất 3W"
+                                        assert "ngân sách Q2" in r_state.events["ms-evt-1"]["body"]["content"]
+                                        # Local event also reflects merged remote notes
+                                        local_after = next(
+                                            e for e in c5.get("/api/events").json() if e["id"] == r_box["id1"]
+                                        )
+                                        assert "ngân sách Q2" in local_after["notes"]
+                                        # Rollback restores pre-merge remote state safely
+                                        rb = c5.post(
+                                            "/api/integrations/push/rollback",
+                                            json={
+                                                "push_id": mp["push_id"],
+                                                "allow_write": True,
+                                                "confirm_rollback": True,
+                                                "bearer_token": "eyJ.RECONCILE_SECRET_77",
+                                            },
+                                        ).json()
+                                        assert rb["status"] == "APPLIED"
+                                        assert r_state.events["ms-evt-1"]["location"]["displayName"] == "Quán Cũ Outlook"
+                                        assert "ngân sách Q2" in r_state.events["ms-evt-1"]["body"]["content"]
+                                        return "merged_pushed_and_rolled_back=ok"
+
+                                    def rec_4() -> str:
+                                        # Same-field conflict on e2 (both remote and local changed location) MUST STOP safely
+                                        writes_before = r_state.patch_count
+                                        c5.patch(f"/api/events/{r_box['id2']}", json={"location": "Phòng Local A"})
+                                        r_state.events["ms-tokyo-1"]["location"] = {"displayName": "Phòng Remote B"}
+                                        r_state.events["ms-tokyo-1"]["@odata.etag"] = 'W/"ms-tokyo-v2"'
+
+                                        prev = c5.post(
+                                            "/api/integrations/push/reconcile",
+                                            json={
+                                                "event_id": r_box["id2"],
+                                                "resolution": "preview",
+                                                "bearer_token": "eyJ.RECONCILE_SECRET_77",
+                                            },
+                                        ).json()
+                                        assert prev["status"] == "CONFLICT_STOPPED"
+                                        assert "location" in prev["conflicting_fields"]
+
+                                        attempt = c5.post(
+                                            "/api/integrations/push/reconcile",
+                                            json={
+                                                "event_id": r_box["id2"],
+                                                "resolution": "merge_and_push",
+                                                "allow_write": True,
+                                                "confirm_merge": True,
+                                                "bearer_token": "eyJ.RECONCILE_SECRET_77",
+                                            },
+                                        ).json()
+                                        assert attempt["status"] == "CONFLICT_STOPPED"
+                                        assert r_state.patch_count == writes_before
+                                        assert r_state.events["ms-tokyo-1"]["location"]["displayName"] == "Phòng Remote B"
+                                        return "same_field_conflict_blocked_0_writes=ok"
+
+                                    def rec_5() -> str:
+                                        # accept_remote creates a reviewable local Proposal (never auto-mutates) -> apply -> Undo
+                                        acc = c5.post(
+                                            "/api/integrations/push/reconcile",
+                                            json={
+                                                "event_id": r_box["id2"],
+                                                "resolution": "accept_remote",
+                                                "bearer_token": "eyJ.RECONCILE_SECRET_77",
+                                            },
+                                        ).json()
+                                        assert acc["status"] == "ACCEPTED_REMOTE_PROPOSAL"
+                                        assert acc["proposal_id"] is not None
+                                        # Local event still unchanged until user approves!
+                                        before_apply = next(
+                                            e for e in c5.get("/api/events").json() if e["id"] == r_box["id2"]
+                                        )
+                                        assert before_apply["location"] == "Phòng Local A"
+
+                                        ap = c5.post(
+                                            "/api/proposals/apply",
+                                            json={"proposal_id": acc["proposal_id"]},
+                                        ).json()
+                                        assert ap["status"] == "APPLIED"
+                                        after_apply = next(
+                                            e for e in c5.get("/api/events").json() if e["id"] == r_box["id2"]
+                                        )
+                                        assert after_apply["location"] == "Phòng Remote B"
+
+                                        # Undo restores local value cleanly
+                                        und = c5.post(
+                                            "/api/revisions/undo",
+                                            json={"revision_id": ap["revision_id"]},
+                                        ).json()
+                                        assert und["status"] == "UNDONE"
+                                        after_undo = next(
+                                            e for e in c5.get("/api/events").json() if e["id"] == r_box["id2"]
+                                        )
+                                        assert after_undo["location"] == "Phòng Local A"
+                                        return "accept_remote_proposal_apply_undo=ok"
+
+                                    def rec_6() -> str:
+                                        # Remote deleted event stops safely & zero PII/tokens in API logs
+                                        r_state.events.pop("ms-tokyo-1", None)
+                                        del_res = c5.post(
+                                            "/api/integrations/push/reconcile",
+                                            json={
+                                                "event_id": r_box["id2"],
+                                                "resolution": "preview",
+                                                "bearer_token": "eyJ.RECONCILE_SECRET_77",
+                                            },
+                                        ).json()
+                                        assert del_res["status"] == "REMOTE_DELETED"
+                                        # Local event still preserved
+                                        assert any(e["id"] == r_box["id2"] for e in c5.get("/api/events").json())
+                                        joined_logs = "\n".join(log_records)
+                                        assert "RECONCILE_SECRET_77" not in joined_logs
+                                        assert "Quán Hợp Nhất 3W" not in joined_logs
+                                        assert "ngân sách Q2" not in joined_logs
+                                        return "remote_deleted_safe_stop_and_zero_pii=ok"
+
+                                    for n, f in [
+                                        ("reconcile_3way_disjoint_preview", rec_1),
+                                        ("reconcile_3way_dryrun_and_guardrails", rec_2),
+                                        ("reconcile_3way_merge_push_and_rollback", rec_3),
+                                        ("reconcile_3way_same_field_conflict_stop", rec_4),
+                                        ("reconcile_3way_accept_remote_proposal_undo", rec_5),
+                                        ("reconcile_3way_remote_deleted_and_zero_pii", rec_6),
+                                    ]:
+                                        results.append(_run_check(n, f))
+                            finally:
+                                r_srv.shutdown()
+                                r_srv.server_close()
                     finally:
                         q_srv.shutdown()
                         q_srv.server_close()
