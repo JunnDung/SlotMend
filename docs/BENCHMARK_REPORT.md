@@ -87,4 +87,18 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
   - Ảnh 3 (giờ mơ hồ `7 giờ`): trích xuất đủ ý → SlotMend trả đúng `NEEDS_CLARIFICATION` (`demo-design-review@slotmend.local`, 6.8s).
 - **Kết luận:** Tính năng OCR ảnh cục bộ hoạt động thực tế với mô hình sẵn có, có giá trị rõ rệt cho luồng chụp màn hình điện thoại; giữ cơ chế **tùy chọn + người dùng kiểm tra lại văn bản trước khi phân tích** và báo hướng dẫn rõ khi Ollama chưa chạy.
 
+## 8. Thử nghiệm có kiểm chứng #3 (`exp/llm-fewshot-extraction`) — Few-shot JSON phẳng trên `qwen3:1.7b`
+
+- **Giả thuyết:** Chuyển prompt Ollama từ schema lồng nhau zero-shot sang JSON phẳng mặc định `null` kèm 4 ví dụ tiếng Việt ngắn sẽ giảm ảo giác trường mặc định và tăng độ chính xác.
+- **Kết quả đo trên tập `eval` độc lập (30 hội thoại):**
+
+| Cấu hình (`qwen3:1.7b`) | Chọn sai cuộc hẹn | Đổi sai trường | Hỏi đúng lúc | Ca đủ thông tin giải quyết | Độ trễ TB |
+|---|---:|---:|---:|---:|---:|
+| Zero-shot nested JSON (M2) | 1/29 | 16/17 | 5/11 | 4/19 | 1692.77 ms |
+| Few-shot flat JSON (mới) | **0/28** | 16/20 | **7/11** | **7/19** | **1201.96 ms** |
+| `rules_engine` (Mặc định) | **0/28** | **0/16** | **11/11** | **19/19** | **0.31 ms** |
+
+- **Quyết định:** Giữ prompt few-shot phẳng cho chế độ **Ollama tùy chọn** vì cải thiện rõ mọi chỉ số so với zero-shot (+3 ca giải quyết, +2 ca hỏi đúng lúc, nhanh hơn 29%); **không đổi chế độ mặc định** vì `qwen3:1.7b` vẫn thua xa `rules_engine` (`7/19` so với `19/19`).
+
+
 
