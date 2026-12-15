@@ -312,6 +312,20 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Khớp đề xuất đầu cuối SlotMend (`PROPOSE_UPDATE`/`CANCEL`/`CLARIFICATION`) | `3/8` (37.5%) | **`8/8` (100.0%)** |
 | Hỗ trợ OCR đa nền tảng khi thiếu Ollama (Linux/macOS/Windows) | Chỉ có Windows WinRT | **Thêm tầng 2 `Tesseract (vie+eng)` kèm thông báo fallback tiếng Việt rõ ràng khi chưa cài** |
 
+## 26. Cải tiến hậu-1.0 #24 (`feat/v5-multistep-negation-nlp-benchmark`) — Bộ đo `v5_multistep` (24 hội thoại đổi nhiều bước, phủ định cục bộ, câu điều kiện & phản đề xuất) + báo cáo Accuracy / Macro-F1
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_benchmark --dataset benchmarks/dataset_v5_multistep.json --split all` và `pytest tests/test_v5_multistep_nlp.py`.
+- **Kết quả đo trước → sau trên `v5_multistep` (24 hội thoại thuộc 8 họ kịch bản mới) và kiểm tra không tụt lùi trên toàn bộ 150 hội thoại (6 tập đo):**
+
+| Chỉ số (`v5_multistep`, 24 hội thoại) | `last_message_baseline` | `rules_engine` Trước (`93274e8`) | `rules_engine` Sau (`feat/v5-multistep-negation-nlp-benchmark`) |
+|---|---:|---:|---:|
+| Chọn sai cuộc hẹn (`wrong_event`) | 6/24 | 0/24 | **0/24** |
+| Đổi sai trường (`wrong_field`) | 3/13 | 11/19 | **0/13** |
+| Hỏi đúng lúc (`timely_ask` — câu điều kiện `nếu...thì`, phản đề xuất, mâu thuẫn 2 người) | 7/7 | 1/7 | **7/7 (100%)** |
+| Ca đủ thông tin được giải quyết (`resolved`) | 14/17 | 11/17 | **17/17 (100%)** |
+| Độ chính xác phân loại (`outcome_accuracy`) / `outcome_macro_f1` | `0.875` / `0.920` | `0.708` / `0.625` | **`1.000` / `1.000` (`0.58 ms`/ca)** |
+| Tổng 6 bộ benchmark tiếng Việt (`dev` 30 + `eval` 30 + `v2` 18 + `v3` 24 + `v4` 24 + `v5` 24) | — | 138/150 | **`150/150` (100%, 0 hồi quy)** |
+
 
 
 

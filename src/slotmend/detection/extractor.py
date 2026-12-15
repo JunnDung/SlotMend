@@ -92,8 +92,9 @@ ONLINE_PLATFORM_RE = re.compile(
 )
 
 TIME_DELTA_DELAY_RE = re.compile(
+    r"(?:(?:lùi|lũi|lui)\s*(?:[^\d,.;!?]{1,40}?\s+)?(?:lại|lai|thêm|them)\s*|"
     r"(?:lùi|lũi|lui|trễ|tre|muộn|muon|dời\s*(?:trễ|muộn|lại)|doi\s*(?:tre|muon|lai))\s*"
-    r"(?:(?:lại|lai|thêm|them|hơn|hon|sau)\s*)?(\d{1,3})\s*(phút|phut|p\b|tiếng|tieng|giờ|gio|h\b)",
+    r"(?:(?:lại|lai|thêm|them|hơn|hon|sau)\s*)?)(\d{1,3})\s*(phút|phut|p\b|tiếng|tieng|giờ|gio|h\b)",
     re.IGNORECASE,
 )
 
@@ -108,14 +109,26 @@ LOCATION_PATTERNS: list[re.Pattern[str]] = [
         r"(?:(?:đổi|doi)\s*(?:quán|quan|địa\s*điểm|dia\s*diem|chỗ|chổ|cho|phòng|phong)?\s*(?:sang|qua|thành|thanh|về|ve)|"
         r"(?:chuyển|chuyen)\s*(?:quán|quan|địa\s*điểm|dia\s*diem|chỗ|chổ|cho|phòng|phong)?\s*(?:sang|qua|về|ve)|"
         r"(?:dời|zời|doi)\s*(?:quán|quan|địa\s*điểm|dia\s*diem|chỗ|chổ|cho|phòng|phong)\s*(?:sang|qua|về|ve)|"
-        r"qua\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|sảnh|sanh|cơ\s*sở)|"
-        r"sang\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|sảnh|sanh|cơ\s*sở)|"
+        r"(?:quay\s*lại|quay\s*lai|trở\s*lại|tro\s*lai|về\s*lại|ve\s*lai)\s+|"
+        r"(?:qua|sang)\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|sảnh|sanh|cơ\s*sở)|"
+        r"(?:\d{1,2}\s*(?::|h|g|\/)\s*\d{0,2}\s*(?:trưa|sáng|chiều|tối)?\s*(?:ngày\s*\d{1,2}/\d{1,2})?\s+)(?:ở|tại|tai)\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|sảnh|sanh|cơ\s*sở)|"
         r"(?:gặp|gap)\s*(?:nhau\s*)?(?:ở|tại|tai)|(?:họp|hop)\s*(?:ở|tại|tai)|(?:ăn|an)\s*(?:ở|tại|tai)|"
         r"(?:địa\s*điểm|dia\s*diem)\s*(?:mới\s*|moi\s*)?(?:là|la|:))\s*"
         r"([^.,;!?\n]+)",
         re.IGNORECASE,
     ),
 ]
+
+CONDITIONAL_RE = re.compile(
+    r"\b(?:(?:nếu|neu|lỡ|lo|nhỡ|nho)\s+[^,.;!?]{1,50}?\s+(?:thì|thi)\b|"
+    r"chưa\s*quyết\s*định|chua\s*quyet\s*dinh|để\s*mai\s*báo\s*lại|de\s*mai\s*bao\s*lai)",
+    re.IGNORECASE,
+)
+
+CONTRADICTION_PREFIX_RE = re.compile(
+    r"^\s*(?:[A-Za-zÀ-ỹ0-9_.\- ]{1,24}:\s*)?(?:không|ko|khong|khoan|đâu\s*có|sai\s*rồi|nhầm\s*rồi)\b",
+    re.IGNORECASE,
+)
 
 TENTATIVE_MARKERS = (
     "?",
@@ -245,7 +258,7 @@ DATE_SHIFT_TRIGGER_RE = re.compile(
 )
 
 LOCATION_TAIL_CLEAN_RE = re.compile(
-    r"\s*(?:\b(?:nhé|nhe|nha|nhá|đi|di|hen|ha|ạ|nhỉ|nha mọi người|mọi người|moi nguoi|mn|"
+    r"\s*(?:\b(?:nhé|nhe|nha|nhá|đi|di|hen|ha|ạ|nhỉ|thôi|thoi|như\s*cũ|nhu\s*cu|như\s*lịch\s*cũ|nha mọi người|mọi người|moi nguoi|mn|"
     r"mới đúng|moi dung|được không|duoc khong|được ko|duoc ko|đc ko|dc ko|đc k|dc k|có được không|thấy sao|nghĩ sao|"
     r"cho tiện|cho gần|cho mát|cho rộng|lúc\s+\d.*|luc\s+\d.*|vào\s+lúc.*|vào\s+thứ.*|"
     r"nhưng.*|nhung.*|còn\s+giờ.*|nhớ\s+rời.*|và\s+nhắc.*|va\s+nhac.*|nhắc\s+(?:trước|trc).*|rời\s+nhà.*))$",
@@ -309,7 +322,9 @@ def _is_tentative(text: str) -> bool:
     low = text.lower()
     if "?" in low:
         return True
-    # If turn strongly asserts "chốt"/"chot" without question mark, treat as confirmed
+    if CONDITIONAL_RE.search(text):
+        return True
+    # If turn strongly asserts "chốt"/"chot" without question mark/conditional, treat as confirmed
     if re.search(r"\b(?:chốt|chot|xác nhận|đã đặt|quyết định)\b", low):
         return False
     return any(marker in low for marker in TENTATIVE_MARKERS)
@@ -481,13 +496,13 @@ def _extract_location_from_turn(text: str) -> str | None:
         if "zoom" in low:
             return "Zoom"
         return plat
+    last_candidate: str | None = None
     for pat in LOCATION_PATTERNS:
-        m = pat.search(text)
-        if m:
+        for m in pat.finditer(text):
             candidate = _clean_location(m.group(1))
             if candidate:
-                return candidate
-    return None
+                last_candidate = candidate
+    return last_candidate
 
 
 def _detect_source_timezone(text: str) -> tuple[str | None, str | None]:
@@ -630,7 +645,9 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
         # Skip pure rejection turns ("20h mình kẹt rồi", "t7 mình bận rồi") that propose no alternative
         if (
             REJECTION_TURN_RE.search(text)
-            and not re.search(r"\b(?:đổi|dời|zời|chuyển|giữ|sang|qua|lùi|đẩy|hủy|huỷ|cancel)\b", text, re.IGNORECASE)
+            and "?" not in text
+            and len(_parse_times_in_text(text)) < 2
+            and not re.search(r"\b(?:đổi|dời|zời|chuyển|giữ|sang|qua|lùi|đẩy|hủy|huỷ|cancel|hay)\b", text, re.IGNORECASE)
         ):
             continue
 
@@ -812,64 +829,68 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
                     tentative_times.append(et)
                     turn_added_tentative.append("time")
 
-        # 6. Date changes (distinguish "từ thứ Sáu sang thứ Bảy" vs just mentioning "tối thứ Sáu")
-        date_shift = DATE_SHIFT_TRIGGER_RE.search(text)
-        if date_shift:
-            target_seg = date_shift.group(1)
-            ed = _parse_date_in_segment(target_seg)
-            if ed is not None:
-                ed.confirmed = confirmed
-                ed.evidence = ev
-                if confirmed:
-                    confirmed_dates.append(ed)
-                else:
-                    tentative_dates.append(ed)
-                    turn_added_tentative.append("date")
+        # 6. Date changes (scan all shifts in turn and prefer the LAST valid target date, e.g. "định dời thứ Bảy, chốt về Chủ Nhật")
+        last_date_shift: ExtractedDate | None = None
+        for m_ds in DATE_SHIFT_TRIGGER_RE.finditer(text):
+            cand_ed = _parse_date_in_segment(m_ds.group(1))
+            if cand_ed is not None:
+                last_date_shift = cand_ed
+        if last_date_shift is not None:
+            last_date_shift.confirmed = confirmed
+            last_date_shift.evidence = ev
+            if confirmed:
+                confirmed_dates.append(last_date_shift)
+            else:
+                tentative_dates.append(last_date_shift)
+                turn_added_tentative.append("date")
         else:
-            # Check if turn says "sang thứ Bảy" / "qua chủ nhật" / "dời sang ngày 20/12"
-            m_target_date = re.search(
-                r"(?:sang|qua|đến|tới|vào|thành|dời|zời)\s+([^,.;!?]+)", text, re.IGNORECASE
-            )
-            if m_target_date:
-                ed = _parse_date_in_segment(m_target_date.group(1))
-                if ed is not None:
-                    # Guard: if sentence is "tối thứ Sáu giữ 19h đổi quán...", "thứ Sáu" is context not a shift
-                    is_explicit_date_shift = bool(
-                        re.search(
-                            r"\b(?:dời|zời|chuyển|chuyen|"
-                            r"(?:đổi|doi)\s*(?:ngày|ngay|sang|qua|lịch|lich|buổi|buoi|cuộc\s*họp|cuoc\s*hop|hẹn|hen|kèo|keo)|"
-                            r"lùi|lui|đẩy|day)\b",
-                            text,
-                            re.IGNORECASE,
-                        )
-                    ) or (
-                        ed.kind == "weekday"
-                        and extraction.referenced_weekday is not None
-                        and ed.weekday != extraction.referenced_weekday
-                    ) or (ed.kind in ("explicit", "relative_days"))
-                    if is_explicit_date_shift:
-                        ed.confirmed = confirmed
-                        ed.evidence = ev
-                        if confirmed:
-                            confirmed_dates.append(ed)
-                        else:
-                            tentative_dates.append(ed)
-                            turn_added_tentative.append("date")
-            elif re.search(r"\b(?:giữ\s*(?:nguyên\s*)?ngày|vẫn\s*(?:ngày|thứ))\b", text, re.IGNORECASE):
-                ed = _parse_date_in_segment(text)
-                if ed is not None:
-                    ed.is_keep = True
+            # Check if turn says "sang thứ Bảy" / "qua chủ nhật" / "về Chủ Nhật" / "dời sang ngày 20/12"
+            last_target_ed: ExtractedDate | None = None
+            for m_target_date in re.finditer(
+                r"(?:sang|qua|về|ve|đến|tới|vào|thành|dời|zời)\s+([^,.;!?]+)", text, re.IGNORECASE
+            ):
+                cand_ed = _parse_date_in_segment(m_target_date.group(1))
+                if cand_ed is not None:
+                    last_target_ed = cand_ed
+            if last_target_ed is not None:
+                ed = last_target_ed
+                # Guard: if sentence is "tối thứ Sáu giữ 19h đổi quán...", "thứ Sáu" is context not a shift
+                is_explicit_date_shift = bool(
+                    re.search(
+                        r"\b(?:dời|zời|chuyển|chuyen|"
+                        r"(?:đổi|doi)\s*(?:ngày|ngay|sang|qua|lịch|lich|buổi|buoi|cuộc\s*họp|cuoc\s*hop|hẹn|hen|kèo|keo)|"
+                        r"chốt\s*về|chot\s*ve|lùi|lui|đẩy|day)\b",
+                        text,
+                        re.IGNORECASE,
+                    )
+                ) or (
+                    ed.kind == "weekday"
+                    and extraction.referenced_weekday is not None
+                    and ed.weekday != extraction.referenced_weekday
+                ) or (ed.kind in ("explicit", "relative_days"))
+                if is_explicit_date_shift:
                     ed.confirmed = confirmed
                     ed.evidence = ev
                     if confirmed:
                         confirmed_dates.append(ed)
+                    else:
+                        tentative_dates.append(ed)
+                        turn_added_tentative.append("date")
+            elif re.search(r"\b(?:giữ\s*(?:nguyên\s*)?ngày|vẫn\s*(?:ngày|thứ))\b", text, re.IGNORECASE):
+                keep_ed = _parse_date_in_segment(text)
+                if keep_ed is not None:
+                    keep_ed.is_keep = True
+                    keep_ed.confirmed = confirmed
+                    keep_ed.evidence = ev
+                    if confirmed:
+                        confirmed_dates.append(keep_ed)
             elif tentative_dates and not _has_confirm_signal(text):
                 # Counter-proposal date from another speaker (e.g. "Chủ Nhật mới rảnh được")
-                ed = _parse_date_in_segment(text)
-                if ed is not None:
-                    ed.confirmed = False
-                    ed.evidence = ev
-                    tentative_dates.append(ed)
+                counter_ed = _parse_date_in_segment(text)
+                if counter_ed is not None:
+                    counter_ed.confirmed = False
+                    counter_ed.evidence = ev
+                    tentative_dates.append(counter_ed)
                     turn_added_tentative.append("date")
 
         # 7. Location changes or explicit KEEP location
@@ -938,9 +959,12 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
         )
         extraction.conflict_evidence = [e for e in (l1.evidence, l2.evidence) if e is not None]
 
-    # Case B: two different speakers make conflicting statements without explicit "chốt"/"ok" marker on the last one
+    # Case B: two different speakers make conflicting statements without consensus
     if extraction.conflict_question is None and len(confirmed_times) >= 2:
         t_prev, t_last = confirmed_times[-2], confirmed_times[-1]
+        is_direct_contradiction = bool(
+            t_last.evidence and CONTRADICTION_PREFIX_RE.search(t_last.evidence.quote)
+        )
         if (
             (t_prev.hour, t_prev.minute) != (t_last.hour, t_last.minute)
             and t_prev.evidence
@@ -949,13 +973,44 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
             and t_last.evidence.speaker
             and t_prev.evidence.speaker != t_last.evidence.speaker
             and not t_last.is_keep
-            and not _has_confirm_signal(t_last.evidence.quote)
+            and (is_direct_contradiction or not _has_confirm_signal(t_last.evidence.quote))
         ):
             extraction.conflict_question = (
                 f"{t_prev.evidence.speaker} nói {t_prev.raw_phrase} còn {t_last.evidence.speaker} "
                 f"nói {t_last.raw_phrase}, chưa thấy xác nhận chung. Bạn muốn chốt giờ nào?"
             )
             extraction.conflict_evidence = [t_prev.evidence, t_last.evidence]
+
+    # Case C: a LATER tentative counter-proposal challenges an earlier confirmed time or venue without resolution
+    if extraction.conflict_question is None and confirmed_times and tentative_times:
+        t_conf = confirmed_times[-1]
+        t_chal = tentative_times[-1]
+        if (
+            t_conf.evidence
+            and t_chal.evidence
+            and t_chal.evidence.turn_index > t_conf.evidence.turn_index
+            and (t_conf.hour, t_conf.minute) != (t_chal.hour, t_chal.minute)
+        ):
+            extraction.conflict_question = (
+                f"Có đề xuất đổi ý sau tin chốt ({t_conf.raw_phrase} so với {t_chal.raw_phrase}) "
+                "nhưng chưa có xác nhận cuối. Bạn muốn chốt giờ nào?"
+            )
+            extraction.conflict_evidence = [t_conf.evidence, t_chal.evidence]
+
+    if extraction.conflict_question is None and confirmed_locs and tentative_locs:
+        l_conf = confirmed_locs[-1]
+        l_chal = tentative_locs[-1]
+        if (
+            l_conf.evidence
+            and l_chal.evidence
+            and l_chal.evidence.turn_index > l_conf.evidence.turn_index
+            and _strip_accents(l_conf.value) != _strip_accents(l_chal.value)
+        ):
+            extraction.conflict_question = (
+                f"Có đề xuất địa điểm khác sau đó ('{l_conf.value}' so với '{l_chal.value}') "
+                "nhưng chưa có xác nhận cuối. Bạn muốn chọn địa điểm nào?"
+            )
+            extraction.conflict_evidence = [l_conf.evidence, l_chal.evidence]
 
     if extraction.conflict_question is None and len(confirmed_locs) >= 2:
         l_prev, l_last = confirmed_locs[-2], confirmed_locs[-1]
@@ -985,7 +1040,21 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
             extraction.ambiguous_time_phrase = extraction.time_intent.raw_phrase
             extraction.ambiguous_time_evidence = extraction.time_intent.evidence
     elif confirmed_deltas:
-        extraction.time_delta_intent = confirmed_deltas[-1]
+        final_delta = confirmed_deltas[-1]
+        if (
+            len(confirmed_deltas) >= 2
+            and final_delta.evidence is not None
+            and re.search(r"\b(?:thêm|them|nữa|nua)\b", final_delta.evidence.quote, re.IGNORECASE)
+        ):
+            total_mins = sum(d.delta_minutes for d in confirmed_deltas)
+            extraction.time_delta_intent = ExtractedTimeDelta(
+                delta_minutes=total_mins,
+                raw_phrase=" + ".join(d.raw_phrase for d in confirmed_deltas),
+                confirmed=True,
+                evidence=final_delta.evidence,
+            )
+        else:
+            extraction.time_delta_intent = final_delta
     if confirmed_end_times:
         extraction.end_time_intent = confirmed_end_times[-1]
     if confirmed_durations:

@@ -35,10 +35,29 @@ class EngineMetrics:
     sufficient_resolved_num: int = 0
     sufficient_resolved_den: int = 0
     total_latency_ms: float = 0.0
+    outcome_pairs: list[tuple[str, str]] = field(default_factory=list)
     failures: list[dict[str, Any]] = field(default_factory=list)
+
+    def _compute_outcome_scores(self) -> tuple[float, float]:
+        if not self.outcome_pairs:
+            return 0.0, 0.0
+        correct = sum(1 for exp, got in self.outcome_pairs if exp == got)
+        acc = round(correct / len(self.outcome_pairs), 4)
+        labels = sorted({lbl for pair in self.outcome_pairs for lbl in pair})
+        f1s: list[float] = []
+        for lbl in labels:
+            tp = sum(1 for exp, got in self.outcome_pairs if exp == lbl and got == lbl)
+            fp = sum(1 for exp, got in self.outcome_pairs if exp != lbl and got == lbl)
+            fn = sum(1 for exp, got in self.outcome_pairs if exp == lbl and got != lbl)
+            prec = tp / (tp + fp) if (tp + fp) else 0.0
+            rec = tp / (tp + fn) if (tp + fn) else 0.0
+            f1s.append((2 * prec * rec / (prec + rec)) if (prec + rec) else 0.0)
+        macro_f1 = round(sum(f1s) / len(f1s), 4) if f1s else 0.0
+        return acc, macro_f1
 
     def as_dict(self) -> dict[str, Any]:
         avg_ms = round(self.total_latency_ms / self.total, 2) if self.total else 0.0
+        acc, macro_f1 = self._compute_outcome_scores()
         return {
             "engine": self.engine,
             "split": self.split,
@@ -47,6 +66,8 @@ class EngineMetrics:
             "wrong_field_changed": f"{self.wrong_field_num}/{self.wrong_field_den}",
             "timely_clarification": f"{self.timely_ask_num}/{self.timely_ask_den}",
             "sufficient_info_resolved": f"{self.sufficient_resolved_num}/{self.sufficient_resolved_den}",
+            "outcome_accuracy": acc,
+            "outcome_macro_f1": macro_f1,
             "avg_latency_ms": avg_ms,
             "human_time_vs_manual": "Chưa đo (chưa có thử nghiệm người dùng thật)",
             "failure_count": len(self.failures),
@@ -149,6 +170,7 @@ def evaluate_engine(
         exp_uid = exp["target_uid"]
         should_ask = bool(exp["should_ask"])
         sufficient_info = bool(exp["sufficient_info"])
+        metrics.outcome_pairs.append((exp_outcome, prop.outcome.value))
 
         case_errors: list[str] = []
 
@@ -263,6 +285,8 @@ def main(argv: list[str] | None = None) -> int:
             f"wrong_field={d['wrong_field_changed']:6s} | "
             f"timely_ask={d['timely_clarification']:6s} | "
             f"resolved={d['sufficient_info_resolved']:6s} | "
+            f"acc={d['outcome_accuracy']:.3f} | "
+            f"f1={d['outcome_macro_f1']:.3f} | "
             f"avg_ms={d['avg_latency_ms']}"
         )
 
