@@ -276,6 +276,15 @@ class Proposal(BaseModel):
     warnings: list[str] = Field(default_factory=list)
 
 
+class MultiEventAnalysisResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    is_multi_event: bool = False
+    event_count: int = 0
+    proposals: list[Proposal] = Field(default_factory=list)
+    message: str = ""
+
+
 class ApplyProposalRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
