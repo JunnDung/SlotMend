@@ -159,6 +159,21 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | `dev` + `eval` + `v2_hard` + `v3_hard` (102 ca) | 0 lỗi | **0 lỗi** (0 tụt lùi) |
 | **`v4_slang` (24 ca mới)** | wrong_event 0/23 · wrong_field 13/20 · timely_ask 4/5 · resolved 7/19 | **wrong_event 0/23 · wrong_field 0/18 · timely_ask 5/5 · resolved 19/19** (`0.47 ms`) |
 
+## 14. Cải tiến hậu-1.0 #11 (`feat/offline-winrt-ocr-and-benchmark`) — OCR cục bộ hai tầng (Ollama Vision smart-retry + Windows WinRT OCR không cần tải mô hình)
+
+- **Thay đổi:**
+  1. Thêm `smart retry` cho `qwen3-vl:2b` khi mô hình nhánh thinking trả về rỗng.
+  2. Thêm tầng dự phòng **Windows WinRT `OcrEngine` cục bộ 100%** (không cần cài Ollama/tải mô hình, tự nối dòng bị ngắt trong bong bóng chat, xóa tệp tạm ngay trong `finally`).
+  3. Mở rộng chuẩn hóa lỗi nhận dạng dấu OCR tiếng Việt (`lũi` → `lùi`).
+- **Đo so sánh trên 8 ảnh chụp hội thoại tiếng Việt giả lập (0 ảnh thật):**
+
+| Chế độ OCR cục bộ | Tỷ lệ trích xuất được văn bản (`ok=True`) | Tỷ lệ khớp đề xuất SlotMend đầu cuối | Độ trễ TB / ảnh |
+|---|---:|---:|---:|
+| `qwen3-vl:2b` cũ (không retry, không fallback) | 2/3 (67%) | 2/3 (67%) | ~7,650 ms |
+| **`windows_winrt_ocr` (0 MB tải thêm, gói `en-US`)** | **8/8 (100%)** | 4/8 (50%) | **505 ms** |
+| **`auto` (`qwen3-vl:2b` retry + WinRT fallback)** | **8/8 (100%)** | **6/8 (75%)** *(7/8 sau chuẩn hóa `lũi`)* | 13,248 ms |
+
+
 
 
 

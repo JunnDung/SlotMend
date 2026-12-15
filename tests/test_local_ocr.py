@@ -12,6 +12,7 @@ from slotmend.api.app import create_app
 from slotmend.ocr.vision_ocr import (
     DEFAULT_OLLAMA_URL,
     _clean_ocr_text,
+    _merge_wrapped_chat_lines,
     get_ocr_config,
     validate_image_bytes,
 )
@@ -41,6 +42,13 @@ def test_clean_ocr_text_strips_think_and_fences() -> None:
     assert _clean_ocr_text(raw) == "Minh: Giữ 19h nhé\nLan: Ok chốt nha"
 
 
+def test_merge_wrapped_chat_lines_rejoins_bubbles() -> None:
+    lines = ["Minh: Tối thứ Sáu ăn tối", "đổi sang Quán Bếp Xanh nhé.", "Lan: Ok chốt nha"]
+    assert _merge_wrapped_chat_lines(lines) == (
+        "Minh: Tối thứ Sáu ăn tối đổi sang Quán Bếp Xanh nhé.\nLan: Ok chốt nha"
+    )
+
+
 def test_ocr_endpoint_handles_unreachable_ollama_and_logs_no_chat(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -51,7 +59,7 @@ def test_ocr_endpoint_handles_unreachable_ollama_and_logs_no_chat(
 
     with caplog.at_level(logging.INFO, logger="slotmend.api"):
         resp = client.post(
-            "/api/ocr/extract-chat",
+            "/api/ocr/extract-chat?engine=ollama",
             files={"file": ("secret_chat_name.png", TINY_PNG, "image/png")},
         )
     assert resp.status_code == 200
