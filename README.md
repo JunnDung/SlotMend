@@ -80,7 +80,7 @@ Mở trình duyệt tại `http://127.0.0.1:8000` và bấm **Nạp dữ liệu 
 ## Đóng gói & cài đặt độc lập trên Windows (không cần Python, không cần quyền Admin)
 
 ```powershell
-# Đóng gói bản portable khởi động nhanh (21.61 MB zip kèm AES-256-GCM, khởi động lạnh trung vị 1.63s, 0 giải nén ổ C:)
+# Đóng gói bản portable khởi động nhanh (19.98 MB zip kèm AES-256-GCM, khởi động lạnh ~1.15–1.28s, 0 giải nén ổ C:)
 .\scripts\build-windows-exe.ps1 -Mode onedir
 
 # Cài vào %LOCALAPPDATA%\SlotMend + Start Menu + Add/Remove Programs (không cần Admin)
@@ -91,6 +91,18 @@ Mở trình duyệt tại `http://127.0.0.1:8000` và bấm **Nạp dữ liệu 
 
 # Gỡ cài đặt an toàn (mặc định GIỮ NGUYÊN dữ liệu lịch tại %LOCALAPPDATA%\SlotMendData):
 .\scripts\uninstall-windows-portable.ps1
+```
+
+## Bộ lệnh CLI ngoại tuyến (không cần bật web server, hỗ trợ `--json`)
+
+```powershell
+slotmend doctor --json                                         # Kiểm tra toàn vẹn SQLite, schema, OCR offline
+slotmend import lich.ics --source-calendar work                # Nhập .ics / .csv / .json gắn nhãn nguồn lịch
+slotmend search "an toi" --conflicts-only                      # Tìm tiếng Việt không dấu, lọc xung đột
+slotmend stats --json                                          # Thống kê lịch cục bộ & xung đột liên lịch
+slotmend analyze --text "Minh: Đổi sang 15h30 nhé" --batch     # Xem trước đề xuất (mặc định chỉ đọc; lưu cần --apply --yes)
+slotmend export ban-sao.csv --format csv                       # Xuất bản sao .ics / .csv (UTF-8 BOM) / .json
+slotmend backup export backup.smbak                            # Sao lưu mã hóa AES-256-GCM (mật khẩu qua env/prompt)
 ```
 
 ![Giao diện duyệt Đổi/Giữ/Cần hỏi của SlotMend (dữ liệu giả lập)](docs/assets/01-review-keep-vs-change.png)

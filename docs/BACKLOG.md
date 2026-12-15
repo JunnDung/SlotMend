@@ -76,8 +76,16 @@
     - Hỗ trợ nhắc việc tự nhiên (`nửa tiếng`, `1 tiếng rưỡi`, `1h15`), xóa/tắt nhắc tương đối giữ nguyên nhắc cố định, chặn nhắc thăm dò chưa chốt, đổi giờ tuyệt đối nối tiếp dịch giờ tương đối & cộng dồn nhiều bước không đếm lặp echo; nâng `v6_long_threads` từ `acc 0.625 / F1 0.343 / resolved 9/20` lên **`acc 1.000 / F1 1.000 / resolved 20/20 / timely_ask 4/4`**, tổng **6 tập đo: `174/174 (100%)`**.
 37. **[ĐÃ XONG] Hàng đợi đồng bộ lịch ngoài nhiều sự kiện (`queue/preview`, `queue/push`, `queue/rollback`), schema `v6`, nạp `token_file` & bảo vệ HTTPS (`4d6611e`):**
     - Mở rộng ma trận kiểm định 3 nhà cung cấp mock cục bộ từ `21/21` lên **`28/28 (100%)`**, hỗ trợ xem diff đa sự kiện, Batch Dry-Run (`0` ghi), duyệt chọn lọc, cô lập `412` / `stop_on_conflict`, hoàn tác cả đợt bằng `batch_id`, chặn HTTP không mã hóa ngoài `localhost` và nạp token cục bộ `0` lộ log/SQLite.
-38. **[ĐÃ XONG] Tối ưu khởi động lạnh & dung lượng gói Windows (`19.95 MB`, `1.17s`, nhanh hơn `1.38×`) + Demo động GIF cục bộ (`docs/assets/slotmend-demo.gif`):**
+38. **[ĐÃ XONG] Tối ưu khởi động lạnh & dung lượng gói Windows (`19.95 MB`, `1.17s`, nhanh hơn `1.38×`) + Demo động GIF cục bộ (`docs/assets/slotmend-demo.gif`) (`87a2bcb`):**
     - Lazy-import `cryptography` & `httpx`, dò loopback TCP nhanh, `uvicorn(http="h11", ws="none")`, PyInstaller `optimize=1` & loại trừ module thừa giảm thời gian khởi động lạnh `slotmend.exe` từ **`1,610.8 ms → 1,166.3 ms`** và dung lượng zip từ **`21.65 MB → 19.95 MB`** với **`11/11` smoke PASS**; tạo ảnh động `docs/assets/slotmend-demo.gif` (6 khung hình, `615.7 KB`, 100% dữ liệu giả) nhúng trực tiếp vào `README.md` & `docs/WALKTHROUGH.md`.
+39. **[ĐÃ XONG] Đề xuất khung giờ trống thay thế khi xung đột (`RRULE`/`EXDATE`/`RECURRENCE-ID`/DST) & mẫu tin nhắn trả lời tiếng Việt (`7e997ae`):**
+    - Tự động gợi ý tới 3 khung giờ trống gần nhất không trùng lịch khác (`Proposal.alternative_slots`, `suggested_reply_vi`, `POST /api/calendar/free-slots`), đạt **`14/14 (100%, 0 chồng lấn)`**, `p50 = 2.47 ms` trên 50 sự kiện.
+40. **[ĐÃ XONG] Tách đa cuộc hẹn trong cùng 1 đoạn chat (`POST /api/proposals/analyze-batch`, bộ đo `v7_multi_event` `16/16`) & vá lỗi trích xuất địa điểm `20h tại Quán...` (`b2d0ed4`):**
+    - Nâng từ **`4/16 (0/12 đa sự kiện)`** lên **`16/16 (12/12 đa sự kiện + 4/4 chống tách nhầm đơn sự kiện, 2.28 ms/ca)`**, đưa tổng toàn bộ 7 tập đo tiếng Việt lên **`190/190 (100%)`**.
+41. **[ĐÃ XONG] Bộ 8 lệnh CLI ngoại tuyến đầy đủ (`import`, `list`, `search`, `stats`, `analyze`, `export`, `backup`, `doctor`) có `--json` & khóa an toàn `--yes` (`01ab201`):**
+    - Tải lười FastAPI/Uvicorn (`slotmend doctor --json` chạy lạnh `613.7 ms`, không nạp web stack), khóa `--apply` bắt buộc `--yes`, bảo mật mật khẩu `.smbak` qua biến môi trường/prompt, 0 telemetry.
+42. **[ĐÃ XONG] Giao diện Web cho Đề xuất giờ trống + Hàng đợi đồng bộ đa lịch, WCAG 2.1 AA `20/20`, Chrome E2E `9/9` & Kiểm định `.exe` `13/13`:**
+    - Hiện chip khung giờ trống + nút 1-nhấp sao chép tin nhắn trả lời dưới cảnh báo xung đột, nút xem/chạy thử Dry-Run hàng đợi nhiều lịch ngay trên giao diện; đạt **`20/20` WCAG AA**, **`9/9` Playwright E2E**, và **`13/13` smoke test trực tiếp trên `slotmend.exe`** (`19.98 MB`, gồm `slotmend.exe doctor --json`).
 
 ## Còn mở cho giai đoạn tiếp theo
 

@@ -659,6 +659,41 @@ input[type="date"],
   color: var(--danger-text);
 }
 
+.alert-free-slots {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #064e3b;
+}
+
+.free-slots-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.free-slot-chip {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #10b981;
+  color: #064e3b;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.reply-draft-box {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: #ffffff;
+  border: 1px solid #a7f3d0;
+  border-radius: 8px;
+  color: #0f172a;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
 .alert-ask {
   background: var(--ask-bg);
   border-color: var(--ask-border);

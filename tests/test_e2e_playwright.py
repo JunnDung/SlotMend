@@ -478,6 +478,48 @@ def test_e2e_reminders_panel_and_msgraph_diff_preview_push_ui(page: Page) -> Non
             "() => document.getElementById('status-toast').textContent.includes('hoàn tác an toàn')"
         )
         assert ms_state.events["ms-evt-1"]["location"]["displayName"] == "Quán Cũ Outlook"
+
+        # 6. Multi-event batch queue preview & zero-write Dry-Run directly on UI!
+        page.locator("#chat-textarea").fill("Minh: Ăn tối nhóm Outlook giữ 19h đổi sang Quán Hàng Đợi nhé.")
+        page.locator("#btn-analyze").click()
+        page.locator("#btn-apply").click()
+        page.wait_for_function(
+            "() => document.getElementById('event-list').textContent.includes('Quán Hàng Đợi')"
+        )
+        patches_before_q = ms_state.patch_count
+        page.locator("#btn-remote-queue-preview").click()
+        page.locator("#remote-queue-panel").wait_for(state="visible")
+        assert "1/3" in (page.locator("#remote-queue-summary").text_content() or "")
+        page.locator("#btn-remote-queue-dryrun").click()
+        page.wait_for_function(
+            "() => document.getElementById('status-toast').textContent.includes('Dry-Run cả đợt')"
+        )
+        assert ms_state.patch_count == patches_before_q
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+@pytest.mark.e2e
+def test_e2e_conflict_shows_free_slots_and_copy_reply_button(live_url: str, page: Page) -> None:
+    """E2E #9: Conflict warning renders nearest free-slot chips and 1-click Vietnamese reply copy."""
+    page.goto(live_url, wait_until="networkidle")
+    page.locator("#btn-load-demo").click()
+    page.locator("#event-list .event-item").first.wait_for(state="visible")
+
+    page.locator("#chat-textarea").fill(
+        "Minh: Chốt dời buổi Ăn tối nhóm sản phẩm sang thứ Sáu 20h30 nhé."
+    )
+    page.locator("#btn-analyze").click()
+    page.locator("#proposal-conflicts").wait_for(state="visible")
+    page.locator("#proposal-free-slots").wait_for(state="visible")
+
+    chips = page.locator("#proposal-free-slots .free-slot-chip")
+    assert chips.count() >= 2
+    reply_text = page.locator("#conflict-reply-preview").text_content() or ""
+    assert "Gọi điện đối tác kỹ thuật" in reply_text
+
+    page.locator("#btn-copy-conflict-reply").click()
+    page.wait_for_function(
+        "() => document.getElementById('status-toast').textContent.includes('khung giờ trống')"
+    )
