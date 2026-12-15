@@ -30,9 +30,9 @@
       <div class="panel-header">
         <h2 id="calendar-heading">1. Bản lịch làm việc</h2>
         <div class="btn-row">
-          <label id="ics-upload-label" class="btn btn-secondary file-btn" tabindex="0" role="button" aria-label="Nhập tệp lịch .ics từ máy">
-            Nhập tệp .ics
-            <input id="ics-file-input" type="file" accept=".ics,text/calendar" hidden />
+          <label id="ics-upload-label" class="btn btn-secondary file-btn" tabindex="0" role="button" aria-label="Nhập tệp lịch .ics, .csv hoặc .json từ máy">
+            Nhập tệp (.ics/.csv/.json)
+            <input id="ics-file-input" type="file" accept=".ics,.csv,.json,text/calendar,text/csv,application/json" hidden />
           </label>
           <button id="btn-load-demo" type="button" class="btn btn-primary">Nạp dữ liệu mẫu</button>
         </div>
@@ -151,7 +151,12 @@
       </details>
 
       <div class="panel-footer">
-        <button id="btn-export-ics" type="button" class="btn btn-secondary">Xuất bản sao .ics</button>
+        <select id="export-format-select" class="select-input" style="width: auto; min-width: 112px;" aria-label="Chọn định dạng xuất bản sao lịch">
+          <option value="ics">.ics (Lịch chuẩn)</option>
+          <option value="csv">.csv (Excel UTF-8)</option>
+          <option value="json">.json (Có cấu trúc)</option>
+        </select>
+        <button id="btn-export-ics" type="button" class="btn btn-secondary">Xuất bản sao</button>
         <button id="btn-undo" type="button" class="btn btn-secondary" disabled aria-disabled="true" title="Phím tắt: Alt+Z">Hoàn tác (Alt+Z)</button>
         <button id="btn-wipe" type="button" class="btn btn-danger">Xóa dữ liệu cục bộ</button>
       </div>
