@@ -288,6 +288,18 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Kiểm định WCAG 2.1 AA + Focus + Mobile (`360px` & `375px`) kể cả khi mở cả 3 ngăn mới | 13/13 | **14/14 (100%, 0 lỗi tương phản trên 338 lượt kiểm tra node, 0 nút `< 36px`, `0px` tràn ngang)** |
 | Ảnh chụp giao diện thật (dữ liệu giả) trong `docs/WALKTHROUGH.md` | 4 ảnh | **6 ảnh** (thêm ảnh Nhắc việc + `.smbak` và ảnh Outlook diff preview) |
 
+## 24. Cải tiến hậu-1.0 #22 (`feat/windows-installer-autostart-and-packaging-bench`) — Trình cài đặt/gỡ cài đặt Windows user-level, `-AutoStart` tùy chọn + `--enable-reminders` & kiểm chứng `.exe` thực
+
+- **Lệnh tái hiện:** `.\scripts\build-windows-exe.ps1 -Mode onedir` rồi `python -m benchmarks.run_packaging_smoke` (đo 3 lần khởi động lạnh + 8 kiểm tra smoke test trực tiếp trên `slotmend.exe` gồm cả AES-256-GCM `.smbak` + kiểm tra sandbox install/uninstall).
+- **Kết quả đo thực tế trên Windows (`D:\temp\slotmend-exe\slotmend-portable`):**
+
+| Chỉ số | Trước (`aff77ff`, chưa có AES-256-GCM/Outlook/Reminders) | Sau (`feat/windows-installer-autostart-and-packaging-bench`) |
+|---|---:|---:|
+| Dung lượng gói nén `slotmend-windows-portable.zip` (`onedir`, 0 giải nén `%TEMP%`) | 18.64 MB | **21.61 MB** (kèm `cryptography` AES-256-GCM + `tzdata` + 3 provider + loại bỏ `playwright`/`pytest`/`mypy`/`ruff`) |
+| Thời gian khởi động lạnh tới HTTP 200 `/api/health` (3 lần đo thực) | 1,808.9 ms (1 lần) | **Trung vị `1,626.3 ms`** (`1,600.2 ms` min · `1,801.1 ms` max) |
+| Kiểm thử smoke trực tiếp trên `slotmend.exe` (UI, demo, chat, nhắc việc, mã hóa/giải mã `.smbak`) | 5 mục cơ bản | **8/8 PASS** (gồm cả AES-256-GCM export → wipe → restore ngay trong `.exe` đóng băng) |
+| Cài đặt / gỡ cài đặt Windows user-level (0 quyền Admin, `-AutoStart` mặc định TẮT, giữ nguyên dữ liệu lịch khi gỡ) | Chỉ chép file + 1 lối tắt Start Menu | **Đầy đủ Add/Remove Programs (`HKCU`), `-AutoStart`, `-DesktopShortcut`, `uninstall-windows-portable.ps1` (PASS sandbox test)** |
+
 
 
 

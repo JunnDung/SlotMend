@@ -34,6 +34,17 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Automatically open http://127.0.0.1:<port> in default browser",
     )
+    serve_cmd.add_argument(
+        "--enable-reminders",
+        action="store_true",
+        help="Opt-in local background reminder worker (Windows Toast notifications, zero telemetry)",
+    )
+    serve_cmd.add_argument(
+        "--reminder-interval",
+        type=float,
+        default=30.0,
+        help="Background reminder poll interval in seconds (default: 30)",
+    )
 
     args = parser.parse_args(argv)
     if args.command == "serve" or args.command is None:
@@ -41,6 +52,8 @@ def main(argv: list[str] | None = None) -> int:
         port = getattr(args, "port", 8000)
         db_path = getattr(args, "db_path", None)
         open_browser = bool(getattr(args, "open_browser", False))
+        enable_reminders = bool(getattr(args, "enable_reminders", False))
+        reminder_interval = float(getattr(args, "reminder_interval", 30.0))
         if db_path:
             os.environ["SLOTMEND_DB_PATH"] = db_path
         if open_browser:
@@ -49,7 +62,11 @@ def main(argv: list[str] | None = None) -> int:
                 args=(f"http://{host}:{port}",),
                 daemon=True,
             ).start()
-        app_instance = create_app(db_path=db_path)
+        app_instance = create_app(
+            db_path=db_path,
+            enable_reminders=enable_reminders,
+            reminder_interval_seconds=reminder_interval,
+        )
         uvicorn.run(app_instance, host=host, port=port, log_level="warning")
         return 0
     return 1
