@@ -263,10 +263,24 @@ def _strip_accents(text: str) -> str:
     return "".join(ch for ch in nfkd if not unicodedata.combining(ch)).lower()
 
 
+_INVISIBLE_CHARS_RE = re.compile(r"[\x00\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]")
+_FULLWIDTH_TRANS = str.maketrans(
+    "０１２３４５６７８９：／－",
+    "0123456789:/-",
+)
+
+
+def _sanitize_chat_text(chat_text: str) -> str:
+    """Normalize NFC Vietnamese diacritics, strip zero-width/BiDi chars, and convert fullwidth digits."""
+    normalized = unicodedata.normalize("NFC", chat_text)
+    normalized = _INVISIBLE_CHARS_RE.sub("", normalized)
+    return normalized.translate(_FULLWIDTH_TRANS)
+
+
 def parse_chat_turns(chat_text: str) -> list[ChatTurn]:
     turns: list[ChatTurn] = []
     idx = 0
-    for raw_line in chat_text.splitlines():
+    for raw_line in _sanitize_chat_text(chat_text).splitlines():
         line = raw_line.strip()
         if not line:
             continue

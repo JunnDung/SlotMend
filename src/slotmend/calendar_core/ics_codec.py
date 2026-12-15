@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -17,6 +18,75 @@ from slotmend.contracts import (
 )
 
 DEFAULT_TIMEZONE = "Asia/Ho_Chi_Minh"
+_TZID_OFFSET_LINE_RE = re.compile(
+    r"(;TZID=)((?:UTC|GMT)[+-]\d{2}:\d{2})(:)",
+    re.IGNORECASE,
+)
+_TZID_ALIAS_MAP: dict[str, str] = {
+    "se asia standard time": "Asia/Ho_Chi_Minh",
+    "indochina time": "Asia/Ho_Chi_Minh",
+    "ict": "Asia/Ho_Chi_Minh",
+    "utc+07:00": "Asia/Ho_Chi_Minh",
+    "gmt+07:00": "Asia/Ho_Chi_Minh",
+    "tokyo standard time": "Asia/Tokyo",
+    "utc+09:00": "Asia/Tokyo",
+    "gmt+09:00": "Asia/Tokyo",
+    "korea standard time": "Asia/Seoul",
+    "singapore standard time": "Asia/Singapore",
+    "china standard time": "Asia/Shanghai",
+    "utc+08:00": "Asia/Singapore",
+    "gmt+08:00": "Asia/Singapore",
+    "pacific standard time": "America/Los_Angeles",
+    "eastern standard time": "America/New_York",
+    "central standard time": "America/Chicago",
+    "mountain standard time": "America/Denver",
+    "gmt standard time": "Europe/London",
+    "utc": "UTC",
+    "utc+00:00": "UTC",
+    "gmt+00:00": "UTC",
+    "gmt": "UTC",
+}
+_VALARM_BLOCK_RE = re.compile(
+    rb"BEGIN:VALARM\r?\n.*?END:VALARM\r?\n?",
+    re.IGNORECASE | re.DOTALL,
+)
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _clean_ics_text(raw: object) -> str:
+    if raw is None:
+        return ""
+    return _CONTROL_CHARS_RE.sub("", str(raw)).strip()
+
+
+def _resolve_tzid_name(tzid: str) -> str | None:
+    cleaned = tzid.strip().strip('"').strip("'")
+    if not cleaned:
+        return None
+    alias = _TZID_ALIAS_MAP.get(cleaned.lower())
+    if alias:
+        return alias
+    try:
+        ZoneInfo(cleaned)
+        return cleaned
+    except ZoneInfoNotFoundError:
+        return None
+
+
+def _preprocess_ics_bytes(raw_bytes: bytes) -> bytes:
+    """Strip UTF-8 BOM/NUL bytes and quote unquoted UTC+HH:MM TZID parameters."""
+    cleaned = raw_bytes
+    if cleaned.startswith(b"\xef\xbb\xbf"):
+        cleaned = cleaned[3:]
+    cleaned = cleaned.replace(b"\x00", b"")
+    try:
+        text = cleaned.decode("utf-8")
+    except UnicodeDecodeError:
+        return cleaned
+    text = _TZID_OFFSET_LINE_RE.sub(r'\1"\2"\3', text)
+    return text.encode("utf-8")
+
+
 EXPORT_WARNING = (
     "Đây là bản sao tệp lịch (.ics), chưa phải đồng bộ hai chiều. "
     "Nhập lại bản sao này vào ứng dụng lịch khác có thể tạo sự kiện trùng lặp."
@@ -35,15 +105,17 @@ def _extract_tz_name(dt_val: datetime, raw_prop: object, fallback_tz: str) -> tu
     params = getattr(raw_prop, "params", {}) if raw_prop is not None else {}
     tzid = params.get("TZID") if hasattr(params, "get") else None
     if isinstance(tzid, str) and tzid.strip():
-        cleaned = tzid.strip()
-        try:
-            ZoneInfo(cleaned)
-            return cleaned, True
-        except ZoneInfoNotFoundError:
-            pass
+        resolved = _resolve_tzid_name(tzid)
+        if resolved is not None:
+            return resolved, True
+        # Explicit TZID was unrecognized — do NOT falsely claim explicit valid timezone
+        return fallback_tz, False
     if dt_val.tzinfo is not None:
         key = getattr(dt_val.tzinfo, "key", None)
         if isinstance(key, str) and key:
+            resolved_key = _resolve_tzid_name(key)
+            if resolved_key is not None:
+                return resolved_key, True
             return key, True
         offset = dt_val.utcoffset()
         if offset == timedelta(hours=7):
@@ -101,9 +173,14 @@ def _parse_valarms(component: object) -> tuple[int | None, list[FixedReminder]]:
         trigger_prop = sub.get("TRIGGER")
         if trigger_prop is None:
             continue
-        trigger_val = trigger_prop.dt
-        desc = str(sub.get("DESCRIPTION", "") or "")
-        action = str(sub.get("ACTION", "DISPLAY") or "DISPLAY")
+        try:
+            trigger_val = getattr(trigger_prop, "dt", None)
+        except Exception:
+            continue
+        if trigger_val is None:
+            continue
+        desc = _clean_ics_text(sub.get("DESCRIPTION", ""))
+        action = _clean_ics_text(sub.get("ACTION", "DISPLAY")) or "DISPLAY"
         if isinstance(trigger_val, timedelta):
             total_seconds = int(trigger_val.total_seconds())
             if total_seconds <= 0 and relative_minutes is None:
@@ -145,17 +222,41 @@ def parse_ics_bytes(
         )
         return events, issues
 
+    cleaned_bytes = _preprocess_ics_bytes(raw_bytes)
     try:
-        cal = Calendar.from_ical(raw_bytes)
+        cal = Calendar.from_ical(cleaned_bytes)
     except Exception as exc:
-        issues.append(
-            ImportIssue(
-                kind=ImportIssueKind.MALFORMED,
-                code="INVALID_ICS_SYNTAX",
-                message=f"Tệp .ics không đúng định dạng iCalendar ({type(exc).__name__}).",
+        # Resilient fallback: if a malformed VALARM block caused parser failure, strip VALARM
+        # blocks and retry so valid VEVENTs are not silently lost, recording an explicit issue.
+        if _VALARM_BLOCK_RE.search(cleaned_bytes):
+            stripped_valarms = _VALARM_BLOCK_RE.sub(b"", cleaned_bytes)
+            try:
+                cal = Calendar.from_ical(stripped_valarms)
+                issues.append(
+                    ImportIssue(
+                        kind=ImportIssueKind.MALFORMED,
+                        code="MALFORMED_VALARM_SKIPPED",
+                        message="Một hoặc nhiều nhắc việc (VALARM) bị lỗi định dạng đã được bỏ qua để bảo toàn sự kiện.",
+                    )
+                )
+            except Exception as exc2:
+                issues.append(
+                    ImportIssue(
+                        kind=ImportIssueKind.MALFORMED,
+                        code="INVALID_ICS_SYNTAX",
+                        message=f"Tệp .ics không đúng định dạng iCalendar ({type(exc2).__name__}).",
+                    )
+                )
+                return events, issues
+        else:
+            issues.append(
+                ImportIssue(
+                    kind=ImportIssueKind.MALFORMED,
+                    code="INVALID_ICS_SYNTAX",
+                    message=f"Tệp .ics không đúng định dạng iCalendar ({type(exc).__name__}).",
+                )
             )
-        )
-        return events, issues
+            return events, issues
 
     cal_tz = str(cal.get("X-WR-TIMEZONE", "") or "").strip()
     effective_default_tz = cal_tz if cal_tz else default_timezone
@@ -177,8 +278,8 @@ def parse_ics_bytes(
 
     for idx, comp in enumerate(vevents):
         raw_uid = comp.get("UID")
-        uid = str(raw_uid).strip() if raw_uid is not None else ""
-        summary = str(comp.get("SUMMARY", "") or "").strip()
+        uid = _clean_ics_text(raw_uid) if raw_uid is not None else ""
+        summary = _clean_ics_text(comp.get("SUMMARY", ""))
 
         if not uid:
             issues.append(
@@ -343,8 +444,8 @@ def parse_ics_bytes(
         except (TypeError, ValueError):
             sequence = 0
 
-        location = str(comp.get("LOCATION", "") or "").strip()
-        notes = str(comp.get("DESCRIPTION", "") or "").strip()
+        location = _clean_ics_text(comp.get("LOCATION", ""))
+        notes = _clean_ics_text(comp.get("DESCRIPTION", ""))
         relative_minutes, fixed_reminders = _parse_valarms(comp)
 
         events.append(

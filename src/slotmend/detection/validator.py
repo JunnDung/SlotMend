@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from slotmend.calendar_core.recurrence import expand_event_occurrences
@@ -44,6 +44,26 @@ def format_vn_date(d: date) -> str:
     return f"{VN_WEEKDAYS[d.weekday()]}, {d.strftime('%d/%m/%Y')}"
 
 
+class _InvalidCalendarDateError(ValueError):
+    """Raised when chat mentions a non-existent calendar date such as 29/02/2025 or 31/04."""
+
+
+def _check_dst_wall_time(dt_local: datetime, zone: ZoneInfo) -> tuple[bool, bool]:
+    """Return (is_nonexistent_gap, is_ambiguous_fold) for a local wall-clock time in zone."""
+    f0 = dt_local.replace(tzinfo=zone, fold=0)
+    f1 = dt_local.replace(tzinfo=zone, fold=1)
+    rt = f0.astimezone(UTC).astimezone(zone)
+    is_nonexistent = (
+        rt.year != dt_local.year
+        or rt.month != dt_local.month
+        or rt.day != dt_local.day
+        or rt.hour != dt_local.hour
+        or rt.minute != dt_local.minute
+    )
+    is_ambiguous = (not is_nonexistent) and (f0.utcoffset() != f1.utcoffset())
+    return is_nonexistent, is_ambiguous
+
+
 def _resolve_date(
     extracted: ExtractedDate,
     ref_date: date,
@@ -51,10 +71,16 @@ def _resolve_date(
 ) -> date:
     if extracted.kind == "explicit" and extracted.day is not None and extracted.month is not None:
         year = extracted.year or ref_date.year
-        candidate = date(year, extracted.month, extracted.day)
+        try:
+            candidate = date(year, extracted.month, extracted.day)
+        except ValueError as exc:
+            raise _InvalidCalendarDateError(extracted.raw_phrase) from exc
         # If no year specified and date is far in the past (> 60 days before ref_date), assume next year
         if extracted.year is None and (ref_date - candidate).days > 60:
-            candidate = date(year + 1, extracted.month, extracted.day)
+            try:
+                candidate = date(year + 1, extracted.month, extracted.day)
+            except ValueError as exc:
+                raise _InvalidCalendarDateError(f"{extracted.day:02d}/{extracted.month:02d}/{year + 1}") from exc
         return candidate
 
     if extracted.kind == "relative_days" and extracted.offset_days is not None:
@@ -547,7 +573,27 @@ def build_validated_proposal(
     date_evidence: list[ChatEvidence] = []
     if extraction.date_intent is not None and not extraction.date_intent.is_keep:
         anchor = ref_date or cur_start.date()
-        new_date = _resolve_date(extraction.date_intent, anchor, cur_start.date())
+        try:
+            new_date = _resolve_date(extraction.date_intent, anchor, cur_start.date())
+        except _InvalidCalendarDateError as bad_date:
+            return Proposal(
+                proposal_id=proposal_id,
+                proposal_fingerprint=f"ask-invalid-date-{target.uid}",
+                outcome=ProposalOutcome.NEEDS_CLARIFICATION,
+                engine_mode=engine_mode,
+                target_event_id=target.id,
+                target_event_uid=target.uid,
+                target_summary=target.summary,
+                base_version=target.version,
+                base_snapshot=base_snap,
+                candidates=match.candidates,
+                clarification_question=(
+                    f"Ngày '{bad_date}' không tồn tại trên lịch. "
+                    "Bạn xác nhận lại ngày chính xác muốn đổi nhé?"
+                ),
+                clarification_reasons=["INVALID_CALENDAR_DATE"],
+                warnings=warnings,
+            )
         if extraction.date_intent.evidence:
             date_evidence.append(extraction.date_intent.evidence)
     elif (
@@ -596,14 +642,40 @@ def build_validated_proposal(
         new_minute = shifted_dt.minute
         delta_applied = True
 
-    new_start = datetime(
+    new_start_naive = datetime(
         new_date.year,
         new_date.month,
         new_date.day,
         new_hour,
         new_minute,
-        tzinfo=zone,
     )
+    dst_gap, dst_fold = _check_dst_wall_time(new_start_naive, zone)
+    if dst_gap:
+        return Proposal(
+            proposal_id=proposal_id,
+            proposal_fingerprint=f"ask-dst-gap-{target.uid}",
+            outcome=ProposalOutcome.NEEDS_CLARIFICATION,
+            engine_mode=engine_mode,
+            target_event_id=target.id,
+            target_event_uid=target.uid,
+            target_summary=target.summary,
+            base_version=target.version,
+            base_snapshot=base_snap,
+            candidates=match.candidates,
+            clarification_question=(
+                f"Khung giờ {new_start_naive.strftime('%d/%m/%Y %H:%M')} không tồn tại "
+                f"tại múi giờ {tz_for_calc} do chuyển giờ mùa hè (DST). "
+                "Bạn muốn chọn giờ nào sau khi chuyển giờ?"
+            ),
+            clarification_reasons=["DST_NONEXISTENT_TIME"],
+            warnings=warnings,
+        )
+    if dst_fold:
+        warnings.append(
+            f"Lưu ý DST: mốc {new_start_naive.strftime('%d/%m/%Y %H:%M')} tại {tz_for_calc} "
+            "xuất hiện 2 lần do lùi giờ mùa đông; SlotMend tạm chọn lần xuất hiện đầu tiên."
+        )
+    new_start = new_start_naive.replace(tzinfo=zone, fold=0)
 
     # Compute end time: explicit end_time_intent > duration_intent > preserve original duration
     end_evidence: list[ChatEvidence] = []
