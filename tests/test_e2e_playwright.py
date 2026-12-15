@@ -791,3 +791,69 @@ def test_e2e_clipboard_paste_image_ocr_and_reminder_snooze_dismiss(
     page.wait_for_function(
         f"() => document.querySelectorAll('#reminder-list li.reminder-item').length < {initial_rem_count}"
     )
+
+
+@pytest.mark.e2e
+def test_e2e_remote_reconcile_toctou_stale_etag_and_batch_queue_audit(
+    page: Page, live_url: str
+) -> None:
+    """Real browser E2E #14: Stale expected_live_etag TOCTOU guard (0 PATCH) + batch queue drift audit (0 PATCH)."""
+    from benchmarks.run_integrations_benchmark import _GoogleState, _start_mock_google
+
+    g_state = _GoogleState()
+    srv, g_url = _start_mock_google(g_state)
+    try:
+        page.goto(live_url, wait_until="networkidle")
+        # Open external calendar drawer -> pull mock Google Calendar (read-only)
+        page.locator("#caldav-details summary").click()
+        page.locator("#remote-provider-select").select_option("google_calendar")
+        page.locator("#caldav-url-input").fill(g_url)
+        page.locator("#remote-bearer-input").fill("ya29.E2E_TOCTOU_MOCK")
+        page.locator("#btn-caldav-pull").click()
+        page.wait_for_function(
+            "() => document.getElementById('event-list').textContent.includes('Ăn tối nhóm Google')"
+        )
+
+        # Edit local location via chat & apply
+        page.locator("#chat-textarea").fill("Minh: Ăn tối nhóm Google giữ 19h đổi sang Quán TOCTOU nhé.")
+        page.locator("#btn-analyze").click()
+        page.wait_for_function(
+            "() => document.getElementById('field-changes-list').textContent.includes('Quán TOCTOU')"
+        )
+        page.locator("#btn-apply").click()
+        page.wait_for_function(
+            "() => document.getElementById('event-list').textContent.includes('Quán TOCTOU')"
+        )
+
+        # Remote edits disjoint field (description) -> Preview sees SAFE_MERGE_AVAILABLE at "g-etag-v2"
+        g_state.events["g-1"]["description"] = "Ghi chú từ xa v2"
+        g_state.events["g-1"]["etag"] = '"g-etag-v2"'
+        page.locator("#btn-remote-reconcile-preview").click()
+        page.locator("#remote-reconcile-panel").wait_for(state="visible")
+        assert "SAFE_MERGE_AVAILABLE" in (page.locator("#remote-reconcile-summary").text_content() or "")
+        assert g_state.patch_count == 0
+
+        # TOCTOU race: remote mutates AGAIN to "g-etag-v3" WHILE user is clicking Merge & Push!
+        g_state.events["g-1"]["description"] = "Ghi chú từ xa v3 mới hơn"
+        g_state.events["g-1"]["etag"] = '"g-etag-v3"'
+        page.locator("#caldav-allow-write").check()
+        page.locator("#btn-remote-reconcile-merge").click()
+        page.wait_for_function(
+            "() => document.getElementById('remote-reconcile-summary').textContent.includes('CONFLICT_STOPPED')"
+        )
+        # ZERO HTTP PATCH writes occurred and remote state was NOT clobbered!
+        assert g_state.patch_count == 0
+        assert g_state.events["g-1"]["location"] == "Quán Cũ Google"
+
+        # Now run Batch Queue 3-Way Drift Audit (read-only, 0 HTTP writes!)
+        page.locator("#btn-remote-queue-preview").click()
+        page.locator("#remote-queue-panel").wait_for(state="visible")
+        page.locator("#btn-remote-queue-reconcile-preview").click()
+        page.wait_for_function(
+            "() => document.getElementById('remote-queue-summary').textContent.includes('Quét 3 chiều')"
+            " && document.getElementById('remote-queue-summary').textContent.includes('gộp an toàn 1')"
+        )
+        assert g_state.patch_count == 0
+    finally:
+        srv.shutdown()
+        srv.server_close()

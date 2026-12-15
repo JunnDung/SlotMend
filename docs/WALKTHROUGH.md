@@ -61,7 +61,7 @@ flowchart LR
 ## 4. Đóng gói & cài đặt độc lập trên Windows (không cần Python, không cần Admin)
 
 ```powershell
-# Đóng gói bản portable khởi động nhanh (~20.0 MB zip kèm AES-256-GCM, khởi động trung vị ~1.17s, 19/19 smoke PASS)
+# Đóng gói bản portable khởi động nhanh (~20.0 MB zip kèm AES-256-GCM, khởi động trung vị ~1.15s, 20/20 smoke PASS)
 .\scripts\build-windows-exe.ps1 -Mode onedir
 
 # Cài bản portable vào %LOCALAPPDATA%\SlotMend (tùy chọn -AutoStart để bật chạy nền localhost + nhắc việc cục bộ, mặc định TẮT)
