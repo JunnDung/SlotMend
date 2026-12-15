@@ -416,6 +416,8 @@ class RemotePullRequest(BaseModel):
     username: str | None = None
     password: str | None = None
     bearer_token: str | None = None
+    token_file: str | None = None
+    allow_insecure_http: bool = False
     default_timezone: str = "Asia/Ho_Chi_Minh"
 
 
@@ -457,12 +459,15 @@ class RemotePushRequest(BaseModel):
     username: str | None = None
     password: str | None = None
     bearer_token: str | None = None
+    token_file: str | None = None
+    allow_insecure_http: bool = False
 
 
 class RemotePushAuditRecord(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     push_id: str
+    batch_id: str | None = None
     event_id: str
     event_uid: str
     provider: str
@@ -485,6 +490,8 @@ class RemoteRollbackRequest(BaseModel):
     username: str | None = None
     password: str | None = None
     bearer_token: str | None = None
+    token_file: str | None = None
+    allow_insecure_http: bool = False
 
 
 class RemoteRollbackResult(BaseModel):
@@ -495,6 +502,77 @@ class RemoteRollbackResult(BaseModel):
     event_id: str
     new_etag: str | None = None
     message: str = ""
+
+
+class RemoteQueuePreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    provider: str | None = None
+
+
+class RemoteQueuePreviewResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    total_linked: int = 0
+    pending_count: int = 0
+    items: list[RemotePushPreview] = Field(default_factory=list)
+
+
+class RemoteQueuePushItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: str
+    approved_fields: list[str] | None = None
+
+
+class RemoteQueuePushRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[RemoteQueuePushItem] = Field(default_factory=list)
+    allow_write: bool = False
+    confirm_push: bool = False
+    dry_run: bool = False
+    stop_on_conflict: bool = False
+    username: str | None = None
+    password: str | None = None
+    bearer_token: str | None = None
+    token_file: str | None = None
+    allow_insecure_http: bool = False
+
+
+class RemoteQueuePushResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    batch_id: str
+    dry_run: bool = False
+    applied_count: int = 0
+    dry_run_count: int = 0
+    conflict_count: int = 0
+    rejected_count: int = 0
+    results: list[CalDavPushResult] = Field(default_factory=list)
+
+
+class RemoteQueueRollbackRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    batch_id: str
+    allow_write: bool = False
+    confirm_rollback: bool = False
+    username: str | None = None
+    password: str | None = None
+    bearer_token: str | None = None
+    token_file: str | None = None
+    allow_insecure_http: bool = False
+
+
+class RemoteQueueRollbackResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    batch_id: str
+    rolled_back_count: int = 0
+    conflict_count: int = 0
+    rejected_count: int = 0
+    results: list[RemoteRollbackResult] = Field(default_factory=list)
 
 
 class ScheduledReminder(BaseModel):

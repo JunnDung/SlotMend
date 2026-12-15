@@ -952,6 +952,30 @@ class CalendarStore:
                 "remote_snapshot": json.loads(row["remote_snapshot_json"] or "{}"),
             }
 
+    def list_caldav_links(self, provider: str | None = None) -> list[dict[str, object]]:
+        with self._connect(write=False) as conn:
+            if provider:
+                rows = conn.execute(
+                    "SELECT * FROM caldav_links WHERE provider = ? ORDER BY synced_at DESC",
+                    (provider,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM caldav_links ORDER BY synced_at DESC"
+                ).fetchall()
+            return [
+                {
+                    "event_uid": str(row["event_uid"]),
+                    "calendar_url": str(row["calendar_url"]),
+                    "remote_href": str(row["remote_href"]),
+                    "remote_etag": str(row["remote_etag"]),
+                    "read_only": bool(row["read_only"]),
+                    "provider": str(row["provider"] or "caldav"),
+                    "remote_snapshot": json.loads(row["remote_snapshot_json"] or "{}"),
+                }
+                for row in rows
+            ]
+
     def get_fired_reminder_keys(self) -> set[str]:
         with self._connect(write=False) as conn:
             rows = conn.execute("SELECT reminder_key FROM fired_reminders").fetchall()
@@ -1168,6 +1192,7 @@ class CalendarStore:
         before_snapshot: dict[str, SnapshotValue],
         after_snapshot: dict[str, SnapshotValue],
         status: str = "APPLIED",
+        batch_id: str | None = None,
     ) -> RemotePushAuditRecord:
         push_id = str(uuid.uuid4())
         now = _utc_now_iso()
@@ -1175,13 +1200,14 @@ class CalendarStore:
             conn.execute(
                 """
                 INSERT INTO remote_push_audit (
-                    push_id, event_id, event_uid, provider, remote_href,
+                    push_id, batch_id, event_id, event_uid, provider, remote_href,
                     before_etag, after_etag, before_snapshot_json, after_snapshot_json,
                     status, rolled_back, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
                 """,
                 (
                     push_id,
+                    batch_id,
                     event_id,
                     event_uid,
                     provider,
@@ -1196,6 +1222,7 @@ class CalendarStore:
             )
         return RemotePushAuditRecord(
             push_id=push_id,
+            batch_id=batch_id,
             event_id=event_id,
             event_uid=event_uid,
             provider=provider,
@@ -1212,6 +1239,7 @@ class CalendarStore:
     def _row_to_push_audit(self, row: sqlite3.Row) -> RemotePushAuditRecord:
         return RemotePushAuditRecord(
             push_id=str(row["push_id"]),
+            batch_id=str(row["batch_id"]) if row["batch_id"] is not None else None,
             event_id=str(row["event_id"]),
             event_uid=str(row["event_uid"]),
             provider=str(row["provider"]),
@@ -1230,6 +1258,14 @@ class CalendarStore:
             rows = conn.execute(
                 "SELECT * FROM remote_push_audit ORDER BY created_at DESC, rowid DESC LIMIT ?",
                 (max(1, min(limit, 200)),),
+            ).fetchall()
+            return [self._row_to_push_audit(r) for r in rows]
+
+    def list_remote_push_audit_by_batch(self, batch_id: str) -> list[RemotePushAuditRecord]:
+        with self._connect(write=False) as conn:
+            rows = conn.execute(
+                "SELECT * FROM remote_push_audit WHERE batch_id = ? ORDER BY created_at DESC, rowid DESC",
+                (batch_id,),
             ).fetchall()
             return [self._row_to_push_audit(r) for r in rows]
 
