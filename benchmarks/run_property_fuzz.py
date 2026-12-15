@@ -1,0 +1,373 @@
+"""Seeded 1,500-case property-based & mutation fuzzing suite for SlotMend.
+
+Tests 5 critical subsystems against strict mathematical invariants (zero crashes,
+bounded latency, lossless round-trip, NEEDS_CLARIFICATION non-mutation, and 3-way merge safety).
+"""
+
+from __future__ import annotations
+
+import json
+import random
+import tempfile
+import time
+import unicodedata
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from slotmend.calendar_core.formats import (
+    export_csv_copy,
+    export_json_copy,
+    export_vcard_copy,
+    parse_csv_bytes,
+    parse_json_calendar_bytes,
+    parse_vcard_bytes,
+)
+from slotmend.calendar_core.ics_codec import parse_ics_bytes
+from slotmend.calendar_core.recurrence import expand_event_occurrences
+from slotmend.calendar_core.store import CalendarStore
+from slotmend.contracts import (
+    AnalyzeChatRequest,
+    ApplyStatus,
+    CalendarEvent,
+    EventManualUpdateRequest,
+    FieldKind,
+    ProposalOutcome,
+    VCardContact,
+)
+from slotmend.demo_data import load_demo_ics_bytes
+from slotmend.detection.pipeline import analyze_chat_against_calendar
+
+SEED = 20261216
+
+
+def _rand_vi_string(rng: random.Random, *, allow_newlines: bool = False) -> str:
+    tokens = [
+        "Quán", "Phòng", "Họp", "Ăn tối", "Bếp Xanh", "Đà Nẵng", "Hồ Chí Minh",
+        "số 12, ngõ 3", '"VIP"', "tầng;4", "A\\B", "🚀", "cà phê", "nhóm dự án",
+    ]
+    if allow_newlines:
+        tokens.append("dòng 1\ndòng 2")
+    parts = [rng.choice(tokens) for _ in range(rng.randint(1, 4))]
+    s = " ".join(parts).strip()
+    if rng.random() < 0.25:
+        s = unicodedata.normalize("NFD", s)
+    return s
+
+
+def _fuzz_nlp_400(rng: random.Random, demo_events: list[CalendarEvent]) -> dict[str, Any]:
+    speakers = ["Minh", "Lan", "Huy", "An", "19:00", "", "Quản trị"]
+    verbs = [
+        "đổi sang", "dời sang", "chuyển qua", "lùi lại", "sớm hơn", "giữ nguyên",
+        "hủy", "không hủy", "đừng hủy", "nếu mưa thì đổi sang", "quay lại", "chốt",
+    ]
+    times = [
+        "19h", "20h30", "7 giờ", "0h00", "25h99", "99:99", "12h30 trưa", "7r tối",
+        "19h-20h30", "21h-18h", "30 phút", "999999 phút", "19h giờ Nhật", "8h giờ Mỹ",
+    ]
+    dates = [
+        "thứ Sáu", "t7", "cn", "ngày mai", "29/02/2025", "29/02/2028", "31/02/2026",
+        "00/00/0000", "32/13/2026", "tuần sau", "ngày 22/12", "",
+    ]
+    venues = [
+        "Quán Bếp Xanh", "Google Meet", "Zoom", "Phòng 402", "Quán Cũ",
+        "quán " + "a" * 80, "\u200b\u202eQuán Ẩn\x00", "",
+    ]
+    suffixes = ["nhé", "được không?", "ok chốt", "thôi", "nhắc trước 30p", "nhắc trước 9999p", ""]
+
+    failures: list[str] = []
+    max_ms = 0.0
+    total = 400
+    for i in range(total):
+        turn_count = rng.randint(1, 5)
+        lines: list[str] = []
+        for _ in range(turn_count):
+            spk = rng.choice(speakers)
+            body = " ".join(
+                [
+                    rng.choice(["Ăn tối nhóm sản phẩm", "Họp rà soát giao diện", "Điểm tin đầu ngày", ""]),
+                    rng.choice(verbs),
+                    rng.choice(times),
+                    rng.choice(dates),
+                    rng.choice(venues),
+                    rng.choice(suffixes),
+                ]
+            )
+            if rng.random() < 0.15:
+                body = unicodedata.normalize("NFD", body)
+            if rng.random() < 0.08:
+                body = body + (" " + "a" * 300)
+            lines.append(f"{spk}: {body}" if spk else body)
+        chat = "\n".join(lines).strip() or "ok"
+        ref_date = rng.choice(["2026-12-15", None, "2026-02-28"])
+        tz = rng.choice(["Asia/Ho_Chi_Minh", "Asia/Tokyo", "UTC", None, "Invalid/Zone"])
+        t0 = time.perf_counter()
+        try:
+            prop = analyze_chat_against_calendar(
+                AnalyzeChatRequest(chat_text=chat, reference_date=ref_date, timezone=tz),
+                demo_events,
+            )
+            ms = (time.perf_counter() - t0) * 1000.0
+            max_ms = max(max_ms, ms)
+            if ms > 150.0:
+                failures.append(f"nlp_{i}: slow {ms:.1f}ms")
+            if prop.outcome == ProposalOutcome.NEEDS_CLARIFICATION and any(
+                fc.kind == FieldKind.CHANGE for fc in prop.field_changes
+            ):
+                failures.append(f"nlp_{i}: NEEDS_CLARIFICATION emitted CHANGE field")
+        except Exception as exc:
+            failures.append(f"nlp_{i}: {type(exc).__name__}: {exc}")
+
+    return {"total": total, "failures": len(failures), "max_ms": round(max_ms, 2), "sample": failures[:5]}
+
+
+def _fuzz_ics_300(rng: random.Random) -> dict[str, Any]:
+    base_ics = load_demo_ics_bytes()
+    tzids = ["Asia/Ho_Chi_Minh", "SE Asia Standard Time", "UTC+07:00", "Fake/Zone", "", "America/New_York"]
+    dt_vals = [
+        "20261218T190000", "20260229T100000", "20260308T023000", "20261101T013000",
+        "20261218", "NOTADATE", "99999999T999999Z", "",
+    ]
+    rrules = [
+        "", "FREQ=DAILY;COUNT=3", "FREQ=WEEKLY;INTERVAL=0", "FREQ=MONTHLY;BYDAY=-1FR",
+        "FREQ=BOGUS;COUNT=-5", "RRULE:GARBAGE;;;",
+    ]
+    failures: list[str] = []
+    total = 300
+    for i in range(total):
+        mode = i % 3
+        if mode == 0:
+            # Byte-level mutation of real demo ICS
+            buf = bytearray(base_ics)
+            for _ in range(rng.randint(1, 8)):
+                op = rng.randint(0, 2)
+                pos = rng.randint(0, max(0, len(buf) - 1))
+                if op == 0 and buf:
+                    buf[pos] = rng.randint(0, 255)
+                elif op == 1 and len(buf) > 20:
+                    cut = rng.randint(1, len(buf) - 1)
+                    buf = buf[:cut]
+                else:
+                    buf[pos:pos] = rng.choice([b"\x00", b"\xff\xfe", b"\r\n ", b"BEGIN:VALARM\r\nBAD\r\n"])
+            raw = bytes(buf)
+        elif mode == 1:
+            tz = rng.choice(tzids)
+            tz_param = f";TZID={tz}" if tz else ""
+            ds = rng.choice(dt_vals)
+            de = rng.choice(dt_vals)
+            rr = rng.choice(rrules)
+            rr_line = f"RRULE:{rr}\r\n" if rr else ""
+            raw = (
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\n"
+                f"UID:fuzz-{i}@slotmend.local\r\nSUMMARY:{_rand_vi_string(rng)}\r\n"
+                f"DTSTART{tz_param}:{ds}\r\nDTEND{tz_param}:{de}\r\n"
+                f"{rr_line}END:VEVENT\r\nEND:VCALENDAR\r\n"
+            ).encode("utf-8", errors="ignore")
+        else:
+            raw = bytes(rng.randint(0, 255) for _ in range(rng.randint(0, 256)))
+
+        try:
+            evs, _issues = parse_ics_bytes(raw)
+            for ev in evs:
+                assert ev.uid.strip() != "", "empty uid"
+                s = datetime.fromisoformat(ev.start_at)
+                e = datetime.fromisoformat(ev.end_at)
+                assert e >= s, f"end < start: {ev.start_at}..{ev.end_at}"
+        except Exception as exc:
+            failures.append(f"ics_{i}: {type(exc).__name__}: {exc}")
+
+    return {"total": total, "failures": len(failures), "sample": failures[:5]}
+
+
+def _fuzz_formats_300(rng: random.Random) -> dict[str, Any]:
+    failures: list[str] = []
+    total = 300
+    for i in range(total):
+        try:
+            if i < 100:
+                # CSV lossless round-trip on random Vietnamese + special CSV chars
+                ev = CalendarEvent(
+                    id=f"c-{i}",
+                    uid=f"csv-prop-{i}@slotmend.local",
+                    summary=_rand_vi_string(rng),
+                    start_at="2026-12-18T19:00:00+07:00",
+                    end_at="2026-12-18T20:30:00+07:00",
+                    timezone="Asia/Ho_Chi_Minh",
+                    location=_rand_vi_string(rng),
+                    notes=_rand_vi_string(rng),
+                )
+                exp = export_csv_copy([ev])
+                parsed, _ = parse_csv_bytes(exp.content.encode("utf-8"))
+                assert len(parsed) == 1
+                assert parsed[0].summary == ev.summary
+                assert parsed[0].location == ev.location
+                assert parsed[0].notes == ev.notes
+            elif i < 200:
+                # JSON lossless round-trip + vCard lossless round-trip
+                ev = CalendarEvent(
+                    id=f"j-{i}",
+                    uid=f"json-prop-{i}@slotmend.local",
+                    summary=_rand_vi_string(rng),
+                    start_at="2026-12-18T19:00:00+07:00",
+                    end_at="2026-12-18T20:30:00+07:00",
+                    timezone="Asia/Ho_Chi_Minh",
+                    location=_rand_vi_string(rng),
+                    notes=_rand_vi_string(rng, allow_newlines=True),
+                    source_calendar=rng.choice(["work", "personal", "default"]),
+                )
+                j_exp = export_json_copy([ev])
+                j_parsed, _ = parse_json_calendar_bytes(j_exp.content.encode("utf-8"))
+                assert len(j_parsed) == 1 and j_parsed[0].summary == ev.summary and j_parsed[0].notes == ev.notes
+
+                vc = VCardContact(
+                    uid=f"v-{i}",
+                    full_name=_rand_vi_string(rng),
+                    organization=_rand_vi_string(rng),
+                    note=_rand_vi_string(rng, allow_newlines=True),
+                )
+                v_exp = export_vcard_copy([vc])
+                v_res = parse_vcard_bytes(v_exp.content.encode("utf-8"))
+                assert v_res.imported_count == 1 and v_res.contacts[0].full_name == vc.full_name
+            else:
+                # Garbage bytes must NEVER crash CSV / JSON / vCard parsers
+                garbage = bytes(rng.randint(0, 255) for _ in range(rng.randint(0, 180)))
+                parse_csv_bytes(garbage)
+                parse_json_calendar_bytes(garbage)
+                parse_vcard_bytes(garbage)
+        except Exception as exc:
+            failures.append(f"fmt_{i}: {type(exc).__name__}: {exc}")
+
+    return {"total": total, "failures": len(failures), "sample": failures[:5]}
+
+
+def _fuzz_recurrence_200(rng: random.Random) -> dict[str, Any]:
+    freqs = ["DAILY", "WEEKLY", "MONTHLY", "YEARLY", "BOGUS"]
+    intervals = [-2, 0, 1, 2, 7, 500]
+    counts = [-1, 0, 1, 5, 100000]
+    tzs = ["Asia/Ho_Chi_Minh", "America/New_York", "Europe/London", "Australia/Sydney", "UTC", "Bad/Zone"]
+    failures: list[str] = []
+    total = 200
+    w_start = datetime(2026, 3, 1, tzinfo=UTC)
+    w_end = w_start + timedelta(days=60)
+    for i in range(total):
+        freq = rng.choice(freqs)
+        iv = rng.choice(intervals)
+        cnt = rng.choice(counts)
+        rrule = f"FREQ={freq};INTERVAL={iv};COUNT={cnt}"
+        ev = CalendarEvent(
+            id=f"rr-{i}",
+            uid=f"rr-{i}@slotmend.local",
+            summary="Fuzz Recurrence",
+            start_at="2026-03-02T09:00:00+07:00",
+            end_at="2026-03-02T09:30:00+07:00",
+            timezone=rng.choice(tzs),
+            is_recurring=True,
+            rrule=rrule,
+            exdates=["2026-03-09T09:00:00+07:00", "NOT-AN-EXDATE"],
+        )
+        try:
+            occs = expand_event_occurrences(ev, w_start, w_end, max_occurrences=32)
+            assert len(occs) <= 32, f"unbounded occurrences: {len(occs)}"
+            for s, e in occs:
+                assert s.tzinfo is not None and e.tzinfo is not None and e >= s
+        except Exception as exc:
+            failures.append(f"rrule_{i}: {type(exc).__name__}: {exc}")
+    return {"total": total, "failures": len(failures), "sample": failures[:5]}
+
+
+def _fuzz_store_merge_invariants_300(rng: random.Random) -> dict[str, Any]:
+    failures: list[str] = []
+    total = 300
+    with tempfile.TemporaryDirectory() as tmp:
+        store = CalendarStore(Path(tmp) / "prop.db")
+        try:
+            evs, issues = parse_ics_bytes(load_demo_ics_bytes())
+            store.import_events(evs, issues)
+            for i in range(total):
+                try:
+                    venue = f"Quán Property {i}"
+                    prop = analyze_chat_against_calendar(
+                        AnalyzeChatRequest(
+                            chat_text=f"Minh: Ăn tối nhóm sản phẩm giữ 19h chốt đổi sang {venue} nhé.",
+                            reference_date="2026-12-15",
+                            timezone="Asia/Ho_Chi_Minh",
+                        ),
+                        store.list_events(),
+                    )
+                    store.save_proposal(prop)
+                    assert prop.target_event_id is not None
+
+                    mode = i % 3
+                    if mode == 0:
+                        # Same-field manual edit BEFORE apply -> MUST return CONFLICT_STOPPED!
+                        manual_venue = f"Quán Thủ Công {i}"
+                        store.manual_update_event(
+                            prop.target_event_id, EventManualUpdateRequest(location=manual_venue)
+                        )
+                        ap = store.apply_proposal(prop.proposal_id)
+                        assert ap.status == ApplyStatus.CONFLICT_STOPPED, f"expected CONFLICT_STOPPED, got {ap.status}"
+                        cur = store.get_event(prop.target_event_id)
+                        assert cur is not None and cur.location == manual_venue
+                    elif mode == 1:
+                        # Disjoint-field manual edit (notes) -> MUST return MERGE_REQUIRED, confirm keeps BOTH!
+                        manual_note = f"Ghi chú {i}"
+                        store.manual_update_event(
+                            prop.target_event_id, EventManualUpdateRequest(notes=manual_note)
+                        )
+                        ap1 = store.apply_proposal(prop.proposal_id, confirm_merge=False)
+                        assert ap1.status == ApplyStatus.MERGE_REQUIRED
+                        ap2 = store.apply_proposal(prop.proposal_id, confirm_merge=True)
+                        assert ap2.status == ApplyStatus.APPLIED
+                        cur = store.get_event(prop.target_event_id)
+                        assert cur is not None and cur.location == venue and cur.notes == manual_note
+                        # Idempotency check
+                        ap3 = store.apply_proposal(prop.proposal_id, confirm_merge=True)
+                        assert ap3.status == ApplyStatus.ALREADY_APPLIED
+                    else:
+                        # Clean apply -> idempotent re-apply -> clean undo restores previous location
+                        before_ev = store.get_event(prop.target_event_id)
+                        assert before_ev is not None
+                        prev_loc = before_ev.location
+                        ap = store.apply_proposal(prop.proposal_id)
+                        assert ap.status == ApplyStatus.APPLIED
+                        ap_dup = store.apply_proposal(prop.proposal_id)
+                        assert ap_dup.status == ApplyStatus.ALREADY_APPLIED
+                        u = store.undo_revision()
+                        assert u.status.value == "UNDONE"
+                        after_undo = store.get_event(prop.target_event_id)
+                        assert after_undo is not None and after_undo.location == prev_loc
+                except Exception as exc:
+                    failures.append(f"store_{i}: {type(exc).__name__}: {exc}")
+        finally:
+            store.close()
+    return {"total": total, "failures": len(failures), "sample": failures[:5]}
+
+
+def run_property_fuzz() -> dict[str, Any]:
+    rng = random.Random(SEED)
+    demo_events, _ = parse_ics_bytes(load_demo_ics_bytes())
+    t0 = time.perf_counter()
+
+    sections = {
+        "nlp_400": _fuzz_nlp_400(rng, demo_events),
+        "ics_300": _fuzz_ics_300(rng),
+        "formats_300": _fuzz_formats_300(rng),
+        "recurrence_200": _fuzz_recurrence_200(rng),
+        "store_merge_300": _fuzz_store_merge_invariants_300(rng),
+    }
+    total_cases = sum(s["total"] for s in sections.values())
+    total_failures = sum(s["failures"] for s in sections.values())
+    return {
+        "seed": SEED,
+        "total_cases": total_cases,
+        "total_failures": total_failures,
+        "elapsed_ms": round((time.perf_counter() - t0) * 1000, 1),
+        "sections": sections,
+    }
+
+
+if __name__ == "__main__":
+    summary = run_property_fuzz()
+    print(json.dumps(summary, indent=2, ensure_ascii=False))
+    if summary["total_failures"] > 0:
+        raise SystemExit(1)

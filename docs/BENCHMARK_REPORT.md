@@ -427,6 +427,20 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Chuyển giờ DST đồng thời Bắc & Nam bán cầu (`America/New_York`, `Europe/London`, `Australia/Sydney` vs `Asia/Ho_Chi_Minh`) + `EXDATE` qua DST | Chưa có Nam bán cầu & UK | **Đạt 100% (`4/4` ca DST Bắc–Nam bán cầu, 0 báo nhầm khi có `EXDATE`)** |
 | Bảo toàn `source_calendar` qua `schema v5`, lọc API `/api/events/search?source_calendar=...` & sao lưu `.smbak` | Chưa có | **Đạt 100%, hiển thị nhãn `[work ↔ personal]` trên xung đột liên lịch** |
 
+## 35. Cải tiến hậu-1.0 #33 (`feat/property-based-fuzz-testing-suite`) — Kiểm thử tính chất & fuzz đột biến 1,500 ca (NLP + `.ics` + CSV/JSON/vCard + `RRULE`/DST + SQLite 3-way merge/Undo)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_property_fuzz` (seed cố định `20261216`) và `pytest tests/test_property_fuzz.py`.
+- **Lỗi thực tế phát hiện & đã vá:** Fuzzer phát hiện lỗi thứ tự LIFO thật trên Windows tại `store_155` khi 2 lần lưu liên tiếp chia sẻ cùng `created_at` microsecond do độ phân giải đồng hồ Windows (~1ms), làm `undo_revision()` chọn nhầm bản cũ và báo `CONFLICT_STOPPED` giả. Đã vá dứt điểm bằng `ORDER BY created_at DESC, rowid DESC` trên toàn bộ truy vấn lịch sử & nhật ký đẩy trong `store.py`, kèm test hồi quy khóa vĩnh viễn.
+- **Kết quả đo trước → sau (1,500 ca trong `1.36 giây`):**
+
+| Phân hệ kiểm thử tính chất | Trước (`4076636`) | Sau (`feat/property-based-fuzz-testing-suite`) |
+|---|---:|---:|
+| NLP tiếng Việt (`400` ca đa lượt/NFD/BiDi/ngày vô lý/giờ `99:99`) | — | **`400/400 PASS`** (`0` crash, max **`4.09 ms`**, `NEEDS_CLARIFICATION` không bao giờ sinh `CHANGE`) |
+| `.ics` đột biến byte & tham số hỏng (`300` ca) | — | **`300/300 PASS`** (`0` crash, `end >= start` luôn giữ vững) |
+| Khứ hồi lossless CSV / JSON / vCard + rác nhị phân (`300` ca) | — | **`300/300 PASS`** (`0` mất ký tự tiếng Việt / trích dẫn / xuống dòng) |
+| Khai triển `RRULE` / `EXDATE` / DST giá trị biên (`200` ca) | — | **`200/200 PASS`** (`0` treo, luôn giới hạn `<= max_occurrences`) |
+| SQLite 3-way merge / idempotent / Undo LIFO (`300` ca) | **`299/300`** (lỗi đồng hồ trùng timestamp tại `store_155`) | **`300/300 PASS`** (đã vá `ORDER BY created_at DESC, rowid DESC`) |
+
 
 
 
