@@ -66,3 +66,31 @@ def test_windows_install_and_uninstall_scripts_syntax_and_safety_guards() -> Non
                 check=False,
             )
             assert res.returncode == 0, f"PowerShell syntax error in {script_path.name}: {res.stderr}"
+
+
+def test_lazy_imports_defer_httpx_and_cryptography_at_startup() -> None:
+    """Verify cold-start optimization: importing slotmend.api.app does not eagerly load httpx or cryptography."""
+    code = (
+        "import sys; import slotmend.api.app; "
+        "assert 'httpx' not in sys.modules, 'httpx loaded eagerly'; "
+        "assert 'cryptography' not in sys.modules, 'cryptography loaded eagerly'"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_animated_demo_gif_valid_and_compact() -> None:
+    """Verify docs/assets/slotmend-demo.gif is a valid looping GIF89a with 6 frames and compact size."""
+    gif_path = REPO_ROOT / "docs" / "assets" / "slotmend-demo.gif"
+    assert gif_path.exists()
+    data = gif_path.read_bytes()
+    assert data.startswith(b"GIF89a")
+    assert b"NETSCAPE2.0" in data
+    assert data.endswith(b"\x3b")
+    assert len(data) < 1024 * 1024  # < 1 MiB
+    assert data.count(b"\x21\xf9\x04") == 6

@@ -23,8 +23,6 @@ from typing import Any
 from urllib.parse import quote, urlparse
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-import httpx
-
 from slotmend.calendar_core.ics_codec import resolve_tzid_name
 from slotmend.contracts import (
     CalendarEvent,
@@ -366,6 +364,8 @@ def pull_remote_calendar(
         )
 
     if provider == "google_calendar":
+        import httpx
+
         url = safe_url
         headers: dict[str, str] = {"Accept": "application/json"}
         if bearer_token:
@@ -389,6 +389,8 @@ def pull_remote_calendar(
         return RemotePullOutput(items=items, issues=issues, is_read_only_feed=False)
 
     if provider == "microsoft_graph":
+        import httpx
+
         url = validate_caldav_url(endpoint_url)
         headers_ms: dict[str, str] = {"Accept": "application/json"}
         if bearer_token:
@@ -510,6 +512,8 @@ def push_remote_event(
         )
 
     if provider == "google_calendar":
+        import httpx
+
         href = validate_caldav_url(remote_href)
         headers: dict[str, str] = {"Content-Type": "application/json", "Accept": "application/json"}
         if bearer_token:
@@ -554,6 +558,8 @@ def push_remote_event(
         )
 
     if provider == "microsoft_graph":
+        import httpx
+
         href = validate_caldav_url(remote_href)
         headers_ms: dict[str, str] = {"Content-Type": "application/json", "Accept": "application/json"}
         if bearer_token:

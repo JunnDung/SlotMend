@@ -11,9 +11,6 @@ import struct
 from datetime import UTC, datetime
 from typing import Any
 
-from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-
 MAGIC = b"SMBK"
 FORMAT_VERSION = 1
 SCHEMA_VERSION = 1
@@ -88,6 +85,8 @@ def encrypt_backup_payload(
     header_bytes = _canonical_json_bytes(header)
     prefix = MAGIC + struct.pack(">I", len(header_bytes)) + header_bytes
 
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
     aesgcm = AESGCM(key)
     ciphertext = aesgcm.encrypt(nonce, compressed, associated_data=prefix)
     return prefix + ciphertext
@@ -131,6 +130,9 @@ def decrypt_backup_payload(raw_bytes: bytes, passphrase: str) -> dict[str, Any]:
 
     if iterations < 10_000 or iterations > 5_000_000 or len(salt) != 16 or len(nonce) != 12:
         raise BackupFormatError("Tham số mã hóa vượt ngưỡng an toàn.")
+
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
     key = _derive_key(passphrase, salt, iterations)
     aesgcm = AESGCM(key)

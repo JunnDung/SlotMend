@@ -5,9 +5,9 @@ from __future__ import annotations
 import json
 import os
 import re
+import socket
 from typing import Any
-
-import httpx
+from urllib.parse import urlparse
 
 from slotmend.contracts import ChatEvidence
 from slotmend.detection.extractor import parse_chat_turns
@@ -182,9 +182,24 @@ def get_ollama_config() -> tuple[str, str]:
     return url, model
 
 
+def _is_loopback_port_open(url: str, timeout_s: float = 0.06) -> bool:
+    parsed = urlparse(url)
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        with socket.create_connection((host, port), timeout=timeout_s):
+            return True
+    except OSError:
+        return False
+
+
 def is_ollama_available(timeout_s: float = 0.5) -> bool:
     url, _ = get_ollama_config()
+    if not _is_loopback_port_open(url, timeout_s=min(timeout_s, 0.08)):
+        return False
     try:
+        import httpx
+
         with httpx.Client(trust_env=False, timeout=timeout_s) as client:
             resp = client.get(f"{url}/api/tags")
             return resp.status_code == 200
@@ -249,6 +264,8 @@ def extract_chat_intent_with_ollama(
             {"role": "user", "content": f"Hội thoại:\n{chat_text}"},
         ],
     }
+
+    import httpx
 
     with httpx.Client(trust_env=False, timeout=timeout_s) as client:
         resp = client.post(f"{url}/api/chat", json=payload)

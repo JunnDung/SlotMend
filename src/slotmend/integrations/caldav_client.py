@@ -13,8 +13,6 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from urllib.parse import urljoin, urlparse
 
-import httpx
-
 from slotmend.calendar_core.ics_codec import export_ics_copy, parse_ics_bytes
 from slotmend.contracts import CalendarEvent, ImportIssue
 
@@ -96,6 +94,8 @@ def pull_caldav_calendar(
     url = validate_caldav_url(calendar_url)
     auth = (username, password or "") if username else None
 
+    import httpx
+
     with httpx.Client(trust_env=False, timeout=timeout_s, auth=auth, follow_redirects=False) as client:
         resp = client.request(
             "REPORT",
@@ -161,6 +161,8 @@ def push_event_to_caldav(
         headers["If-Match"] = remote_etag
 
     auth = (username, password or "") if username else None
+    import httpx
+
     with httpx.Client(trust_env=False, timeout=timeout_s, auth=auth, follow_redirects=False) as client:
         resp = client.put(
             href,

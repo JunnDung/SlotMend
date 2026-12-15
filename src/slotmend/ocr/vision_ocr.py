@@ -15,6 +15,7 @@ import base64
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -22,8 +23,7 @@ import unicodedata
 from contextlib import suppress
 from difflib import SequenceMatcher
 from pathlib import Path
-
-import httpx
+from urllib.parse import urlparse
 
 from slotmend.contracts import OcrExtractResult
 
@@ -243,9 +243,26 @@ def is_tesseract_available() -> bool:
     return find_tesseract_executable() is not None
 
 
-def is_vision_ocr_available(timeout_s: float = 0.5) -> bool:
-    url, model = get_ocr_config()
+def _is_local_port_open(url: str, timeout_s: float = 0.06) -> bool:
+    parsed = urlparse(url)
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
     try:
+        with socket.create_connection((host, port), timeout=timeout_s):
+            return True
+    except OSError:
+        return False
+
+
+def is_vision_ocr_available(timeout_s: float = 0.5) -> bool:
+    if is_tesseract_available() or is_winrt_ocr_available():
+        return True
+    url, model = get_ocr_config()
+    if not _is_local_port_open(url, timeout_s=min(timeout_s, 0.08)):
+        return False
+    try:
+        import httpx
+
         with httpx.Client(trust_env=False, timeout=timeout_s) as client:
             resp = client.get(f"{url}/api/tags")
             if resp.status_code == 200:
@@ -258,7 +275,7 @@ def is_vision_ocr_available(timeout_s: float = 0.5) -> bool:
                     return True
     except Exception:
         pass
-    return is_tesseract_available() or is_winrt_ocr_available()
+    return False
 
 
 _SPEAKER_LINE_RE = re.compile(
@@ -595,6 +612,8 @@ def _call_ollama_vision_once(
             }
         ],
     }
+    import httpx
+
     with httpx.Client(trust_env=False, timeout=timeout_s) as client:
         resp = client.post(f"{url}/api/chat", json=payload)
         resp.raise_for_status()
