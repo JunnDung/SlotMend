@@ -24,13 +24,13 @@ SPEAKER_RE = re.compile(
 )
 
 WEEKDAY_PATTERNS: list[tuple[re.Pattern[str], int]] = [
-    (re.compile(r"\b(?:thứ\s*(?:2|hai)|thu\s*(?:2|hai)|t2)\b", re.IGNORECASE), 0),
-    (re.compile(r"\b(?:thứ\s*(?:3|ba)|thu\s*(?:3|ba)|t3)\b", re.IGNORECASE), 1),
-    (re.compile(r"\b(?:thứ\s*(?:4|tư|tu)|thu\s*(?:4|tư|tu)|t4)\b", re.IGNORECASE), 2),
-    (re.compile(r"\b(?:thứ\s*(?:5|năm|nam)|thu\s*(?:5|năm|nam)|t5)\b", re.IGNORECASE), 3),
-    (re.compile(r"\b(?:thứ\s*(?:6|sáu|sau)|thu\s*(?:6|sáu|sau)|t6)\b", re.IGNORECASE), 4),
-    (re.compile(r"\b(?:thứ\s*(?:7|bảy|bay)|thu\s*(?:7|bảy|bay)|t7)\b", re.IGNORECASE), 5),
-    (re.compile(r"\b(?:chủ\s*nhật|chu\s*nhat|cn)\b", re.IGNORECASE), 6),
+    (re.compile(r"\b(?:thứ\s*(?:2|hai)|thu\s*(?:2|hai)|t2|monday|mon)\b", re.IGNORECASE), 0),
+    (re.compile(r"\b(?:thứ\s*(?:3|ba)|thu\s*(?:3|ba)|t3|tuesday|tues|tue)\b", re.IGNORECASE), 1),
+    (re.compile(r"\b(?:thứ\s*(?:4|tư|tu)|thu\s*(?:4|tư|tu)|t4|wednesday|wed)\b", re.IGNORECASE), 2),
+    (re.compile(r"\b(?:thứ\s*(?:5|năm|nam)|thu\s*(?:5|năm|nam)|t5|thursday|thurs|thu(?=\s*(?:\d{1,2}\s*(?::|h|am\b|pm\b)|at\b|[,.;!?]|$)))\b", re.IGNORECASE), 3),
+    (re.compile(r"\b(?:thứ\s*(?:6|sáu|sau)|thu\s*(?:6|sáu|sau)|t6|friday|fri)\b", re.IGNORECASE), 4),
+    (re.compile(r"\b(?:thứ\s*(?:7|bảy|bay)|thu\s*(?:7|bảy|bay)|t7|saturday|sat)\b", re.IGNORECASE), 5),
+    (re.compile(r"\b(?:chủ\s*nhật|chu\s*nhat|cn|sunday|sun)\b", re.IGNORECASE), 6),
 ]
 
 EXPLICIT_DATE_RE = re.compile(
@@ -39,8 +39,8 @@ EXPLICIT_DATE_RE = re.compile(
 )
 
 TIME_RE = re.compile(
-    r"(?<!\d)(\d{1,2})\s*(?:(?::|giờ|gio|h|g)\s*(\d[0-9oO](?![a-zA-ZÀ-ỹ0-9])|\d)?|rưỡi|ruoi|r\b)\s*"
-    r"(sáng|trưa|trua|chiều|chieu|tối|đêm|dem|am|pm|"
+    r"(?<!\d)(\d{1,2})\s*(?:(?::|giờ|gio|h|g)\s*(\d\d|\d[oO](?![a-zA-ZÀ-ỹ0-9])|\d)?|rưỡi|ruoi|r\b|(?=\s*(?:am|pm|o['’]?clock)\b))\s*"
+    r"(sáng|trưa|trua|chiều|chieu|tối|đêm|dem|am|pm|o['’]?clock|"
     r"sang(?=\s*(?:nhé|nhe|nha|đi|di|ạ|nhỉ|nhi|với|voi|tại|tai|[,.;!?\n]|$))|"
     r"toi(?=\s*(?:nhé|nhe|nha|đi|di|ạ|nhỉ|nhi|với|voi|tại|tai|[,.;!?\n]|$)))?",
     re.IGNORECASE,
@@ -63,6 +63,13 @@ VAGUE_TIME_OR_DATE_RE = re.compile(
     r"sau\s*giờ\s*làm|sau\s*gio\s*lam|chiều\s*muộn|chieu\s*muon|"
     r"sáng\s*sớm|sang\s*som|"
     r"(?:dời|đổi|chuyển|doi|chuyen)\s*(?:sang|qua)\s*(?:tuần\s*sau|tuan\s*sau|tuần\s*tới|tuan\s*toi)(?=\s*(?:nhé|nha|đi|[,.;!?]|$)))\b",
+    re.IGNORECASE,
+)
+
+REMINDER_BILINGUAL_RE = re.compile(
+    r"(?:remind(?:\s*me|\s*us)?|nhắc(?:\s*nhở|\s*mình|\s*lịch)?|nhac(?:\s*nho|\s*minh|\s*lich)?)\s+"
+    r"(\d{1,3})\s*(mins?|minutes?|m\b|phút|phut|p\b|hrs?|hours?|tiếng|tieng|giờ|gio|h\b)\s*"
+    r"(?:before|trước|truoc|trc)\b",
     re.IGNORECASE,
 )
 
@@ -104,25 +111,25 @@ DURATION_RE = re.compile(
 )
 
 DURATION_DELTA_EXTEND_RE = re.compile(
-    r"k[eé]o\s*d[aà]i\s*th[eêé]m\s*"
+    r"(?:k[eé]o\s*d[aà]i\s*th[eêé]m|extend(?:\s*(?:th[eêé]m|by))?)\s*"
     r"(?:(n[uử]a)\s*(ti[eếé]ng|gi[oờ])|"
     r"(\d{1,2})\s*(?:ti[eếé]ng|gi[oờ])\s*(r[uư][oỡ]i)|"
-    r"(\d{1,3})\s*(ph[uú]t|p\b|ti[eếé]ng|gi[oờ]|h\b))",
+    r"(\d{1,3})\s*(ph[uú]t|p\b|mins?|minutes?|m\b|ti[eếé]ng|gi[oờ]|h\b|hrs?|hours?))",
     re.IGNORECASE,
 )
 
 DURATION_DELTA_SHORTEN_RE = re.compile(
-    r"r[uú]t\s*ng[aắ]n\s*(?:b[oớ]t|đ[i]|di|xu[oố]ng)\s*"
+    r"(?:r[uú]t\s*ng[aắ]n\s*(?:b[oớ]t|đ[i]|di|xu[oố]ng)|shorten(?:\s*by)?)\s*"
     r"(?:(n[uử]a)\s*(ti[eếé]ng|gi[oờ])|"
     r"(\d{1,2})\s*(?:ti[eếé]ng|gi[oờ])\s*(r[uư][oỡ]i)|"
-    r"(\d{1,3})\s*(ph[uú]t|p\b|ti[eếé]ng|gi[oờ]|h\b))",
+    r"(\d{1,3})\s*(ph[uú]t|p\b|mins?|minutes?|m\b|ti[eếé]ng|gi[oờ]|h\b|hrs?|hours?))",
     re.IGNORECASE,
 )
 
 TIME_RANGE_RE = re.compile(
-    r"(?:từ\s+|tu\s+)?(\d{1,2})\s*(?:(?::|h|g|giờ|gio)\s*(\d{1,2})?|rưỡi|ruoi|r\b)\s*"
-    r"(?:[-–—~]|đến|den|tới|toi)\s*"
-    r"(\d{1,2})\s*(?:(?::|h|g|giờ|gio)\s*(\d{1,2})?|rưỡi|ruoi|r\b)",
+    r"(?:từ\s+|tu\s+|from\s+)?(\d{1,2})\s*(?:(?::|h|g|giờ|gio)\s*(\d{1,2})?|rưỡi|ruoi|r\b|(?=\s*(?:am|pm)\b))\s*(?:am|pm)?\s*"
+    r"(?:[-–—~]|đến|den|tới|toi|to)\s*"
+    r"(\d{1,2})\s*(?:(?::|h|g|giờ|gio)\s*(\d{1,2})?|rưỡi|ruoi|r\b|(?=\s*(?:am|pm)\b))\s*(?:am|pm)?",
     re.IGNORECASE,
 )
 
@@ -149,42 +156,43 @@ AMBIGUOUS_TIMEZONE_RE = re.compile(
 )
 
 ONLINE_PLATFORM_RE = re.compile(
-    r"(?:(?:chuyển|chuyen|đổi|doi|họp|hop)\s*(?:sang|qua)?\s*(?:họp\s*|hop\s*)?(?:online\s*)?(?:qua\s+|bằng\s+|trên\s+)?|"
-    r"(?:trên|tren)\s+)\b(Google\s*Meet|Microsoft\s*Teams|MS\s*Teams|Zoom|Teams)\b",
+    r"(?:(?:chuyển|chuyen|đổi|doi|họp|hop|switch|move)\s*(?:sang|qua|to)?\s*(?:họp\s*|hop\s*)?(?:online\s*)?(?:qua\s+|bằng\s+|trên\s+|on\s+)?|"
+    r"(?:trên|tren|via|on)\s+)\b(Google\s*Meet|Microsoft\s*Teams|MS\s*Teams|Zoom|Teams)\b",
     re.IGNORECASE,
 )
 
 TIME_DELTA_DELAY_RE = re.compile(
     r"(?:(?:lùi|lũi|lui)\s*(?:[^\d,.;!?]{1,40}?\s+)?(?:lại|lai|thêm|them)\s*|"
-    r"(?:lùi|lũi|lui|trễ|tre|muộn|muon|dời\s*(?:trễ|muộn|lại)|doi\s*(?:tre|muon|lai))\s*"
-    r"(?:(?:lại|lai|thêm|them|hơn|hon|sau)\s*)?)"
+    r"(?:lùi|lũi|lui|trễ|tre|muộn|muon|dời\s*(?:trễ|muộn|lại)|doi\s*(?:tre|muon|lai)|push\s*back|move\s*back|delay(?:\s*by)?)\s*"
+    r"(?:(?:lại|lai|thêm|them|hơn|hon|sau|by)\s*)?)"
     r"(?:(nửa|nua)\s*(tiếng|tieng|giờ|gio)|"
     r"(\d{1,2})\s*(?:tiếng|tieng|giờ|gio)\s*(rưỡi|ruoi)|"
-    r"(\d{1,3})\s*(phút|phut|p\b|tiếng|tieng|giờ|gio|h\b))",
+    r"(\d{1,3})\s*(phút|phut|p\b|mins?|minutes?|m\b|tiếng|tieng|giờ|gio|h\b|hrs?|hours?))",
     re.IGNORECASE,
 )
 
 TIME_DELTA_EARLY_RE = re.compile(
-    r"(?:đẩy\s*(?:lên\s*)?sớm|day\s*(?:len\s*)?som|đẩy\s*lên|day\s*len|dịch\s*lên|dich\s*len|dời\s*sớm|doi\s*som|zời\s*sớm|lên\s*sớm|len\s*sớm|sớm|som)\s*"
-    r"(?:(?:hơn|hon|lại|lai|lên|len|trước|truoc)\s*)?"
+    r"(?:đẩy\s*(?:lên\s*)?sớm|day\s*(?:len\s*)?som|đẩy\s*lên|day\s*len|dịch\s*lên|dich\s*len|dời\s*sớm|doi\s*som|zời\s*sớm|lên\s*sớm|len\s*sớm|sớm|som|"
+    r"bring\s*forward|move\s*up|pull\s*forward|earlier(?:\s*by)?)\s*"
+    r"(?:(?:hơn|hon|lại|lai|lên|len|trước|truoc|by)\s*)?"
     r"(?:(nửa|nua)\s*(tiếng|tieng|giờ|gio)|"
     r"(\d{1,2})\s*(?:tiếng|tieng|giờ|gio)\s*(rưỡi|ruoi)|"
-    r"(\d{1,3})\s*(phút|phut|p\b|tiếng|tieng|giờ|gio|h\b))",
+    r"(\d{1,3})\s*(phút|phut|p\b|mins?|minutes?|m\b|tiếng|tieng|giờ|gio|h\b|hrs?|hours?))",
     re.IGNORECASE,
 )
 
 LOCATION_PATTERNS: list[re.Pattern[str]] = [
     re.compile(
         r"(?:(?:đổi|doi)\s*(?:quán|quan|địa\s*điểm|dia\s*diem|chỗ|chổ|cho|phòng|phong|venue|location)?\s*(?:sang|qua|thành|thanh|về|ve)\b|"
-        r"(?:chuyển|chuyen)\s*(?:quán|quan|địa\s*điểm|dia\s*diem|chỗ|chổ|cho|phòng|phong|venue|location)?\s*(?:sang|qua|về|ve)\b|"
+        r"(?:chuyển|chuyen|switch)\s*(?:quán|quan|địa\s*điểm|dia\s*diem|chỗ|chổ|cho|phòng|phong|venue|location)?\s*(?:sang|qua|về|ve|to)\b|"
         r"(?:dời|zời|doi)\s*(?:quán|quan|địa\s*điểm|dia\s*diem|chỗ|chổ|cho|phòng|phong|venue|location)\s*(?:sang|qua|về|ve)\b|"
         r"(?:quay\s*lại|quay\s*lai|trở\s*lại|tro\s*lai|về\s*lại|ve\s*lai)\s+|"
-        r"(?:qua|sang)\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|sảnh|sanh|cơ\s*sở)|"
-        r"(?:\d{1,2}(?::|h|g|\/)\d{0,2}\s*(?:trưa|sáng|chiều|tối)?\s*(?:ngày\s*\d{1,2}/\d{1,2})?\s+)(?:(?:ở|o|tại|tai)\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|sảnh|sanh|cơ\s*sở)|(?=(?:phòng|phong)\s+\d[A-Za-z0-9]*\b))|"
-        r"(?:\d{1,3}\s*(?:phút|phut|tiếng|tieng|giờ|gio)\s+)(?:ở|o|tại|tai)\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|sảnh|sanh|cơ\s*sở)|"
+        r"(?:qua|sang)\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|tầng|tang|lầu|lau|số|so\s+\d|sảnh|sanh|cơ\s*sở)|"
+        r"(?:\d{1,2}(?::|h|g|\/)\d{0,2}\s*(?:trưa|sáng|chiều|tối|am|pm)?\s*(?:ngày\s*\d{1,2}/\d{1,2})?\s+)(?:(?:ở|o|tại|tai)\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|tầng|tang|lầu|lau|số|so\s+\d|sảnh|sanh|cơ\s*sở|\d+\s+[A-ZÀ-Ỹ])|(?=(?:phòng|phong)\s+\d[A-Za-z0-9]*\b))|"
+        r"(?:\d{1,3}\s*(?:phút|phut|tiếng|tieng|giờ|gio)\s+)(?:ở|o|tại|tai)\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|tầng|tang|lầu|lau|số|so\s+\d|sảnh|sanh|cơ\s*sở)|"
         r"(?:gặp|gap)\s*(?:nhau\s*)?(?:ở|tại|tai)\b|(?:họp|hop)\s*(?:ở|tại|tai)\b|(?:ăn|an)\s*(?:ở|tại|tai)\b|"
         r"(?:địa\s*điểm|dia\s*diem|venue)\s*(?:mới\s*|moi\s*)?(?:là|la|:))\s*"
-        r"([^.,;!?\n]+)",
+        r"([^.,;!?\n]+(?:,\s*(?:quận|quan|q\.?\s*\d|phường|phuong|p\.?\s*\d|tòa|toa|tầng|tang|lầu|lau|khu|tp\.?|thành\s*phố|hà\s*nội|hcm)[^.,;!?\n]*)?)",
         re.IGNORECASE,
     ),
 ]
@@ -247,6 +255,9 @@ TENTATIVE_MARKERS = (
     "có ai bận",
     "hỏi ý kiến",
     "thăm dò",
+    "maybe",
+    "not sure",
+    "probably",
 )
 
 CONFIRM_MARKERS = (
@@ -276,15 +287,17 @@ CONFIRM_MARKERS = (
     "ukie",
     "ô kê",
     "confirmed",
+    "sounds good",
+    "works for me",
     "nhé",
     "nha",
     "nhá",
 )
 
 STANDALONE_CONFIRM_RE = re.compile(
-    r"^(?:(?:ok|oke|okay|okla|okie|uki|ukie|ô\s*kê|ừ|uh|vâng|dạ)\s*)?"
-    r"(?:ok|oke|okay|okla|okie|uki|ukie|ô\s*kê|chốt|chot|đồng\s*ý|dong\s*y|nhất\s*trí|vậy|cứ\s*vậy|duyệt|confirmed|chuẩn\s*rồi|được|đc|dc)"
-    r"(?:\s+(?:vậy|chốt|chot|nhé|nha|nhá|đi|luôn|rồi|mọi\s*người|mn))*[!.,\s]*$",
+    r"^(?:(?:ok|oke|okay|okla|okie|uki|ukie|ô\s*kê|ừ|uh|vâng|dạ|sounds\s+good|works\s+for\s+me)\s*[,!]?\s*)?"
+    r"(?:ok|oke|okay|okla|okie|uki|ukie|ô\s*kê|chốt|chot|đồng\s*ý|dong\s*y|nhất\s*trí|vậy|cứ\s*vậy|duyệt|confirmed|sounds\s+good|works\s+for\s+me|chuẩn\s*rồi|được|đc|dc)"
+    r"(?:\s+(?:vậy|chốt|chot|nhé|nha|nhá|đi|luôn|rồi|mọi\s*người|mn|team))*[!.,\s]*$",
     re.IGNORECASE,
 )
 
@@ -315,15 +328,15 @@ GLOBAL_NO_CHANGE_RE = re.compile(
     r"\b(?:(?:giữ|giu)\s*(?:nguyên|nguyen)\s*(?:lịch|lich|như\s*cũ|nhu\s*cu|tất\s*cả|hết)|"
     r"(?:không|ko|khong|khum|hong|hông)\s*(?:đổi|doi)\s*(?:gì|gi|lịch|lich|nữa|nua)|"
     r"(?:đừng|dung)\s*(?:đổi|doi)|(?:vẫn|van)\s*(?:như\s*cũ|nhu\s*cu|y\s*cũ|y\s*cu)|"
-    r"(?:không|ko|khong|khum)\s*(?:dời|doi|zời)\s*(?:nữa|nua))\b",
+    r"(?:không|ko|khong|khum)\s*(?:dời|doi|zời)\s*(?:nữa|nua)|no\s*change)\b",
     re.IGNORECASE,
 )
 
 KEEP_TIME_RE = re.compile(
-    r"(?:(?:giữ|giu)\s*(?:(?:nguyên|nguyen)\s*)?(?:(?:giờ|gio)\s*)?|"
-    r"(?:vẫn|van)\s*(?:là\s*|la\s*|giữ\s*|giu\s*)?|"
+    r"(?:(?:giữ|giu|keep)\s*(?:(?:nguyên|nguyen)\s*)?(?:(?:giờ|gio|monday|mon|tuesday|tue|wednesday|wed|thursday|thu|friday|fri|saturday|sat|sunday|sun)\s*)?|"
+    r"(?:vẫn|van)\s*(?:là\s*|la\s*|giữ\s*|giu\s*|keep\s*)?|"
     r"(?:vẫn|van)\s*(?:để|de)\s*|(?:không|ko|khong|khum)\s*(?:đổi|doi)\s*(?:giờ|gio))\s*"
-    r"(?:(?:lúc|luc)\s*)?(\d{1,2})\s*(?:(?::|h|g|giờ|gio)\s*(\d{1,2})?|rưỡi|ruoi|r\b)?",
+    r"(?:(?:lúc|luc|at)\s*)?(\d{1,2})\s*(?:(?::|h|g|giờ|gio)\s*(\d{1,2})?|rưỡi|ruoi|r\b|am|pm)?",
     re.IGNORECASE,
 )
 
@@ -335,17 +348,17 @@ KEEP_LOCATION_RE = re.compile(
 )
 
 TIME_CHANGE_TRIGGER_RE = re.compile(
-    r"\b(?:dời|zời|đổi|doi|chuyển|chuyen|lùi|lui|đẩy|day|sang|qua|thành|thanh|lên|len|xuống|xuong|về|ve|chốt|chot|lúc|luc|nhầm|nham|mới\s*đúng|moi\s*dung|mới\s*kịp|moi\s*kip|mới\s*rảnh|moi\s*ranh|sửa\s*lại)\b",
+    r"\b(?:dời|zời|đổi|doi|chuyển|chuyen|lùi|lui|đẩy|day|sang|qua|thành|thanh|lên|len|xuống|xuong|về|ve|chốt|chot|lúc|luc|nhầm|nham|mới\s*đúng|moi\s*dung|mới\s*kịp|moi\s*kip|mới\s*rảnh|moi\s*ranh|sửa\s*lại|move|reschedule|shift|push|switch|to)\b",
     re.IGNORECASE,
 )
 
 DATE_SHIFT_TRIGGER_RE = re.compile(
-    r"(?:dời|zời|đổi|doi|chuyển|chuyen|lùi|lui|đẩy|day|rời)\s*(?:lịch|lich|buổi|buoi|cuộc\s*họp|hẹn|kèo)?\s*(?:(?:từ|tu)\s+[^,.;]+?\s+)?(?:sang|qua|thành|thanh|về|ve|đến|den|tới|toi|lên|len)\s+([^,.;!?]+)",
+    r"(?:dời|zời|đổi|doi|chuyển|chuyen|lùi|lui|đẩy|day|rời|move|reschedule|shift)\s*(?:lịch|lich|buổi|buoi|cuộc\s*họp|hẹn|kèo)?\s*(?:(?:từ|tu|from)\s+[^,.;]+?\s+)?(?:sang|qua|thành|thanh|về|ve|đến|den|tới|toi|lên|len|to)\s+([^,.;!?]+)",
     re.IGNORECASE,
 )
 
 LOCATION_TAIL_CLEAN_RE = re.compile(
-    r"\s*(?:\b(?:nhé|nhe|nha|nhá|đi|di|hen|ha|ạ|nhỉ|thôi|thoi|như\s*cũ|nhu\s*cu|như\s*lịch\s*cũ|nha mọi người|mọi người|moi nguoi|mn|"
+    r"\s*(?:\b(?:nhé|nhe|nha|nhá|đi|di|hen|ha|ạ|nhỉ|thôi|thoi|như\s*cũ|nhu\s*cu|như\s*lịch\s*cũ|nha mọi người|mọi người|moi nguoi|mn|team|"
     r"mới đúng|moi dung|được không|duoc khong|được ko|duoc ko|đc ko|dc ko|đc k|dc k|có được không|thấy sao|nghĩ sao|"
     r"cho tiện|cho gần|cho mát|cho rộng|lúc\s+\d.*|luc\s+\d.*|vào\s+lúc.*|vào\s+thứ.*|"
     r"nhưng.*|nhung.*|còn\s+giờ.*|(?:và|va)\s+nhớ\s+rời.*|nhớ\s+rời.*|(?:và|va)\s+nhắc.*|nhắc\s+(?:trước|trc).*|rời\s+nhà.*|và|va))$",
@@ -446,6 +459,7 @@ def _parse_times_in_text(text: str) -> list[tuple[int, int, bool, str, int]]:
     # Mask explicit DD/MM dates, reminders, durations, relative time-delta phrases, and background context times
     masked = EXPLICIT_DATE_RE.sub(lambda m: " " * len(m.group(0)), text)
     masked = REMINDER_RE.sub(lambda m: " " * len(m.group(0)), masked)
+    masked = REMINDER_BILINGUAL_RE.sub(lambda m: " " * len(m.group(0)), masked)
     masked = DURATION_RE.sub(lambda m: " " * len(m.group(0)), masked)
     masked = DURATION_DELTA_EXTEND_RE.sub(lambda m: " " * len(m.group(0)), masked)
     masked = DURATION_DELTA_SHORTEN_RE.sub(lambda m: " " * len(m.group(0)), masked)
@@ -493,8 +507,8 @@ def _parse_times_in_text(text: str) -> list[tuple[int, int, bool, str, int]]:
 
     for m in TIME_RE.finditer(masked):
         raw = m.group(0).strip()
-        # Require explicit time separator (:, h, g, giờ, rưỡi, r)
-        if not re.search(r"(?::|h|g|giờ|gio|rưỡi|ruoi|r\b)", raw, re.IGNORECASE):
+        # Require explicit time separator (:, h, g, giờ, rưỡi, r) or explicit English am/pm/o'clock
+        if not re.search(r"(?::|h|g|giờ|gio|rưỡi|ruoi|r\b|am\b|pm\b|o['’]?clock\b)", raw, re.IGNORECASE):
             continue
         hour = int(m.group(1))
         min_str = m.group(2)
@@ -570,14 +584,19 @@ def _parse_date_in_segment(text: str) -> ExtractedDate | None:
     if re.search(r"\b(?:ngày\s*mốt|ngay\s*mot|ngày\s*kia|ngay\s*kia|\bmốt\b)\b", low):
         return ExtractedDate(kind="relative_days", offset_days=2, raw_phrase="ngày mốt")
     if (
-        re.search(r"\b(?:ngày\s*mai|ngay\s*mai|(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi)\s*mai)\b", low)
+        re.search(r"\b(?:ngày\s*mai|ngay\s*mai|tomorrow|(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi)\s*mai)\b", low)
         or re.match(r"^mai\b", stripped)
     ):
         return ExtractedDate(kind="relative_days", offset_days=1, raw_phrase="ngày mai")
-    if re.search(r"\b(?:hôm\s*nay|hom\s*nay|(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi)\s*nay)\b", low):
+    if re.search(r"\b(?:hôm\s*nay|hom\s*nay|today|(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi)\s*nay)\b", low):
         return ExtractedDate(kind="relative_days", offset_days=0, raw_phrase="hôm nay")
 
-    next_week = bool(re.search(r"\b(?:tuần\s*sau|tuan\s*sau|tuần\s*tới|tuan\s*toi)\b", low))
+    next_week = bool(
+        re.search(
+            r"\b(?:tuần\s*sau|tuan\s*sau|tuần\s*tới|tuan\s*toi|next\s+(?:week|monday|mon|tuesday|tues|tue|wednesday|wed|thursday|thurs|thu|friday|fri|saturday|sat|sunday|sun))\b",
+            low,
+        )
+    )
     for pat, wd in WEEKDAY_PATTERNS:
         m_wd = pat.search(stripped)
         if m_wd:
@@ -617,8 +636,9 @@ def _clean_location(raw_loc: str) -> str:
         return ""
     if re.match(
         r"^(?:thứ\s*\w+|thu\s*\w+|t[2-7]|chủ\s*nhật|chu\s*nhat|cn|ngày\s*\d|ngay\s*\d|mai|mốt|mot|hôm\s*nay|hom\s*nay|"
+        r"tomorrow|today|next\s+\w+|monday|mon|tuesday|tues?|wednesday|wed|thursday|thurs?|friday|fri|saturday|sat|sunday|sun|"
         r"(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi)\s+(?:nay|mai|mốt|mot|thứ|thu|t[2-7]|chủ\s*nhật|chu\s*nhat|cn)|"
-        r"\d{1,2}\s*(?:h|g|:|giờ|gio|rưỡi|ruoi))",
+        r"\d{1,2}\s*(?:h|g|:|giờ|gio|rưỡi|ruoi|am\b|pm\b|o['’]?clock\b))",
         loc,
         re.IGNORECASE,
     ):
@@ -676,7 +696,7 @@ def _parse_vn_duration_groups(m: re.Match[str]) -> int:
     if m.group(5) and m.group(6):
         val = int(m.group(5))
         unit = m.group(6).lower()
-        return val * 60 if unit in ("tiếng", "tieng", "giờ", "gio", "h") else val
+        return val * 60 if unit in ("tiếng", "tieng", "giờ", "gio", "h", "hr", "hrs", "hour", "hours") else val
     return 0
 
 
@@ -716,32 +736,41 @@ def _extract_duration(
 def _extract_reminder(text: str, evidence: ChatEvidence, confirmed: bool) -> ExtractedReminder | None:
     m_clear = REMINDER_CLEAR_RE.search(text)
     m = REMINDER_RE.search(text)
-    if m_clear and (m is None or m_clear.start() >= m.start()):
+    m_bi = REMINDER_BILINGUAL_RE.search(text)
+    first_rem = m or m_bi
+    if m_clear and (first_rem is None or m_clear.start() >= first_rem.start()):
         return ExtractedReminder(
             minutes_before=None,
             raw_phrase=m_clear.group(0).strip(),
             confirmed=confirmed,
             evidence=evidence,
         )
-    if not m:
-        return None
-    if m.group(1):  # "nửa tiếng" / "nửa giờ"
-        minutes = 30
-    elif m.group(3):  # "1 tiếng rưỡi"
-        minutes = int(m.group(3)) * 60 + 30
-    elif m.group(5) and m.group(6):  # "1h15" / "1 giờ 15"
-        minutes = int(m.group(5)) * 60 + int(m.group(6))
-    elif m.group(7) and m.group(8):  # standard "30 phút" / "2 tiếng"
-        val = int(m.group(7))
-        unit = m.group(8).lower()
-        minutes = val * 60 if unit in ("tiếng", "tieng", "giờ", "gio", "h") else val
+    if m is not None:
+        if m.group(1):  # "nửa tiếng" / "nửa giờ"
+            minutes = 30
+        elif m.group(3):  # "1 tiếng rưỡi"
+            minutes = int(m.group(3)) * 60 + 30
+        elif m.group(5) and m.group(6):  # "1h15" / "1 giờ 15"
+            minutes = int(m.group(5)) * 60 + int(m.group(6))
+        elif m.group(7) and m.group(8):  # standard "30 phút" / "2 tiếng"
+            val = int(m.group(7))
+            unit = m.group(8).lower()
+            minutes = val * 60 if unit in ("tiếng", "tieng", "giờ", "gio", "h") else val
+        else:
+            return None
+        raw_phrase = m.group(0).strip()
+    elif m_bi is not None:
+        val = int(m_bi.group(1))
+        unit = m_bi.group(2).lower()
+        minutes = val * 60 if unit in ("tiếng", "tieng", "giờ", "gio", "h", "hr", "hrs", "hour", "hours") else val
+        raw_phrase = m_bi.group(0).strip()
     else:
         return None
     if minutes <= 0 or minutes > 1440:
         return None
     return ExtractedReminder(
         minutes_before=minutes,
-        raw_phrase=m.group(0).strip(),
+        raw_phrase=raw_phrase,
         confirmed=confirmed,
         evidence=evidence,
     )
