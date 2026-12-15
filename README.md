@@ -105,6 +105,7 @@ slotmend export ban-sao.csv --format csv                       # Xuất bản sa
 slotmend export-itip --uid demo-dinner-fri@slotmend.local      # Xuất gói cập nhật chuẩn RFC 5546 iTIP (.ics)
 slotmend inspect-itip invite-update.ics                        # Xem diff gói iTIP gửi tới (lưu cần --apply --yes)
 slotmend reminders --within-minutes 1440 --json                # Xem, tạm hoãn (--snooze) hoặc đánh dấu xong (--dismiss) nhắc việc
+slotmend sync-audit --limit 20 --json                          # Xem nhật ký kiểm toán đẩy/hoàn tác lịch ngoài (chỉ đọc)
 slotmend backup export backup.smbak                            # Sao lưu mã hóa AES-256-GCM (mật khẩu qua env/prompt)
 ```
 

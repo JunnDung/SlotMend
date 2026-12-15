@@ -857,3 +857,61 @@ def test_e2e_remote_reconcile_toctou_stale_etag_and_batch_queue_audit(
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+@pytest.mark.e2e
+def test_e2e_remote_audit_history_and_selective_rollback(
+    page: Page, live_url: str
+) -> None:
+    """Real browser E2E #15: Push to mock Google -> Open Audit History -> Verify write-lock -> Selective Rollback (If-Match)."""
+    from benchmarks.run_integrations_benchmark import _GoogleState, _start_mock_google
+
+    g_state = _GoogleState()
+    srv, g_url = _start_mock_google(g_state)
+    try:
+        page.goto(live_url, wait_until="networkidle")
+        page.locator("#caldav-details summary").click()
+        page.locator("#remote-provider-select").select_option("google_calendar")
+        page.locator("#caldav-url-input").fill(g_url)
+        page.locator("#remote-bearer-input").fill("ya29.E2E_AUDIT_HISTORY")
+        page.locator("#btn-caldav-pull").click()
+        page.wait_for_function(
+            "() => document.getElementById('event-list').textContent.includes('Ăn tối nhóm Google')"
+        )
+
+        # Apply local venue change and push to mock Google Calendar
+        page.locator("#chat-textarea").fill("Minh: Ăn tối nhóm Google giữ 19h đổi sang Quán Audit E2E nhé.")
+        page.locator("#btn-analyze").click()
+        page.wait_for_function(
+            "() => document.getElementById('field-changes-list').textContent.includes('Quán Audit E2E')"
+        )
+        page.locator("#btn-apply").click()
+        page.wait_for_function(
+            "() => document.getElementById('event-list').textContent.includes('Quán Audit E2E')"
+        )
+
+        page.locator("#btn-remote-preview-push").click()
+        page.locator("#remote-diff-panel").wait_for(state="visible")
+        page.locator("#caldav-allow-write").check()
+        page.locator("#btn-caldav-push-last").click()
+        page.locator("#remote-diff-panel").wait_for(state="hidden")
+        assert g_state.events["g-1"]["location"] == "Quán Audit E2E"
+
+        # Open Audit History panel: rollback button starts disabled while allow_write is unchecked!
+        page.locator("#btn-remote-audit-history").click()
+        page.locator("#remote-audit-panel").wait_for(state="visible")
+        rb_btn = page.locator("#remote-audit-list .btn-remote-audit-rollback").first
+        rb_btn.wait_for(state="visible")
+        assert rb_btn.is_disabled()
+
+        # Check allow_write -> click per-row selective rollback -> verify badge turns 'Đã hoàn tác' & remote restored!
+        page.locator("#caldav-allow-write").check()
+        assert not rb_btn.is_disabled()
+        rb_btn.click()
+        page.wait_for_function(
+            "() => document.getElementById('remote-audit-list').textContent.includes('Đã hoàn tác')"
+        )
+        assert g_state.events["g-1"]["location"] == "Quán Cũ Google"
+    finally:
+        srv.shutdown()
+        srv.server_close()

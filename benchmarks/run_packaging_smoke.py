@@ -287,6 +287,33 @@ def _measure_single_launch(exe_path: Path, db_path: Path, run_smoke: bool) -> tu
                         and ch11.get("location") == "Quán Lụa Mới"
                     )
                 smoke_checks["v11_typos_and_anti_bleed_api"] = v11_ok
+
+                # Verify v12 VN-EN code-switching ('move sang 3pm') & Vietnamese street address inside frozen exe
+                r_v12 = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": (
+                            "Minh: Họp rà soát giao diện chốt move sang 3pm "
+                            "và đổi địa điểm sang 125 Nguyễn Huệ, Quận 1 nhé team."
+                        ),
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                v12_ok = False
+                if r_v12.status_code == 200:
+                    p12 = r_v12.json()
+                    ch12 = {
+                        fc["field"]: str(fc["after"] or "")
+                        for fc in p12.get("field_changes", [])
+                        if fc.get("kind") == "CHANGE"
+                    }
+                    v12_ok = (
+                        p12.get("outcome") == "PROPOSE_UPDATE"
+                        and ch12.get("start_at", "").startswith("2026-12-17T15:00")
+                        and ch12.get("location") == "125 Nguyễn Huệ, Quận 1"
+                    )
+                smoke_checks["v12_bilingual_and_address_api"] = v12_ok
         return cold_ms, smoke_checks
     finally:
         proc.terminate()
@@ -350,6 +377,20 @@ def run_packaging_smoke(
             rem_cli_json = json.loads(rem_cli_proc.stdout)
             rem_cli_ok = isinstance(rem_cli_json, list)
         smoke_checks["frozen_cli_reminders_json"] = rem_cli_ok
+
+        # Direct offline CLI sync-audit check (`slotmend.exe sync-audit --json`)
+        aud_cli_proc = subprocess.run(
+            [str(exe_path), "sync-audit", "--db-path", str(Path(tmp) / "cli_doctor.db"), "--json"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=15,
+            check=False,
+        )
+        aud_cli_ok = False
+        if aud_cli_proc.returncode == 0 and aud_cli_proc.stdout.strip():
+            aud_cli_ok = isinstance(json.loads(aud_cli_proc.stdout), list)
+        smoke_checks["frozen_cli_sync_audit_json"] = aud_cli_ok
 
         # Direct offline CLI RFC 5546 iTIP export + inspect --yes guard on the frozen Windows binary
         itip_db = Path(tmp) / "cli_itip.db"

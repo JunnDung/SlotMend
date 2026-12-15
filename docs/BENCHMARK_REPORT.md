@@ -757,13 +757,59 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Số lần `GET` khi quét trôi dạt 4 sự kiện trên cùng lịch ngoài | N+1 gọi lẻ | **Đúng `1` lần `GET`, `0` ghi HTTP** |
 | Khóa TOCTOU trên Web UI (`expected_live_etag`) & `stop_on_conflict` đợt | Chưa truyền từ UI | **Dừng `CONFLICT_STOPPED` với `0` ghi HTTP + hoàn tác cả đợt `batch_id`** |
 
-## 63. Cải tiến hậu-1.0 #63 (Chốt Đợt 15) — Hiệu năng API, Chrome E2E `14/14` TOCTOU, WCAG `28/28` & Đóng gói `slotmend.exe` (`20/20` smoke, `20.03 MB`, `1.15s`) + `SHA256SUMS.txt`
+## 63. Cải tiến hậu-1.0 #63 (`150140b`, Chốt Đợt 15) — Hiệu năng API, Chrome E2E `14/14` TOCTOU, WCAG `28/28` & Đóng gói `slotmend.exe` (`20/20` smoke, `20.03 MB`, `1.15s`) + `SHA256SUMS.txt`
 
 - **Lệnh tái hiện:** `python -m benchmarks.run_perf`, `pytest tests/test_e2e_playwright.py tests/test_a11y_audit.py`, `.\scripts\build-windows-exe.ps1 -Mode onedir`, `python -m benchmarks.run_packaging_smoke`, và `python scripts/prepare_release.py`.
 - **Kết quả đo cuối Đợt 15:**
   - **Hiệu năng API SQLite WAL (`run_perf.py`):** `list_events` **`3.21 ms`**, `analyze` **`5.53 ms`**, `apply+undo` **`7.99 ms`**, `export` **`4.43 ms`** p50 (giữ nguyên/nhanh hơn mốc #51).
   - **Trình duyệt thật Chrome:** Playwright E2E **`13/13 → 14/14 PASS`** (ca #14 xác minh trực tiếp khóa `expected_live_etag` dừng `0` `PATCH` khi lịch ngoài thay đổi giữa Preview và Merge + quét trôi dạt hàng đợi `0` ghi); WCAG 2.1 AA **`26/26 → 28/28 PASS`** (`0` lỗi tương phản, `>= 36px`, `0px` tràn ngang `360px`).
   - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.03 MB`** (`43.04 MB` giải nén, `668` tệp), khởi động lạnh trung vị **`1,149.2 ms`** (`1,142.7 ms` min), **`20/20` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm `v11` `19h3o` + chống lẫn đa sự kiện), xác minh `SHA256SUMS.txt` 100%.
+
+## 64. Cải tiến hậu-1.0 #64 (`3d462e0`) — Bộ đo công sở song ngữ Việt–Anh & Địa chỉ thực `v12_workplace_bilingual` (24 ca) & Đối đầu `qwen3:1.7b`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_benchmark --dataset benchmarks/dataset_v12_workplace_bilingual.json --split all --include-ollama` và `pytest tests/test_v12_workplace_bilingual.py`.
+- **Kết quả đo trước → sau (24 hội thoại công sở song ngữ: `move sang 3pm`, `push back 30 mins`, `bring forward 15 mins`, `extend 45 mins`, `Fri 2pm`, `next Monday 9am`, `125 Nguyễn Huệ, Quận 1`, `maybe?`, `7 o'clock`):**
+
+| Phương án | Chọn sai cuộc hẹn | Đổi sai trường | Hỏi đúng lúc | Giải quyết đủ thông tin | Accuracy / Macro-F1 | Độ trễ TB |
+|---|---:|---:|---:|---:|---:|---:|
+| `rules_engine` Trước (`150140b`) | 0/24 | 16/20 | 1/4 | 5/20 | `0.417 / 0.411` | `0.50 ms` |
+| `last_message_baseline` | 5/24 | 5/19 | 4/4 | 15/20 | `0.792 / 0.552` | `1.07 ms` |
+| `ollama_local` (`qwen3:1.7b`, `127.0.0.1:11434`) | 0/24 | 12/21 | 2/4 | 10/20 | `0.792 / 0.731` | `1,206.06 ms` |
+| **`rules_engine` Sau #64 (`3d462e0`, Mặc định)** | **`0/24`** | **`0/19`** | **`4/4 (100%)`** | **`20/20 (100%)`** | **`1.000 / 1.000`** | **`0.57 ms`** |
+
+- **Quyết định:** `rules_engine` thắng áp đảo (`20/20` vs `10/20`, nhanh hơn **`2,116×`**; tổng 174 hội thoại khó đối đầu trên 7 tập: `rules_engine` `134/134` vs `qwen3:1.7b` `32/134`) → giữ `rules_engine` làm mặc định. Tổng **12 bộ benchmark (`dev`..`v12`): `310/310 (100%, 0 hồi quy)`**.
+
+## 65. Cải tiến hậu-1.0 #65 (`a56289f`) — OCR cục bộ mở rộng 42 ảnh chụp cực khó (`36/36 → 42/42`: Slack Dark, Microsoft Teams, địa chỉ số nhà, ảnh cuộn dài 8 lượt, ghép 5 ảnh)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_ocr_benchmark` và `pytest tests/test_local_ocr.py`.
+- **Kết quả đo trước → sau (100% offline trên Windows WinRT OCR):**
+
+| Chỉ số | Trước (`3d462e0`) | Sau (`a56289f`) |
+|---|---:|---:|
+| Khớp đề xuất đầu cuối (42 ảnh) | `40/42` (`95.2%`) | **`42/42 (100%)`** |
+| Tập 34 ảnh khó | `32/34` (`94.1%`) | **`34/34 (100%)`** |
+| CER trung bình toàn tập / tập khó | `0.1550` / `0.1570` | **`0.1516` / `0.1529` (`740.5 ms`/ảnh)** |
+| CER Night Shift mờ `q=26` (`ocr_41`) / Địa chỉ (`ocr_39`) | `0.1939` / `0.1475` | **`0.1122` / `0.0984`** |
+
+## 66. Cải tiến hậu-1.0 #66 (`f24aa72`) — Lịch sử kiểm toán đẩy/hoàn tác lịch ngoài trên Web UI, CLI `slotmend sync-audit` & Ma trận 3 nhà cung cấp mock `52/52`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_integrations_benchmark` và `pytest tests/test_calendar_providers.py`.
+- **Kết quả đo trước → sau (100% mock HTTP cục bộ, `0` tài khoản thật):**
+
+| Chỉ số | Trước (`a56289f`) | Sau (`f24aa72`) |
+|---|---:|---:|
+| Ma trận kiểm định an toàn 3 nhà cung cấp (`CalDAV` + `Google` + `Outlook`) | `46/46` (`2,215 ms`) | **`52/52 (100%, 2,568 ms)`** |
+| Số lệnh CLI ngoại tuyến | `12` | **`13`** (thêm `slotmend sync-audit --provider/--batch-id/--json`) |
+| Hoàn tác lịch sử từng lần trên Web UI & lọc `GET /api/integrations/push/audit` | Chỉ hoàn tác lần cuối | **Bảng lịch sử + hoàn tác chọn lọc theo `push_id` khóa `allow_write` & `If-Match`** |
+
+## 67. Cải tiến hậu-1.0 #67 (Chốt Đợt 16) — Fuzz `2,250/2,250`, Chrome E2E `15/15`, WCAG `30/30` & Đóng gói `slotmend.exe` (`22/22` smoke, `20.03 MB`, `1.17s`) + `SHA256SUMS.txt`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_property_fuzz`, `pytest tests/test_e2e_playwright.py tests/test_a11y_audit.py`, `.\scripts\build-windows-exe.ps1 -Mode onedir`, `python -m benchmarks.run_packaging_smoke`, và `python scripts/prepare_release.py`.
+- **Kết quả đo cuối Đợt 16:**
+  - **Property-based & Fuzz (`seed=20261216`):** **`2,000/2,000 → 2,250/2,250 PASS (0 lỗi trong 3.06s)`** (thêm `250/250` ca song ngữ Việt–Anh + địa chỉ + nhắc việc).
+  - **Trình duyệt thật Chrome:** Playwright E2E **`14/14 → 15/15 PASS`** (ca #15 xác minh trọn luồng Đẩy → Lịch sử kiểm toán → khóa chỉ đọc → Hoàn tác chọn lọc `If-Match`); WCAG 2.1 AA **`28/28 → 30/30 PASS`** (`7/7` region landmarks có nhãn duy nhất hợp lệ, `0` lỗi tương phản, `>= 36px`, `0px` tràn ngang `360px`).
+  - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.03 MB`** (`43.04 MB` giải nén, `668` tệp), khởi động lạnh trung vị **`1,174.9 ms`** (`1,169.2 ms` min), **`22/22` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm `v12` song ngữ + địa chỉ & `slotmend.exe sync-audit --json`), xác minh `SHA256SUMS.txt` 100%.
+
 
 
 
