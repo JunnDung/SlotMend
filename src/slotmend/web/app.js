@@ -1,12 +1,14 @@
 const state = {
   events: [],
   revisions: [],
+  reminders: [],
   presets: [],
   searchQuery: "",
   currentProposal: null,
   lastAnalyzePayload: null,
   lastShortcutsTrigger: null,
   lastEditEventId: null,
+  lastRemotePreview: null,
 };
 
 const FIELD_LABELS = {
@@ -120,14 +122,48 @@ async function refreshHealth() {
 }
 
 async function refreshEventsAndRevisions() {
-  const [events, revisions] = await Promise.all([
+  const [events, revisions, reminders] = await Promise.all([
     apiJson("/api/events"),
     apiJson("/api/revisions"),
+    apiJson("/api/reminders/upcoming?within_minutes=14400").catch(() => []),
   ]);
   state.events = events;
   state.revisions = revisions;
+  state.reminders = Array.isArray(reminders) ? reminders : [];
   renderEvents();
   renderRevisions();
+  renderReminders();
+}
+
+function renderReminders() {
+  const countEl = $("reminder-count");
+  const listEl = $("reminder-list");
+  if (!countEl || !listEl) return;
+  countEl.textContent = String(state.reminders.length);
+  if (!state.reminders.length) {
+    listEl.innerHTML = `<li class="event-meta">Chưa có nhắc việc nào trong 10 ngày tới.</li>`;
+    return;
+  }
+  listEl.innerHTML = state.reminders
+    .slice(0, 12)
+    .map((r) => {
+      const kindTag =
+        r.kind === "RELATIVE"
+          ? `<span class="tag tag-reminder">Nhắc tương đối (-${r.offset_minutes}p)</span>`
+          : `<span class="tag tag-fixed-reminder">Nhắc cố định (-${r.offset_minutes}p)</span>`;
+      const firedTag = r.already_fired
+        ? `<span class="tag tag-fixed-reminder">Đã báo</span>`
+        : "";
+      return `
+        <li class="reminder-item">
+          <div><strong>${escapeHtml(r.summary)}</strong></div>
+          <div class="event-meta">Nhắc lúc: ${escapeHtml(formatVnDateTime(r.fire_at))} · Cuộc hẹn: ${escapeHtml(formatVnDateTime(r.event_start_at))}</div>
+          ${r.location ? `<div class="event-meta">Địa điểm: ${escapeHtml(r.location)}</div>` : ""}
+          <div class="btn-row">${kindTag}${firedTag}</div>
+        </li>
+      `;
+    })
+    .join("");
 }
 
 function renderEvents() {
@@ -635,7 +671,17 @@ function wireEvents() {
   });
   $("btn-close-shortcuts").addEventListener("click", () => $("shortcuts-dialog").close());
   $("shortcuts-dialog").addEventListener("close", () => {
-    if (state.lastShortcutsTrigger && typeof state.lastShortcutsTrigger.focus === "function") {
+    const active = document.activeElement;
+    const shouldRestore =
+      !active ||
+      active === document.body ||
+      active === document.documentElement ||
+      $("shortcuts-dialog").contains(active);
+    if (
+      shouldRestore &&
+      state.lastShortcutsTrigger &&
+      typeof state.lastShortcutsTrigger.focus === "function"
+    ) {
       state.lastShortcutsTrigger.focus();
     }
     state.lastShortcutsTrigger = null;
@@ -761,49 +807,234 @@ function wireEvents() {
     }
   });
 
+  // Reminders panel actions
+  $("btn-refresh-reminders").addEventListener("click", async () => {
+    await refreshEventsAndRevisions();
+    showToast(`Đã làm mới danh sách nhắc việc (${state.reminders.length} mục sắp tới).`);
+  });
+
+  $("btn-check-reminders").addEventListener("click", async () => {
+    try {
+      const res = await apiJson("/api/reminders/check-due", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          lookback_minutes: 10,
+          dispatch_system_notification: $("reminder-toast-optin").checked,
+        }),
+      });
+      if (res.due_reminders.length > 0) {
+        showToast(
+          `Có ${res.due_reminders.length} nhắc việc đến hạn (đã chống báo trùng ${res.suppressed_duplicate_count} mục).`
+        );
+      } else {
+        showToast("Hiện chưa có nhắc việc nào đến hạn.");
+      }
+      await refreshEventsAndRevisions();
+    } catch (err) {
+      showToast(`Lỗi kiểm tra nhắc việc: ${err.message}`);
+    }
+  });
+
+  // Encrypted local backup (.smbak) export & restore
+  $("backup-upload-label").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      $("backup-file-input").click();
+    }
+  });
+
+  $("btn-backup-export").addEventListener("click", async () => {
+    const passphrase = $("backup-passphrase").value;
+    if (!passphrase || passphrase.length < 8) {
+      $("backup-status").textContent = "Mật khẩu sao lưu cần tối thiểu 8 ký tự.";
+      showToast("Mật khẩu sao lưu cần tối thiểu 8 ký tự.");
+      $("backup-passphrase").focus();
+      return;
+    }
+    try {
+      const resp = await fetch("/api/backup/export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ passphrase }),
+      });
+      if (!resp.ok) {
+        const errData = await resp.json().catch(() => ({}));
+        throw new Error(errData.detail || `Lỗi HTTP ${resp.status}`);
+      }
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "slotmend-backup.smbak";
+      a.click();
+      URL.revokeObjectURL(url);
+      const evCount = resp.headers.get("X-SlotMend-Events-Count") || String(state.events.length);
+      const msg = `Đã tạo bản sao lưu mã hóa AES-256-GCM (${evCount} cuộc hẹn, ${blob.size} byte).`;
+      $("backup-status").textContent = msg;
+      showToast(msg);
+    } catch (err) {
+      $("backup-status").textContent = `Lỗi sao lưu: ${err.message}`;
+      showToast(`Lỗi sao lưu: ${err.message}`);
+    }
+  });
+
+  $("backup-file-input").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const passphrase = $("backup-passphrase").value;
+    if (!passphrase) {
+      $("backup-status").textContent = "Hãy nhập mật khẩu sao lưu trước khi chọn tệp .smbak.";
+      showToast("Hãy nhập mật khẩu sao lưu trước khi khôi phục.");
+      e.target.value = "";
+      $("backup-passphrase").focus();
+      return;
+    }
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("passphrase", passphrase);
+    try {
+      const res = await apiJson("/api/backup/restore", { method: "POST", body: fd });
+      $("backup-status").textContent = res.message;
+      showToast(res.message);
+      await refreshEventsAndRevisions();
+    } catch (err) {
+      $("backup-status").textContent = `Khôi phục thất bại (dữ liệu hiện tại được giữ nguyên): ${err.message}`;
+      showToast(`Khôi phục thất bại: ${err.message}`);
+    } finally {
+      e.target.value = "";
+    }
+  });
+
+  // Unified 3-provider external calendar bridge (CalDAV / Google / Outlook Graph)
+  function syncRemoteProviderFields() {
+    const prov = $("remote-provider-select").value;
+    const isCaldav = prov === "caldav";
+    $("caldav-basic-creds").classList.toggle("hidden", !isCaldav);
+    $("remote-token-wrap").classList.toggle("hidden", isCaldav);
+    if (prov === "google_calendar") {
+      $("caldav-url-input").placeholder = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+    } else if (prov === "microsoft_graph") {
+      $("caldav-url-input").placeholder = "https://graph.microsoft.com/v1.0/me/events";
+    } else {
+      $("caldav-url-input").placeholder = "http://127.0.0.1:5232/user/calendar/";
+    }
+  }
+
+  function syncRemotePushButton() {
+    const pushBtn = $("btn-caldav-push-last");
+    const canPush =
+      Boolean(state.lastRemotePreview?.can_push) && $("caldav-allow-write").checked;
+    pushBtn.disabled = !canPush;
+    pushBtn.setAttribute("aria-disabled", canPush ? "false" : "true");
+  }
+
+  $("remote-provider-select").addEventListener("change", syncRemoteProviderFields);
+  $("caldav-allow-write").addEventListener("change", syncRemotePushButton);
+  syncRemoteProviderFields();
+
   $("caldav-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const url = $("caldav-url-input").value.trim();
     if (!url) return;
+    const provider = $("remote-provider-select").value;
     try {
-      const res = await apiJson("/api/integrations/caldav/pull", {
+      const res = await apiJson("/api/integrations/pull", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          calendar_url: url,
-          username: $("caldav-user-input").value.trim() || null,
-          password: $("caldav-pass-input").value || null,
+          provider,
+          endpoint_url: url,
+          username: provider === "caldav" ? $("caldav-user-input").value.trim() || null : null,
+          password: provider === "caldav" ? $("caldav-pass-input").value || null : null,
+          bearer_token: provider !== "caldav" ? $("remote-bearer-input").value.trim() || null : null,
           default_timezone: $("tz-input").value.trim() || "Asia/Ho_Chi_Minh",
         }),
       });
+      $("remote-diff-panel").classList.add("hidden");
+      state.lastRemotePreview = null;
+      syncRemotePushButton();
       showImportReport(res.import_result);
       showToast(res.message);
       await refreshEventsAndRevisions();
     } catch (err) {
-      showToast(`Lỗi tải CalDAV: ${err.message}`);
+      showToast(`Lỗi tải lịch ngoài (${provider}): ${err.message}`);
+    }
+  });
+
+  $("btn-remote-preview-push").addEventListener("click", async () => {
+    const activeRev = state.revisions.find((r) => !r.undone && r.action !== "UNDO");
+    if (!activeRev) {
+      showToast("Chưa có cuộc hẹn nào vừa được duyệt sửa để xem trước thay đổi đẩy.");
+      return;
+    }
+    try {
+      const preview = await apiJson("/api/integrations/push/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ event_id: activeRev.event_id }),
+      });
+      state.lastRemotePreview = preview;
+      $("caldav-allow-write").checked = false;
+      $("remote-diff-summary").textContent = `${preview.message} (Nguồn: ${preview.provider} · ETag: ${preview.etag || "không có"})`;
+      if (preview.changed_fields && preview.changed_fields.length > 0) {
+        const rows = preview.changed_fields
+          .map(
+            (d) => `
+            <tr>
+              <td>${escapeHtml(FIELD_LABELS[d.field] || d.field)}</td>
+              <td>${escapeHtml(formatSnapshotValue(d.field, d.remote_before))}</td>
+              <td><strong>${escapeHtml(formatSnapshotValue(d.field, d.local_after))}</strong></td>
+            </tr>`
+          )
+          .join("");
+        $("remote-diff-table-wrap").innerHTML = `
+          <table class="merge-table">
+            <thead>
+              <tr><th>Trường</th><th>Trên lịch gốc</th><th>Bản đã duyệt sắp đẩy</th></tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>
+        `;
+      } else {
+        $("remote-diff-table-wrap").innerHTML = `<p class="event-meta">Không có trường nào thay đổi.</p>`;
+      }
+      $("remote-diff-panel").classList.remove("hidden");
+      syncRemotePushButton();
+      showToast(preview.message);
+    } catch (err) {
+      showToast(`Lỗi xem diff lịch ngoài: ${err.message}`);
     }
   });
 
   $("btn-caldav-push-last").addEventListener("click", async () => {
-    const activeRev = state.revisions.find((r) => !r.undone && r.action !== "UNDO");
-    if (!activeRev) {
-      showToast("Chưa có cuộc hẹn nào vừa được duyệt sửa để đẩy lên CalDAV.");
+    if (!state.lastRemotePreview || !state.lastRemotePreview.can_push) {
+      showToast("Hãy xem trước diff thay đổi trước khi đẩy.");
       return;
     }
+    const provider = state.lastRemotePreview.provider;
     try {
-      const res = await apiJson("/api/integrations/caldav/push", {
+      const res = await apiJson("/api/integrations/push", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          event_id: activeRev.event_id,
+          event_id: state.lastRemotePreview.event_id,
           allow_write: $("caldav-allow-write").checked,
-          username: $("caldav-user-input").value.trim() || null,
-          password: $("caldav-pass-input").value || null,
+          confirm_push: true,
+          username: provider === "caldav" ? $("caldav-user-input").value.trim() || null : null,
+          password: provider === "caldav" ? $("caldav-pass-input").value || null : null,
+          bearer_token: provider !== "caldav" ? $("remote-bearer-input").value.trim() || null : null,
         }),
       });
       showToast(res.message);
+      if (res.status === "APPLIED") {
+        $("remote-diff-panel").classList.add("hidden");
+        state.lastRemotePreview = null;
+        $("caldav-allow-write").checked = false;
+        syncRemotePushButton();
+      }
     } catch (err) {
-      showToast(`Lỗi đẩy CalDAV: ${err.message}`);
+      showToast(`Lỗi đẩy lịch ngoài (${provider}): ${err.message}`);
     }
   });
 }
