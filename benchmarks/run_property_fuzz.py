@@ -343,6 +343,146 @@ def _fuzz_store_merge_invariants_300(rng: random.Random) -> dict[str, Any]:
     return {"total": total, "failures": len(failures), "sample": failures[:5]}
 
 
+def _fuzz_itip_250(rng: random.Random, demo_events: list[CalendarEvent]) -> dict[str, Any]:
+    """250 RFC 5546 iTIP mutation & safety invariant cases (CRLF injection, stale SEQUENCE, unknown UID, garbage bytes)."""
+    from slotmend.calendar_core.itip import build_itip_message, inspect_itip_to_proposal
+    from slotmend.contracts import ProposalOutcome
+
+    failures: list[str] = []
+    normal = next(e for e in demo_events if not e.is_recurring)
+    total = 250
+    for i in range(total):
+        try:
+            mode = i % 5
+            if mode == 0:
+                # Stale SEQUENCE MUST ALWAYS return NO_CHANGE (never PROPOSE_UPDATE / PROPOSE_CANCEL)
+                local_seq = rng.randint(2, 10)
+                stale_seq = rng.randint(1, local_seq - 1)
+                local_ev = normal.model_copy(update={"sequence": local_seq})
+                inc_ev = normal.model_copy(
+                    update={"sequence": stale_seq, "location": f"Stale Loc {i}"}
+                )
+                msg = build_itip_message(inc_ev, method="REQUEST")
+                prop = inspect_itip_to_proposal(msg.ics_content.encode("utf-8"), [local_ev])
+                assert prop.outcome == ProposalOutcome.NO_CHANGE
+            elif mode == 1:
+                # Unknown UID MUST NEVER auto-create -> NEEDS_CLARIFICATION (ITIP_UNKNOWN_UID)
+                stranger = normal.model_copy(update={"uid": f"unknown-{i}-{rng.randint(1,999)}@slotmend.local"})
+                msg = build_itip_message(stranger, method="REQUEST")
+                prop = inspect_itip_to_proposal(msg.ics_content.encode("utf-8"), [normal])
+                assert prop.outcome == ProposalOutcome.NEEDS_CLARIFICATION
+                assert "ITIP_UNKNOWN_UID" in prop.clarification_reasons
+            elif mode == 2:
+                # CRLF / semicolon injection in organizer/attendee email MUST ALWAYS raise ValueError
+                bad_email = rng.choice(
+                    [
+                        f"a{i}@example.test\r\nSUMMARY:Injected",
+                        f"a{i}@example.test\nLOCATION:Bad",
+                        f"a{i}@example.test;ROLE=CHAIR",
+                        "not-an-email",
+                    ]
+                )
+                try:
+                    build_itip_message(normal, organizer_email=bad_email)
+                    raise AssertionError(f"Expected ValueError for {bad_email!r}")
+                except ValueError:
+                    pass
+            elif mode == 3:
+                # Arbitrary garbage/truncated/binary bytes MUST NEVER crash inspect_itip_to_proposal
+                junk = bytes(rng.getrandbits(8) for _ in range(rng.randint(1, 200)))
+                prop = inspect_itip_to_proposal(junk, [normal])
+                assert prop.outcome == ProposalOutcome.NEEDS_CLARIFICATION
+            else:
+                # Valid newer REQUEST or CANCEL round-trip with random venue/comment
+                loc = f"Quán Fuzz {i}"
+                inc_ev = normal.model_copy(update={"sequence": normal.sequence + 1, "location": loc})
+                msg = build_itip_message(inc_ev, method="REQUEST", comment=f"Note {i}\r\nline2")
+                assert "\r\nline2" not in msg.ics_content
+                prop = inspect_itip_to_proposal(msg.ics_content.encode("utf-8"), [normal])
+                assert prop.outcome == ProposalOutcome.PROPOSE_UPDATE
+                assert any(fc.field == "location" and fc.after == loc for fc in prop.field_changes)
+        except Exception as exc:
+            failures.append(f"itip_{i}: {type(exc).__name__}: {exc}")
+    return {"total": total, "failures": len(failures), "sample": failures[:5]}
+
+
+def _fuzz_reconcile_3way_250(rng: random.Random) -> dict[str, Any]:
+    """250 randomized 3-way remote drift reconciliation algebraic invariants."""
+    from slotmend.contracts import EventStatus
+    from slotmend.integrations.providers import REMOTE_SYNC_FIELDS, compute_3way_remote_reconcile
+
+    failures: list[str] = []
+    total = 250
+    base_ev = CalendarEvent(
+        id="fuzz-rec-1",
+        uid="fuzz-rec-1@slotmend.local",
+        summary="Họp gốc",
+        start_at="2026-12-18T14:00:00+07:00",
+        end_at="2026-12-18T15:00:00+07:00",
+        timezone="Asia/Ho_Chi_Minh",
+        location="Phòng Gốc",
+        notes="Ghi chú gốc",
+        status=EventStatus.CONFIRMED,
+    )
+    base_snap = base_ev.mutable_snapshot()
+    rem_alts = {
+        "summary": "Họp Remote",
+        "start_at": "2026-12-18T15:00:00+07:00",
+        "end_at": "2026-12-18T16:00:00+07:00",
+        "location": "Phòng Remote",
+        "notes": "Ghi chú Remote",
+        "status": EventStatus.CANCELLED,
+    }
+    loc_alts = {
+        "summary": "Họp Local",
+        "start_at": "2026-12-18T16:00:00+07:00",
+        "end_at": "2026-12-18T17:00:00+07:00",
+        "location": "Phòng Local",
+        "notes": "Ghi chú Local",
+        "status": EventStatus.CANCELLED,
+    }
+
+    for i in range(total):
+        try:
+            k_rem = rng.randint(0, 3)
+            k_loc = rng.randint(0, 3)
+            rem_fields = set(rng.sample(list(REMOTE_SYNC_FIELDS), k_rem))
+            loc_fields = set(rng.sample(list(REMOTE_SYNC_FIELDS), k_loc))
+
+            rem_upd: dict[str, Any] = {f: rem_alts[f] for f in rem_fields}
+            loc_upd: dict[str, Any] = {f: loc_alts[f] for f in loc_fields}
+            # Occasionally make both sides edit the same field to the SAME value (convergent edit -> no conflict!)
+            if i % 7 == 0 and (rem_fields & loc_fields):
+                for f in rem_fields & loc_fields:
+                    loc_upd[f] = rem_upd[f]
+
+            rem_ev = base_ev.model_copy(update=rem_upd)
+            loc_ev = base_ev.model_copy(update=loc_upd)
+            res = compute_3way_remote_reconcile(base_snap, rem_ev, loc_ev)
+
+            expected_conflicts = {
+                f
+                for f in (rem_fields & loc_fields)
+                if str(rem_upd[f]) != str(loc_upd[f])
+            }
+            assert set(res["conflicting_fields"]) == expected_conflicts
+            if expected_conflicts:
+                assert res["status"] == "CONFLICT_STOPPED"
+            else:
+                assert res["status"] != "CONFLICT_STOPPED"
+                # Disjoint preservation: EVERY remote-only edit AND EVERY local-only edit survives in merged_snapshot!
+                merged = res["merged_snapshot"]
+                rem_snap = rem_ev.mutable_snapshot()
+                loc_snap = loc_ev.mutable_snapshot()
+                for f in rem_fields - loc_fields:
+                    assert merged[f] == rem_snap[f]
+                for f in loc_fields - rem_fields:
+                    assert merged[f] == loc_snap[f]
+        except Exception as exc:
+            failures.append(f"reconcile_{i}: {type(exc).__name__}: {exc}")
+    return {"total": total, "failures": len(failures), "sample": failures[:5]}
+
+
 def run_property_fuzz() -> dict[str, Any]:
     rng = random.Random(SEED)
     demo_events, _ = parse_ics_bytes(load_demo_ics_bytes())
@@ -354,6 +494,8 @@ def run_property_fuzz() -> dict[str, Any]:
         "formats_300": _fuzz_formats_300(rng),
         "recurrence_200": _fuzz_recurrence_200(rng),
         "store_merge_300": _fuzz_store_merge_invariants_300(rng),
+        "itip_250": _fuzz_itip_250(rng, demo_events),
+        "reconcile_3way_250": _fuzz_reconcile_3way_250(rng),
     }
     total_cases = sum(s["total"] for s in sections.values())
     total_failures = sum(s["failures"] for s in sections.values())

@@ -189,6 +189,29 @@ def _measure_single_launch(exe_path: Path, db_path: Path, run_smoke: bool) -> tu
                         and changed.get("location") == "Quán Hoa Mai"
                     )
                 smoke_checks["v9_messy_chat_and_presets_api"] = v9_ok
+
+                # Verify v10 cross-year & international timezone (Europe/Paris CET -> VN) inside frozen exe
+                r_v10 = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": "Minh: Gọi điện đối tác kỹ thuật chốt dời sang 10h sáng giờ Pháp (CET) ngày 2/1 nhé.",
+                        "reference_date": "2026-12-28",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                v10_ok = False
+                if r_v10.status_code == 200:
+                    p10 = r_v10.json()
+                    ch10 = {
+                        fc["field"]: str(fc["after"] or "")
+                        for fc in p10.get("field_changes", [])
+                        if fc.get("kind") == "CHANGE"
+                    }
+                    v10_ok = (
+                        p10.get("outcome") == "PROPOSE_UPDATE"
+                        and ch10.get("start_at", "").startswith("2027-01-02T16:00")
+                    )
+                smoke_checks["v10_cross_year_intl_tz_api"] = v10_ok
         return cold_ms, smoke_checks
     finally:
         proc.terminate()
