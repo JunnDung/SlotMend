@@ -657,6 +657,7 @@ class RemoteReconcileRequest(BaseModel):
     event_id: str
     resolution: Literal["preview", "merge_and_push", "accept_remote"] = "preview"
     approved_fields: list[str] | None = None
+    expected_live_etag: str | None = None
     allow_write: bool = False
     confirm_merge: bool = False
     dry_run: bool = False

@@ -1151,6 +1151,31 @@ def create_app(
             )
 
         # resolution == "merge_and_push"
+        if req.expected_live_etag and live_etag and req.expected_live_etag != live_etag:
+            logger.info(
+                "remote_reconcile provider=%s resolution=merge_and_push status=CONFLICT_STOPPED reason=stale_preview_etag",
+                provider,
+            )
+            return RemoteReconcileResult(
+                status="CONFLICT_STOPPED",
+                provider=provider,
+                event_id=ev.id,
+                base_etag=base_etag,
+                live_remote_etag=live_etag,
+                etag_drifted=True,
+                remote_changed_fields=calc["remote_changed_fields"],
+                local_changed_fields=calc["local_changed_fields"],
+                conflicting_fields=calc["conflicting_fields"],
+                base_snapshot=base_snap,
+                live_remote_snapshot=calc["live_remote_snapshot"],
+                local_snapshot=calc["local_snapshot"],
+                merged_snapshot=calc["merged_snapshot"],
+                message=(
+                    f"Lịch ngoài ({provider}) tiếp tục thay đổi sau bản xem trước hòa giải "
+                    "(ETag không khớp bản đã duyệt) — đã dừng an toàn với 0 ghi HTTP để bạn xem lại."
+                ),
+            )
+
         if calc["conflicting_fields"]:
             logger.info(
                 "remote_reconcile provider=%s resolution=merge_and_push status=CONFLICT_STOPPED conflicts=%d",
