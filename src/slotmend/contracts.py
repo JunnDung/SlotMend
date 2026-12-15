@@ -195,6 +195,41 @@ class ScheduleConflict(BaseModel):
     message: str
 
 
+class FreeSlotSuggestion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    start_at: str
+    end_at: str
+    display_label: str
+    delta_minutes: int
+    same_day: bool = True
+    reason: str = ""
+
+
+class FreeSlotsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    desired_start_at: str
+    duration_minutes: int = Field(default=60, ge=5, le=720)
+    timezone: str = "Asia/Ho_Chi_Minh"
+    exclude_event_id: str | None = None
+    max_suggestions: int = Field(default=3, ge=1, le=8)
+    search_days: int = Field(default=3, ge=0, le=14)
+    work_start_hour: int = Field(default=7, ge=0, le=23)
+    work_end_hour: int = Field(default=22, ge=1, le=24)
+    buffer_minutes: int = Field(default=0, ge=0, le=120)
+
+
+class FreeSlotsResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    desired_start_at: str
+    duration_minutes: int
+    timezone: str
+    suggestions: list[FreeSlotSuggestion] = Field(default_factory=list)
+    reply_draft_vi: str = ""
+
+
 class CandidateEventSummary(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -235,6 +270,8 @@ class Proposal(BaseModel):
     clarification_question: str | None = None
     clarification_reasons: list[str] = Field(default_factory=list)
     conflicts: list[ScheduleConflict] = Field(default_factory=list)
+    alternative_slots: list[FreeSlotSuggestion] = Field(default_factory=list)
+    suggested_reply_vi: str | None = None
     candidates: list[CandidateEventSummary] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
 
