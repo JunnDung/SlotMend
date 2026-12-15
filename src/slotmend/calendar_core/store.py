@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS events (
     status TEXT NOT NULL DEFAULT 'CONFIRMED',
     is_recurring INTEGER NOT NULL DEFAULT 0,
     rrule TEXT,
+    exdates_json TEXT NOT NULL DEFAULT '[]',
     parent_uid TEXT,
     recurrence_id TEXT,
     sequence INTEGER NOT NULL DEFAULT 0,
@@ -127,6 +128,8 @@ class CalendarStore:
                 conn.execute("ALTER TABLE events ADD COLUMN parent_uid TEXT")
             if "recurrence_id" not in cols:
                 conn.execute("ALTER TABLE events ADD COLUMN recurrence_id TEXT")
+            if "exdates_json" not in cols:
+                conn.execute("ALTER TABLE events ADD COLUMN exdates_json TEXT NOT NULL DEFAULT '[]'")
             link_cols = {
                 str(r["name"])
                 for r in conn.execute("PRAGMA table_info(caldav_links)").fetchall()
@@ -179,6 +182,7 @@ class CalendarStore:
 
     def _row_to_event(self, row: sqlite3.Row) -> CalendarEvent:
         fixed_raw = json.loads(row["fixed_reminders_json"] or "[]")
+        exdates_raw = json.loads(row["exdates_json"] or "[]")
         return CalendarEvent(
             id=row["id"],
             uid=row["uid"],
@@ -191,6 +195,7 @@ class CalendarStore:
             status=EventStatus(row["status"]),
             is_recurring=bool(row["is_recurring"]),
             rrule=row["rrule"],
+            exdates=[str(x) for x in exdates_raw],
             parent_uid=row["parent_uid"],
             recurrence_id=row["recurrence_id"],
             sequence=int(row["sequence"]),
@@ -232,16 +237,18 @@ class CalendarStore:
                     "SELECT * FROM events WHERE uid = ?", (ev.uid,)
                 ).fetchone()
                 fixed_json = json.dumps([f.model_dump() for f in ev.fixed_reminders])
+                exdates_json = json.dumps(ev.exdates)
                 if existing_row is None:
                     event_id = str(uuid.uuid4())
                     conn.execute(
                         """
                         INSERT INTO events (
                             id, uid, summary, start_at, end_at, timezone,
-                            location, notes, status, is_recurring, rrule,
+                            location, notes, status, is_recurring, rrule, exdates_json,
+                            parent_uid, recurrence_id,
                             sequence, version, relative_reminder_minutes,
                             fixed_reminders_json, has_explicit_timezone, updated_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
                         """,
                         (
                             event_id,
@@ -255,6 +262,9 @@ class CalendarStore:
                             ev.status.value,
                             int(ev.is_recurring),
                             ev.rrule,
+                            exdates_json,
+                            ev.parent_uid,
+                            ev.recurrence_id,
                             ev.sequence,
                             ev.relative_reminder_minutes,
                             fixed_json,
@@ -275,6 +285,9 @@ class CalendarStore:
                         and existing.status == ev.status
                         and existing.is_recurring == ev.is_recurring
                         and existing.rrule == ev.rrule
+                        and existing.exdates == ev.exdates
+                        and existing.parent_uid == ev.parent_uid
+                        and existing.recurrence_id == ev.recurrence_id
                         and existing.relative_reminder_minutes == ev.relative_reminder_minutes
                     )
                     # Never silently overwrite local edits (version > 1) on re-import of source file
@@ -286,7 +299,8 @@ class CalendarStore:
                             UPDATE events SET
                                 summary = ?, start_at = ?, end_at = ?, timezone = ?,
                                 location = ?, notes = ?, status = ?, is_recurring = ?,
-                                rrule = ?, sequence = ?, relative_reminder_minutes = ?,
+                                rrule = ?, exdates_json = ?, parent_uid = ?, recurrence_id = ?,
+                                sequence = ?, relative_reminder_minutes = ?,
                                 fixed_reminders_json = ?, has_explicit_timezone = ?, updated_at = ?
                             WHERE id = ?
                             """,
@@ -300,6 +314,9 @@ class CalendarStore:
                                 ev.status.value,
                                 int(ev.is_recurring),
                                 ev.rrule,
+                                exdates_json,
+                                ev.parent_uid,
+                                ev.recurrence_id,
                                 max(existing.sequence, ev.sequence),
                                 ev.relative_reminder_minutes,
                                 fixed_json,

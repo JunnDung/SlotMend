@@ -63,19 +63,22 @@ def _start_fake_google_server(state: FakeGoogleCalendarState) -> tuple[HTTPServe
             self.end_headers()
 
         def do_PATCH(self) -> None:  # noqa: N802
+            length = int(self.headers.get("Content-Length", "0"))
+            raw_body = self.rfile.read(length) if length > 0 else b"{}"
             ev_id = self.path.rsplit("/", 1)[-1]
             ev = state.events.get(ev_id)
             if ev is None:
                 self.send_response(404)
+                self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
             if_match = self.headers.get("If-Match", "")
             if if_match and if_match != ev["etag"]:
                 self.send_response(412)
+                self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
-            length = int(self.headers.get("Content-Length", "0"))
-            patch_body = json.loads(self.rfile.read(length).decode("utf-8"))
+            patch_body = json.loads(raw_body.decode("utf-8"))
             state.patch_count += 1
             ev.update(patch_body)
             ev["etag"] = f'"g-etag-{state.patch_count + 1}"'

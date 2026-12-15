@@ -26,8 +26,10 @@
     - Đo trên 8 ảnh chụp giả lập: **8/8 (100%)** trích xuất được văn bản (0 lỗi trắng), Windows WinRT chạy **505 ms/ảnh** hoàn toàn offline.
 12. **[ĐÃ XONG] Lớp adapter lịch thật mở rộng (CalDAV + Google Calendar v3 REST) kèm xem trước diff trước khi đẩy (`a6d96a9`):**
     - Kiểm thử đầy đủ trên server mock cục bộ (0 kết nối tài khoản thật): đọc trước → xem diff trường sắp đẩy → bật quyền ghi tường minh + khóa lạc quan `If-Match` ETag (`412` dừng an toàn).
-13. **[ĐÃ XONG] Tối ưu khởi động bản Windows portable (`onedir` 1.81s, nhanh hơn 1.61×, 0 giải nén ổ C:), workflow GitHub Release kèm SHA-256 & 4 ảnh chụp UI giả lập:**
+13. **[ĐÃ XONG] Tối ưu khởi động bản Windows portable (`onedir` 1.81s, nhanh hơn 1.61×, 0 giải nén ổ C:), workflow GitHub Release kèm SHA-256 & 4 ảnh chụp UI giả lập (`aff77ff`):**
     - Thêm `slotmend_onedir.spec`, `install-windows-portable.ps1`, `.github/workflows/release-windows.yml`, và 4 ảnh chụp UI thật (dữ liệu giả) trong [docs/WALKTHROUGH.md](WALKTHROUGH.md).
+14. **[ĐÃ XONG] Khai triển `RRULE` / `EXDATE` / `RECURRENCE-ID` chuẩn RFC 5545 & phát hiện xung đột từng buổi lặp (có DST):**
+    - Hỗ trợ đầy đủ `DAILY`/`WEEKLY`/`MONTHLY`/`YEARLY`, `INTERVAL`, `COUNT`, `UNTIL`, `BYDAY`, `BYMONTHDAY`, bảo toàn `EXDATE` & `RECURRENCE-ID` qua SQLite/export `.ics`, đo trên 16 kịch bản lặp tăng từ **`9/16 → 16/16 (100%)`** (phát hiện buổi lặp tương lai `0/7 → 7/7`, p50 `0.155 ms`).
 
 ## Còn mở cho giai đoạn tiếp theo
 
