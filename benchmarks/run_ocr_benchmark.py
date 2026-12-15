@@ -457,6 +457,84 @@ CASES: list[SyntheticOcrCase] = [
         bottom_input_bar=True,
         expected_multi_count=2,
     ),
+    SyntheticOcrCase(
+        case_id="ocr_37_slack_dark_aubergine_bilingual",
+        header_title="#product-sync · Slack",
+        messages=[
+            ("Minh", "Họp rà soát giao diện chốt move sang 3:30pm ở Phòng 12A nhé team.", "10:05"),
+            ("Lan", "Sounds good, confirmed!", "10:07"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-17T15:30", "location": "12A"},
+        theme="slack_dark",
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_38_teams_violet_unread_divider",
+        header_title="Microsoft Teams · Giao Diện",
+        messages=[
+            ("Huy", "Họp rà soát giao diện giữ 14h, switch sang Microsoft Teams và extend 30 mins nhé.", "11:12"),
+            ("An", "Ok confirmed 30 mins trên Teams.", "11:14"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"end_at": "2026-12-17T16:00", "location": "Microsoft Teams"},
+        theme="teams_light",
+        date_divider="Unread messages · Today",
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_39_street_address_with_district_numbers",
+        header_title="Nhóm Sản Phẩm",
+        messages=[
+            ("Minh", "Ăn tối nhóm sản phẩm giữ 19h nhé, đổi địa điểm sang 125 Nguyễn Huệ, Quận 1.", "17:20"),
+            ("Lan", "Ok chốt 125 Nguyễn Huệ, Quận 1 nha.", "17:22"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"location": "125"},
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_40_tall_scrolling_8_turn_thread",
+        header_title="Kỹ Thuật · Kênh Chung",
+        messages=[
+            ("An", "Gọi điện đối tác kỹ thuật tối thứ Sáu dời sang 21h được không mọi người?", "15:01"),
+            ("Huy", "21h mình hơi sát giờ tan làm.", "15:03"),
+            ("Minh", "Hay push back 30 mins thành 21h30 nhé?", "15:05"),
+            ("Lan", "21h30 hợp lý đó, đổi sang họp Zoom cho ổn định.", "15:07"),
+            ("Huy", "Ok 21h30 trên Zoom mình tham gia được.", "15:09"),
+            ("An", "Nhớ remind 30 mins before để mở slide trước nha.", "15:11"),
+            ("Minh", "Chốt 21h30 trên Zoom và nhắc 30m trước nhé team.", "15:13"),
+            ("Lan", "Ok chốt!", "15:14"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T21:30", "location": "Zoom", "relative_reminder_minutes": "30"},
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_41_extreme_sepia_blur_q26_bilingual",
+        header_title="Họp Giao Diện",
+        messages=[
+            ("Lan", "Họp rà soát giao diện push back 30 mins nha mọi người.", "09:40"),
+            ("Minh", "Ok chốt lùi 30 phút thành 14h30.", "09:42"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-17T14:30"},
+        theme="night_shift",
+        blur_px=0.85,
+        jpeg_quality=26,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_42_stitched_five_screenshots_bilingual",
+        header_title="Nhóm Sản Phẩm",
+        messages=[
+            ("Minh", "Ăn tối nhóm sản phẩm thứ Sáu move sang 20h được không?", "16:00"),
+            ("Lan", "20h hơi muộn, giữ 19h đi nhưng switch venue qua Quán Đèn Lồng nhé.", "16:03"),
+            ("Huy", "Quán Đèn Lồng gần công ty, đi bộ qua được.", "16:05"),
+            ("An", "Nhớ nhắc rời nhà trước 30 phút nha mọi người.", "16:08"),
+            ("Minh", "Vậy chốt giữ 19h, đổi sang Quán Đèn Lồng và nhắc trước 30 phút nhé.", "16:10"),
+            ("Lan", "Sounds good, ok chốt!", "16:12"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"location": "Đèn Lồng", "relative_reminder_minutes": "30"},
+        screenshot_slices=((0, 2), (1, 3), (2, 4), (3, 5), (4, 6)),
+        bottom_input_bar=True,
+    ),
 ]
 
 
@@ -543,6 +621,16 @@ def _render_chat_html(
         bub_l_bg, bub_r_bg, txt_fg, meta_fg = "#fdf3dc", "#f7dfb0", "#5a4224", "#8c6d46"
         txt_r_fg, meta_r_fg = "#5a4224", "#8c6d46"
         sep_bg, sep_fg = "#e8d2a6", "#6b4f2d"
+    elif case.theme == "slack_dark":
+        body_bg, header_bg, header_fg = "#1a1d21", "#3f0e40", "#ffffff"
+        bub_l_bg, bub_r_bg, txt_fg, meta_fg = "#222529", "#2b2438", "#e8e8e8", "#ababad"
+        txt_r_fg, meta_r_fg = "#e8e8e8", "#ababad"
+        sep_bg, sep_fg = "#35373b", "#d1d2d3"
+    elif case.theme == "teams_light":
+        body_bg, header_bg, header_fg = "#f5f5f5", "#464775", "#ffffff"
+        bub_l_bg, bub_r_bg, txt_fg, meta_fg = "#ffffff", "#e8ebfa", "#242424", "#616161"
+        txt_r_fg, meta_r_fg = "#242424", "#616161"
+        sep_bg, sep_fg = "#e0e0e0", "#464775"
     else:
         body_bg, header_bg, header_fg = "#e8eef5", "#145da0", "#ffffff"
         bub_l_bg, bub_r_bg, txt_fg, meta_fg = "#ffffff", "#dbeafe", "#111827", "#64748b"
