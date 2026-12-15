@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 import uuid
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -96,6 +97,9 @@ CREATE TABLE IF NOT EXISTS caldav_links (
     read_only INTEGER NOT NULL DEFAULT 1,
     synced_at TEXT NOT NULL
 );
+
+CREATE INDEX IF NOT EXISTS idx_events_start_at ON events(start_at, summary);
+CREATE INDEX IF NOT EXISTS idx_revisions_created ON revisions(created_at DESC);
 """
 
 
@@ -104,11 +108,14 @@ def _utc_now_iso() -> str:
 
 
 class CalendarStore:
-    """Thread-safe local SQLite store for SlotMend working calendar and revision history."""
+    """Thread-safe local SQLite store with thread-local connection reuse, 3-way merge, and safe undo."""
 
     def __init__(self, db_path: str | Path) -> None:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._local = threading.local()
+        self._conn_lock = threading.Lock()
+        self._open_conns: list[sqlite3.Connection] = []
         with self._connect() as conn:
             conn.executescript(SCHEMA_SQL)
             # Lightweight idempotent migration for existing local SQLite databases
@@ -121,19 +128,46 @@ class CalendarStore:
             if "recurrence_id" not in cols:
                 conn.execute("ALTER TABLE events ADD COLUMN recurrence_id TEXT")
 
-    @contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
-        conn = sqlite3.connect(str(self.db_path), timeout=10.0)
+    def _get_thread_conn(self) -> sqlite3.Connection:
+        conn: sqlite3.Connection | None = getattr(self._local, "conn", None)
+        if conn is not None:
+            return conn
+        # Each thread keeps its own dedicated connection; check_same_thread=False allows clean shutdown via close()
+        conn = sqlite3.connect(str(self.db_path), timeout=10.0, check_same_thread=False)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode = WAL;")
+        conn.execute("PRAGMA synchronous = NORMAL;")
         conn.execute("PRAGMA foreign_keys = ON;")
+        conn.execute("PRAGMA temp_store = MEMORY;")
+        self._local.conn = conn
+        with self._conn_lock:
+            self._open_conns.append(conn)
+        return conn
+
+    def close(self) -> None:
+        """Close all tracked SQLite connections cleanly (important for Windows file locks)."""
+        with self._conn_lock:
+            for conn in self._open_conns:
+                with suppress(Exception):
+                    conn.close()
+            self._open_conns.clear()
+        if hasattr(self._local, "conn"):
+            delattr(self._local, "conn")
+
+    def __del__(self) -> None:
+        with suppress(Exception):
+            self.close()
+
+    @contextmanager
+    def _connect(self, *, write: bool = True) -> Iterator[sqlite3.Connection]:
+        conn = self._get_thread_conn()
         try:
             yield conn
-            conn.commit()
+            if write:
+                conn.commit()
         except Exception:
             conn.rollback()
             raise
-        finally:
-            conn.close()
 
     def _row_to_event(self, row: sqlite3.Row) -> CalendarEvent:
         fixed_raw = json.loads(row["fixed_reminders_json"] or "[]")
@@ -163,14 +197,14 @@ class CalendarStore:
         return self._row_to_event(row) if row is not None else None
 
     def list_events(self) -> list[CalendarEvent]:
-        with self._connect() as conn:
+        with self._connect(write=False) as conn:
             rows = conn.execute(
                 "SELECT * FROM events ORDER BY start_at ASC, summary ASC"
             ).fetchall()
             return [self._row_to_event(r) for r in rows]
 
     def get_event(self, event_id: str) -> CalendarEvent | None:
-        with self._connect() as conn:
+        with self._connect(write=False) as conn:
             return self._get_event_in_tx(conn, event_id)
 
     def import_events(
@@ -308,7 +342,7 @@ class CalendarStore:
             )
 
     def get_proposal(self, proposal_id: str) -> Proposal | None:
-        with self._connect() as conn:
+        with self._connect(write=False) as conn:
             row = conn.execute(
                 "SELECT payload_json FROM proposals WHERE proposal_id = ?", (proposal_id,)
             ).fetchone()
@@ -317,7 +351,7 @@ class CalendarStore:
             return Proposal.model_validate_json(row["payload_json"])
 
     def is_fingerprint_applied(self, fingerprint: str, event_id: str) -> bool:
-        with self._connect() as conn:
+        with self._connect(write=False) as conn:
             row = conn.execute(
                 "SELECT 1 FROM applied_fingerprints WHERE fingerprint = ? AND event_id = ?",
                 (fingerprint, event_id),
@@ -715,7 +749,7 @@ class CalendarStore:
             )
 
     def list_revisions(self) -> list[RevisionRecord]:
-        with self._connect() as conn:
+        with self._connect(write=False) as conn:
             rows = conn.execute(
                 "SELECT * FROM revisions ORDER BY created_at DESC"
             ).fetchall()
