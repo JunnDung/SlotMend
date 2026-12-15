@@ -289,6 +289,7 @@ _MOBILE_META_LINE_RE = re.compile(
 _INLINE_READ_RECEIPT_RE = re.compile(
     r"\s+(?:[0-9oOuU]{1,2}[:•.]?[0-9oOuU]{2,3}\s+)?(?:[·•]\s*)?(?:(?:đã|da|dä|đä|oa|oä|0a)\s+)?(?:xem|em|yern|gửi|gui|nhận|nhan|seen|sent|delivered)\s*$|"
     r"\s+\d{2}\s+\d{2}\s+(?:DO|DA|OA|DX)\s*$|"
+    r"\s+\d{1,2}\s*[.•:]{2,}[a-z]{1,4}\s*$|"
     r"\s*[·•]\s*(?:yern|xem|em)?\s*$",
     re.IGNORECASE,
 )
@@ -317,8 +318,9 @@ _INLINE_INPUT_BAR_RE = re.compile(
 )
 _TRAILING_REACTION_ARTIFACT_RE = re.compile(r"(?<=[.!?])\s+[a-z]\s*$")
 _DATE_DIVIDER_LINE_RE = re.compile(
-    r"^(?:h[oô]m\s+nay|h[oô]m\s+qua|ch[uư]a\s+[dđ][oọ]c|th[uứ]\s+\w+,\s*\d{1,2}/\d{1,2}(?:/\d{2,4})?)"
-    r"(?:\s*[·•\-]\s*(?:ch[uư]a\s+[dđ][oọ]c|unread|h[oô]m\s+nay))?\s*$",
+    r"^(?:h[oô]m\s+nay|h[oô]m\s+qua|ch[uư]a\s+[dđ][oọ]c|unread\s+messages|today|yesterday|"
+    r"th[uứ]\s+\w+,\s*\d{1,2}/\d{1,2}(?:/\d{2,4})?)"
+    r"(?:\s*[·•\-]\s*(?:ch[uư]a\s+[dđ][oọ]c|unread|h[oô]m\s+nay|today|yesterday))?\s*$",
     re.IGNORECASE,
 )
 _REACTION_PILL_LINE_RE = re.compile(r"^[\W_a-zA-Z]{0,2}\s*\d{1,2}\s*$")
@@ -348,7 +350,14 @@ _OCR_GLITCH_REPLACEMENTS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\b0k\b", re.IGNORECASE), "Ok"),
     (re.compile(r"\bnh6m\b", re.IGNORECASE), "nhóm"),
     (re.compile(r"\bd6i\b", re.IGNORECASE), "đổi"),
-    (re.compile(r"\bddi\s+(?=sang\b|qua\b|về\b|ve\b|quán\b|quan\b|lịch\b|lich\b|buổi\b|buoi\b|budi\b|giờ\b|gio\b|gid\b)", re.IGNORECASE), "đổi "),
+    (
+        re.compile(
+            r"\bddi\s+(?=sang\b|qua\b|về\b|ve\b|quán\b|quan\b|địa\b|dia\b|phòng\b|phong\b|chỗ\b|cho\b|venue\b|lịch\b|lich\b|buổi\b|buoi\b|budi\b|giờ\b|gio\b|gid\b)",
+            re.IGNORECASE,
+        ),
+        "đổi ",
+    ),
+    (re.compile(r"\bdia\s+di[eé]m\b", re.IGNORECASE), "địa điểm"),
     (re.compile(r"\bddi\s+(?=budi\b|buoi\b|buổi\b|họp\b|hop\b)", re.IGNORECASE), "dời "),
     (re.compile(r"\b(?:ch[oóố]t\s+)?[Il1]di\s+(?:l[aạ]i\s+)?(?=\d)", re.IGNORECASE), "chốt lùi lại "),
     (re.compile(r"\b[Il1]di\s+l[aạ]i\b", re.IGNORECASE), "lùi lại"),
@@ -391,7 +400,7 @@ _OCR_GLITCH_REPLACEMENTS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bTra\s+[Il1]di\b", re.IGNORECASE), "Trả lời"),
     (
         re.compile(
-            r"(\d{1,2}\s*(?:h|g|:)\s*\d{0,2})\s+[d0]\s+(?=qu[aá]n\b|ph[oò]ng\b|ti[eệ]m\b|nh[aà]\s*h[aà]ng\b|t[oò]a\b|s[aả]nh\b)",
+            r"(\d{1,2}\s*(?:h|g|:)\s*\d{0,2}(?:\s*(?:am|pm))?)\s+[d0]\s+(?=qu[aá]n\b|ph[oò]ng\b|ti[eệ]m\b|nh[aà]\s*h[aà]ng\b|t[oò]a\b|s[aả]nh\b)",
             re.IGNORECASE,
         ),
         r"\1 ở ",

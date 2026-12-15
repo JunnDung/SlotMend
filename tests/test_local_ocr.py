@@ -359,3 +359,20 @@ def test_ocr_strips_recalled_message_and_repairs_lowres_jpeg_time_glitches() -> 
     assert "sang 18g45 tại Phong 502" in cleaned
     assert "18g45 Phòng 502" in cleaned
     assert "trước 30 phut" in cleaned
+
+
+def test_ocr_repairs_bilingual_slack_teams_and_street_address_glitches() -> None:
+    from slotmend.ocr.vision_ocr import _merge_wrapped_chat_lines
+
+    noisy = [
+        "09:41 5G 98%",
+        "Microsoft Teams",
+        "Unread messages · Today",
+        "Minh: Hop ra soat giao dién chot move sang 3:30pm d Phong 12A nhé team. 09 ..rn",
+        "Lan: An toi nhóm san pham giữ 19h nhé, ddi dia diém sang 125 Nguyén Hué, Quan 1.",
+    ]
+    cleaned = _merge_wrapped_chat_lines(noisy)
+    assert "Unread messages" not in cleaned
+    assert "09 ..rn" not in cleaned
+    assert "3:30pm ở Phong 12A" in cleaned
+    assert "đổi địa điểm sang 125" in cleaned
