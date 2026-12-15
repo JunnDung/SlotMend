@@ -18,6 +18,9 @@
     <div class="topbar-badges" aria-label="Trạng thái riêng tư và chế độ phân tích">
       <span class="badge badge-local">Cục bộ 100% (localhost)</span>
       <span id="engine-badge" class="badge badge-engine">Quy tắc</span>
+      <button id="btn-shortcuts-help" type="button" class="btn btn-secondary btn-small" aria-haspopup="dialog" aria-controls="shortcuts-dialog" title="Mở bảng phím tắt (phím ?)">
+        Phím tắt (?)
+      </button>
     </div>
   </header>
 
@@ -36,6 +39,17 @@
       </div>
 
       <div id="import-report" class="notice hidden" role="status" aria-live="polite"></div>
+
+      <div class="search-bar">
+        <label for="event-search-input" class="sr-only">Tìm cuộc hẹn trong bản lịch làm việc</label>
+        <input
+          id="event-search-input"
+          type="search"
+          placeholder="Tìm cuộc hẹn theo tên hoặc địa điểm (phím /)..."
+          autocomplete="off"
+        />
+        <span id="event-count-status" class="event-meta" aria-live="polite"></span>
+      </div>
 
       <ul id="event-list" class="event-list" aria-label="Danh sách cuộc hẹn">
         <li class="empty-state">Chưa có lịch. Hãy nhập tệp .ics cục bộ hoặc bấm "Nạp dữ liệu mẫu".</li>
@@ -191,6 +205,22 @@
         <button id="btn-close-edit" type="button" class="btn btn-secondary">Đóng (Esc)</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- Keyboard Shortcuts Help Dialog -->
+  <dialog id="shortcuts-dialog" class="edit-dialog" aria-labelledby="shortcuts-dialog-title">
+    <h3 id="shortcuts-dialog-title">Phím tắt &amp; điều hướng bàn phím</h3>
+    <ul class="shortcuts-list">
+      <li><kbd>Ctrl</kbd> + <kbd>Enter</kbd> — Phân tích đề xuất từ ô chat</li>
+      <li><kbd>Alt</kbd> + <kbd>A</kbd> — Duyệt &amp; lưu đề xuất hiện tại</li>
+      <li><kbd>Alt</kbd> + <kbd>Z</kbd> — Hoàn tác thay đổi gần nhất</li>
+      <li><kbd>/</kbd> — Nhảy nhanh tới ô tìm kiếm cuộc hẹn</li>
+      <li><kbd>?</kbd> — Mở bảng phím tắt này</li>
+      <li><kbd>Esc</kbd> — Đóng hộp thoại hoặc bảng gộp 3 chiều</li>
+    </ul>
+    <div class="btn-row">
+      <button id="btn-close-shortcuts" type="button" class="btn btn-primary">Đóng (Esc)</button>
+    </div>
   </dialog>
 
   <script type="module" src="/static/app.js"></script>
