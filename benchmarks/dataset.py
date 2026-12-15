@@ -21,6 +21,7 @@ def _ev(
     rrule: str | None = None,
     has_explicit_timezone: bool = True,
     status: EventStatus = EventStatus.CONFIRMED,
+    relative_reminder_minutes: int | None = None,
 ) -> dict[str, Any]:
     return CalendarEvent(
         id=f"id-{uid}",
@@ -34,6 +35,7 @@ def _ev(
         is_recurring=is_recurring,
         rrule=rrule,
         has_explicit_timezone=has_explicit_timezone,
+        relative_reminder_minutes=relative_reminder_minutes,
     ).model_dump()
 
 

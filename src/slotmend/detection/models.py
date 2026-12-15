@@ -67,7 +67,7 @@ class ExtractedCancel:
 
 @dataclass(slots=True)
 class ExtractedReminder:
-    minutes_before: int
+    minutes_before: int | None
     raw_phrase: str = ""
     confirmed: bool = False
     evidence: ChatEvidence | None = None
