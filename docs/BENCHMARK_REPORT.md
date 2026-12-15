@@ -393,6 +393,17 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
   2. **Sai lệch dịch giờ tương đối & timestamp header:** Đọc `"lùi 30p"` thành `00:30` (`v4_03`), đọc nhầm `[08:15]` đầu dòng thành giờ họp mới (`v4_08`), bỏ sót dời cộng dồn nhiều bước (`v5_02`).
   3. **Suy diễn quá tay trên ca cần hỏi:** Tự chốt câu hỏi thăm dò (`eval_06`) hoặc tự đoán giờ 12h (`eval_09`), khiến `timely_ask` chỉ đạt `14/23`.
 
+## 32. Cải tiến hậu-1.0 #30 (`feat/release-v1-1-notes-and-checksum-pipeline`) — Đồng bộ phiên bản `v1.1.0`, `CHANGELOG.md` & quy trình kiểm chứng checksum phát hành (`SHA256SUMS.txt`)
+
+- **Lệnh tái hiện:** `.\scripts\prepare-release.ps1` (hoặc `python scripts/prepare_release.py`) và `pytest tests/test_release_pipeline.py`.
+- **Kết quả kiểm chứng thực tế tại `D:\temp\slotmend-release`:**
+
+| Hạng mục phát hành | Trước (`73dc1f3`) | Sau (`feat/release-v1-1-notes-and-checksum-pipeline`) |
+|---|---|---|
+| Đồng bộ phiên bản (`pyproject.toml` / `slotmend.__version__` / Windows Uninstall `DisplayVersion`) | `0.1.0` / `1.0.0` lệch nhau | **Đồng bộ `1.1.0` toàn dự án + `CHANGELOG.md` đầy đủ** |
+| Tự động đóng gói & sinh `SHA256SUMS.txt` + `release-manifest.json` | Làm thủ công | **3 tệp phát hành (`wheel` `0.12 MB`, `sdist` `1.14 MB`, `portable.zip` `21.61 MB`) tự kiểm chứng SHA-256 100%** |
+| Kiểm tra phát hiện sửa đổi 1 byte trên tệp phát hành (`test_release_pipeline.py`) | Chưa có | **Bắt chính xác `Checksum mismatch` (PASS trên cả Ubuntu & Windows CI)** |
+
 
 
 

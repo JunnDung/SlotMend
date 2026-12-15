@@ -60,7 +60,7 @@ if (-not $SkipRegistry) {
     $UninstallRegPath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\SlotMend"
     New-Item -Path $UninstallRegPath -Force | Out-Null
     Set-ItemProperty -Path $UninstallRegPath -Name "DisplayName" -Value "SlotMend (Local Calendar Assistant)"
-    Set-ItemProperty -Path $UninstallRegPath -Name "DisplayVersion" -Value "1.0.0"
+    Set-ItemProperty -Path $UninstallRegPath -Name "DisplayVersion" -Value "1.1.0"
     Set-ItemProperty -Path $UninstallRegPath -Name "Publisher" -Value "SlotMend Local"
     Set-ItemProperty -Path $UninstallRegPath -Name "InstallLocation" -Value $InstallDir
     Set-ItemProperty -Path $UninstallRegPath -Name "EstimatedSize" -Value $SizeKB -Type DWord
