@@ -115,6 +115,19 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | `v2_hard` (18 ca) | wrong_event 0/15 · wrong_field 0/11 · timely_ask 6/6 · resolved 12/12 | **0/15 · 0/11 · 6/6 · 12/12** (0 tụt lùi) |
 | **`v3_hard` (24 ca mới)** | wrong_event 0/24 · wrong_field 22/22 · timely_ask 2/4 · resolved 0/20 | **wrong_event 0/24 · wrong_field 0/20 · timely_ask 4/4 · resolved 20/20** (`0.38 ms`) |
 
+## 10. Cải tiến hậu-1.0 #7 (`feat/sqlite-perf-optimization`) — Tái sử dụng kết nối SQLite theo luồng & chỉ mục
+
+- **Thay đổi:** Tái sử dụng kết nối SQLite theo từng thread (`threading.local`), bật `PRAGMA synchronous = NORMAL` trong chế độ WAL, bỏ `commit()` thừa trên truy vấn chỉ đọc, thêm chỉ mục `idx_events_start_at` và `idx_revisions_created`, và đóng toàn bộ kết nối an toàn trong FastAPI `lifespan`.
+- **Kết quả đo độc lập (`python -m benchmarks.run_perf`, cùng máy Windows):**
+
+| Tác vụ API | Trước (`ce66ab9`) p50 / p95 | Sau (`feat/sqlite-perf-optimization`) p50 / p95 | Cải thiện (p50) |
+|---|---:|---:|---:|
+| `list_events` (n=100) | 5.82 ms / 6.90 ms | **3.22 ms / 3.88 ms** | **1.81× nhanh hơn** |
+| `analyze` (n=100) | 20.35 ms / 21.25 ms | **4.95 ms / 5.67 ms** | **4.11× nhanh hơn** |
+| `apply+undo` (n=50) | 33.96 ms / 37.15 ms | **7.98 ms / 9.01 ms** | **4.26× nhanh hơn** |
+| `export` (n=100) | 7.17 ms / 8.81 ms | **4.44 ms / 5.12 ms** | **1.61× nhanh hơn** |
+
+
 
 
 

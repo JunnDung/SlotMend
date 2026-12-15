@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 import os
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 
@@ -56,10 +58,18 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     )
     store = CalendarStore(resolved_db)
 
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        try:
+            yield
+        finally:
+            store.close()
+
     app = FastAPI(
         title="SlotMend",
         version=__version__,
         description="Plans change. Your calendar should keep up.",
+        lifespan=lifespan,
     )
     app.state.store = store
 
