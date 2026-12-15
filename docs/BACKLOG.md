@@ -54,8 +54,10 @@
     - Đạt **`14/14 (100%, 83.7 ms)`** kiểm định khứ hồi, cô lập dòng lỗi (`ImportIssue`), bảo toàn dấu tiếng Việt, `RRULE`/`EXDATE`/nhắc việc, idempotent khi nhập lại CSV và 0 lộ PII trong log.
 26. **[ĐÃ XONG] Độ bền cơ sở dữ liệu SQLite (`PRAGMA integrity_check` + `foreign_key_check`, `schema_migrations` rollback nguyên tử, cách ly & khôi phục DB hỏng từ `.smbak`) (`42d8a6d`):**
     - Đạt **`12/12 (100%)`** ca tiêm lỗi giả lập (nâng cấp v0→v3, rollback migration lỗi không rò bảng tạm, phát hiện hỏng header/cắt cụt 50%/lật bit B-tree/lỗi khóa ngoại, chặn sai mật khẩu trước khi chạm DB, cách ly `.corrupt.<ts>` và thay thế nguyên tử với Hoàn tác chạy bình thường sau khôi phục).
-27. **[ĐÃ XONG] Phát hiện xung đột ngay khi nhập (`RRULE`/`EXDATE`/`RECURRENCE-ID`/DST), tìm kiếm tiếng Việt không dấu đa bộ lọc (`GET /api/events/search`) & thống kê lịch cục bộ (`GET /api/calendar/stats`):**
+27. **[ĐÃ XONG] Phát hiện xung đột ngay khi nhập (`RRULE`/`EXDATE`/`RECURRENCE-ID`/DST), tìm kiếm tiếng Việt không dấu đa bộ lọc (`GET /api/events/search`) & thống kê lịch cục bộ (`GET /api/calendar/stats`) (`c80f6cf`):**
     - Đạt **`12/12 (100%)`** kịch bản (quét 50 sự kiện chỉ **`1.21 ms`**, `EXDATE`/`RECURRENCE-ID`/DST chính xác, 0 báo nhầm lịch đã hủy), thêm 5 nút lọc nhanh & ngăn thống kê trên UI giữ vững WCAG AA `14/14` và `0` lộ PII trong log.
+28. **[ĐÃ XONG] Nhật ký đẩy lịch ngoài & hoàn tác lịch ngoài khóa lạc quan `If-Match` ETag (`POST /api/integrations/push/rollback`, schema `v4_remote_push_audit`, 100% mock-tested):**
+    - Khép kín vòng an toàn Đọc trước → Xem diff → Duyệt đẩy → Hoàn tác lịch ngoài trên cả 3 nhà cung cấp (`CalDAV`/`Google`/`Outlook`), đạt **`18/18 (100%)`** (từ `15/15`), chặn hoàn tác lặp & dừng an toàn `CONFLICT_STOPPED` khi HTTP `412`.
 
 ## Còn mở cho giai đoạn tiếp theo
 

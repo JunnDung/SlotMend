@@ -30,6 +30,7 @@ from slotmend.contracts import (
     MergePreview,
     Proposal,
     ProposalOutcome,
+    RemotePushAuditRecord,
     RevisionRecord,
     SnapshotValue,
     StorageIntegrityReport,
@@ -1152,9 +1153,144 @@ class CalendarStore:
             "fired_reminders_restored": len(raw_fired),
         }
 
+    def record_remote_push(
+        self,
+        *,
+        event_id: str,
+        event_uid: str,
+        provider: str,
+        remote_href: str,
+        before_etag: str,
+        after_etag: str,
+        before_snapshot: dict[str, SnapshotValue],
+        after_snapshot: dict[str, SnapshotValue],
+        status: str = "APPLIED",
+    ) -> RemotePushAuditRecord:
+        push_id = str(uuid.uuid4())
+        now = _utc_now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO remote_push_audit (
+                    push_id, event_id, event_uid, provider, remote_href,
+                    before_etag, after_etag, before_snapshot_json, after_snapshot_json,
+                    status, rolled_back, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+                """,
+                (
+                    push_id,
+                    event_id,
+                    event_uid,
+                    provider,
+                    remote_href,
+                    before_etag,
+                    after_etag,
+                    json.dumps(before_snapshot, ensure_ascii=False),
+                    json.dumps(after_snapshot, ensure_ascii=False),
+                    status,
+                    now,
+                ),
+            )
+        return RemotePushAuditRecord(
+            push_id=push_id,
+            event_id=event_id,
+            event_uid=event_uid,
+            provider=provider,
+            remote_href=remote_href,
+            before_etag=before_etag,
+            after_etag=after_etag,
+            before_snapshot=before_snapshot,
+            after_snapshot=after_snapshot,
+            status=status,
+            rolled_back=False,
+            created_at=now,
+        )
+
+    def _row_to_push_audit(self, row: sqlite3.Row) -> RemotePushAuditRecord:
+        return RemotePushAuditRecord(
+            push_id=str(row["push_id"]),
+            event_id=str(row["event_id"]),
+            event_uid=str(row["event_uid"]),
+            provider=str(row["provider"]),
+            remote_href=str(row["remote_href"]),
+            before_etag=str(row["before_etag"]),
+            after_etag=str(row["after_etag"]),
+            before_snapshot=json.loads(str(row["before_snapshot_json"]) or "{}"),
+            after_snapshot=json.loads(str(row["after_snapshot_json"]) or "{}"),
+            status=str(row["status"]),
+            rolled_back=bool(row["rolled_back"]),
+            created_at=str(row["created_at"]),
+        )
+
+    def list_remote_push_audit(self, limit: int = 50) -> list[RemotePushAuditRecord]:
+        with self._connect(write=False) as conn:
+            rows = conn.execute(
+                "SELECT * FROM remote_push_audit ORDER BY created_at DESC LIMIT ?",
+                (max(1, min(limit, 200)),),
+            ).fetchall()
+            return [self._row_to_push_audit(r) for r in rows]
+
+    def get_remote_push_record(self, push_id: str) -> RemotePushAuditRecord | None:
+        with self._connect(write=False) as conn:
+            row = conn.execute(
+                "SELECT * FROM remote_push_audit WHERE push_id = ?", (push_id,)
+            ).fetchone()
+            return self._row_to_push_audit(row) if row is not None else None
+
+    def mark_remote_push_rolled_back(
+        self,
+        push_id: str,
+        event_id: str,
+        restored_snapshot: dict[str, SnapshotValue],
+    ) -> CalendarEvent | None:
+        """Mark audit entry rolled back and revert local event fields atomically."""
+        now = _utc_now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE remote_push_audit SET rolled_back = 1 WHERE push_id = ?",
+                (push_id,),
+            )
+            ev = self._get_event_in_tx(conn, event_id)
+            if ev is None:
+                return None
+            updated = ev.model_copy(
+                update={
+                    "summary": str(restored_snapshot.get("summary") or ev.summary),
+                    "start_at": str(restored_snapshot.get("start_at") or ev.start_at),
+                    "end_at": str(restored_snapshot.get("end_at") or ev.end_at),
+                    "location": str(restored_snapshot.get("location") or ""),
+                    "notes": str(restored_snapshot.get("notes") or ""),
+                    "status": EventStatus(str(restored_snapshot.get("status") or ev.status.value)),
+                    "version": ev.version + 1,
+                    "sequence": ev.sequence + 1,
+                }
+            )
+            conn.execute(
+                """
+                UPDATE events
+                SET summary = ?, start_at = ?, end_at = ?, location = ?, notes = ?,
+                    status = ?, version = ?, sequence = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    updated.summary,
+                    updated.start_at,
+                    updated.end_at,
+                    updated.location,
+                    updated.notes,
+                    updated.status.value,
+                    updated.version,
+                    updated.sequence,
+                    now,
+                    updated.id,
+                ),
+            )
+            return updated
+
     def wipe_all(self) -> None:
         """Delete all locally stored calendar data, proposals, links, and history."""
         with self._connect() as conn:
+            conn.execute("DELETE FROM remote_push_audit")
             conn.execute("DELETE FROM fired_reminders")
             conn.execute("DELETE FROM caldav_links")
             conn.execute("DELETE FROM applied_fingerprints")

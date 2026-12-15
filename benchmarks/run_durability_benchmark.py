@@ -140,7 +140,10 @@ def run_durability_benchmark() -> dict[str, Any]:
 
                 failed = False
                 try:
-                    apply_migrations(conn, (*DEFAULT_MIGRATIONS, MigrationStep(4, "v4_bad", _bad_m4)))
+                    apply_migrations(
+                        conn,
+                        (*DEFAULT_MIGRATIONS, MigrationStep(CURRENT_SCHEMA_VERSION + 1, "v_next_bad", _bad_m4)),
+                    )
                 except RuntimeError:
                     failed = True
                 assert failed is True

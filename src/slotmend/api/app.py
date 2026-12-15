@@ -59,6 +59,7 @@ from slotmend.contracts import (
     CheckRemindersResult,
     EngineMode,
     EventManualUpdateRequest,
+    EventStatus,
     ExportResult,
     HealthResponse,
     ImportResult,
@@ -67,9 +68,12 @@ from slotmend.contracts import (
     Proposal,
     RemoteDiffField,
     RemotePullRequest,
+    RemotePushAuditRecord,
     RemotePushPreview,
     RemotePushPreviewRequest,
     RemotePushRequest,
+    RemoteRollbackRequest,
+    RemoteRollbackResult,
     RevisionRecord,
     ScheduledReminder,
     SnapshotValue,
@@ -576,18 +580,37 @@ def create_app(
                 message="Nguồn lịch chỉ đọc, không hỗ trợ ghi ngược.",
             )
         provider = str(link["provider"])
+        before_etag = str(link["remote_etag"])
+        raw_before_snap = link.get("remote_snapshot")
+        before_snap: dict[str, SnapshotValue] = (
+            raw_before_snap if isinstance(raw_before_snap, dict) else {}
+        )
         out = push_remote_event(
             provider=provider,
             event=ev,
             remote_href=str(link["remote_href"]),
-            remote_etag=str(link["remote_etag"]),
+            remote_etag=before_etag,
             allow_write=req.allow_write,
             confirm_push=req.confirm_push,
             username=req.username,
             password=req.password,
             bearer_token=req.bearer_token,
         )
+        push_id: str | None = None
         if out.status == "APPLIED" and out.new_etag is not None:
+            after_snap = ev.mutable_snapshot()
+            audit_rec = store.record_remote_push(
+                event_id=ev.id,
+                event_uid=ev.uid,
+                provider=provider,
+                remote_href=str(link["remote_href"]),
+                before_etag=before_etag,
+                after_etag=out.new_etag,
+                before_snapshot=before_snap,
+                after_snapshot=after_snap,
+                status="APPLIED",
+            )
+            push_id = audit_rec.push_id
             store.save_caldav_link(
                 event_uid=ev.uid,
                 calendar_url=str(link["calendar_url"]),
@@ -595,14 +618,101 @@ def create_app(
                 remote_etag=out.new_etag,
                 read_only=False,
                 provider=provider,
-                remote_snapshot=ev.mutable_snapshot(),
+                remote_snapshot=after_snap,
             )
         logger.info("remote_push provider=%s status=%s", provider, out.status)
         return CalDavPushResult(
             status=ApplyStatus(out.status),
             event_id=req.event_id,
             new_etag=out.new_etag,
+            push_id=push_id,
             message=out.message,
+        )
+
+    @app.get("/api/integrations/push/audit", response_model=list[RemotePushAuditRecord])
+    def list_remote_push_audit() -> list[RemotePushAuditRecord]:
+        return store.list_remote_push_audit()
+
+    @app.post("/api/integrations/push/rollback", response_model=RemoteRollbackResult)
+    def rollback_remote_push(req: RemoteRollbackRequest) -> RemoteRollbackResult:
+        rec = store.get_remote_push_record(req.push_id)
+        if rec is None:
+            return RemoteRollbackResult(
+                status=ApplyStatus.REJECTED,
+                push_id=req.push_id,
+                event_id="",
+                message="Không tìm thấy bản ghi đẩy lịch ngoài cần hoàn tác.",
+            )
+        if rec.rolled_back:
+            return RemoteRollbackResult(
+                status=ApplyStatus.REJECTED,
+                push_id=rec.push_id,
+                event_id=rec.event_id,
+                message="Lần đẩy này đã được hoàn tác trước đó.",
+            )
+        if not req.allow_write or not req.confirm_rollback:
+            return RemoteRollbackResult(
+                status=ApplyStatus.REJECTED,
+                push_id=rec.push_id,
+                event_id=rec.event_id,
+                message=(
+                    "Hoàn tác lên lịch ngoài bị khóa mặc định. "
+                    "Cần bật allow_write=True và confirm_rollback=True."
+                ),
+            )
+        ev = store.get_event(rec.event_id)
+        link = store.get_caldav_link(rec.event_uid)
+        if ev is None or link is None:
+            return RemoteRollbackResult(
+                status=ApplyStatus.REJECTED,
+                push_id=rec.push_id,
+                event_id=rec.event_id,
+                message="Sự kiện hoặc liên kết lịch ngoài không còn tồn tại trong bản lịch.",
+            )
+
+        reverted_ev = ev.model_copy(
+            update={
+                "summary": str(rec.before_snapshot.get("summary") or ev.summary),
+                "start_at": str(rec.before_snapshot.get("start_at") or ev.start_at),
+                "end_at": str(rec.before_snapshot.get("end_at") or ev.end_at),
+                "location": str(rec.before_snapshot.get("location") or ""),
+                "notes": str(rec.before_snapshot.get("notes") or ""),
+                "status": EventStatus(str(rec.before_snapshot.get("status") or ev.status.value)),
+            }
+        )
+        out = push_remote_event(
+            provider=rec.provider,
+            event=reverted_ev,
+            remote_href=rec.remote_href,
+            remote_etag=rec.after_etag,
+            allow_write=True,
+            confirm_push=True,
+            username=req.username,
+            password=req.password,
+            bearer_token=req.bearer_token,
+        )
+        if out.status == "APPLIED" and out.new_etag is not None:
+            store.mark_remote_push_rolled_back(rec.push_id, rec.event_id, rec.before_snapshot)
+            store.save_caldav_link(
+                event_uid=rec.event_uid,
+                calendar_url=str(link["calendar_url"]),
+                remote_href=rec.remote_href,
+                remote_etag=out.new_etag,
+                read_only=False,
+                provider=rec.provider,
+                remote_snapshot=rec.before_snapshot,
+            )
+        logger.info("remote_rollback provider=%s status=%s", rec.provider, out.status)
+        return RemoteRollbackResult(
+            status=ApplyStatus(out.status),
+            push_id=rec.push_id,
+            event_id=rec.event_id,
+            new_etag=out.new_etag,
+            message=(
+                f"Đã hoàn tác an toàn lần đẩy lên {rec.provider} (khớp ETag If-Match)."
+                if out.status == "APPLIED"
+                else out.message
+            ),
         )
 
     @app.get("/api/reminders/upcoming", response_model=list[ScheduledReminder])

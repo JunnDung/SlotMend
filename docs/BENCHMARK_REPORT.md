@@ -362,6 +362,17 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Tìm kiếm tiếng Việt không dấu (`GET /api/events/search`) & bộ lọc nhanh UI (`Hiệu lực`/`Có nhắc`/`Lặp lại`/`Đã hủy`) | Chỉ khớp chuỗi có dấu trên trình duyệt | **Khớp cả không dấu + 6 tham số lọc API + 5 nút lọc nhanh UI (WCAG AA `14/14`, `0px` tràn ngang)** |
 | Thống kê lịch cục bộ (`GET /api/calendar/stats` + ngăn UI) | Chưa có | **Tổng giờ hẹn, ngày bận nhất, đếm sự kiện thiếu múi giờ gốc & danh sách cặp trùng giờ (0 lộ PII trong log)** |
 
+## 30. Cải tiến hậu-1.0 #28 (`feat/remote-push-rollback-and-audit-trail`) — Nhật ký đẩy lịch ngoài & hoàn tác lịch ngoài khóa lạc quan `If-Match` ETag (`v4_remote_push_audit`)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_integrations_benchmark` và `pytest tests/test_calendar_providers.py` (100% máy chủ HTTP mock cục bộ, 0 kết nối tài khoản thật).
+- **Kết quả đo trước → sau:**
+
+| Chỉ số | Trước (`c80f6cf`) | Sau (`feat/remote-push-rollback-and-audit-trail`) |
+|---|---:|---:|
+| Ma trận an toàn 3 nhà cung cấp (`CalDAV` + `Google` + `Outlook/Graph`) | 15/15 (chưa có hoàn tác lịch ngoài) | **`18/18 (100%, 611.4 ms)`** |
+| Nhật ký kiểm toán đẩy (`GET /api/integrations/push/audit`, di chuyển lược đồ `v3 → v4` nguyên tử) | Chưa có | **Lưu đầy đủ `before_snapshot`/`after_snapshot` + `before_etag`/`after_etag`, 0 lưu mật khẩu/token** |
+| Hoàn tác lần đẩy (`POST /api/integrations/push/rollback`) với khóa kép `allow_write` + `confirm_rollback` & `If-Match` ETag | Chưa có | **Hoàn tác chính xác trên cả 3 nhà cung cấp, chặn hoàn tác 2 lần (`REJECTED`), gặp HTTP `412` dừng an toàn (`CONFLICT_STOPPED`)** |
+
 
 
 
