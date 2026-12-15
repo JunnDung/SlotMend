@@ -76,3 +76,15 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | `eval` (30 ca) | wrong_event 1/29 · wrong_field 1/17 · timely_ask 10/11 · resolved 19/19 | **wrong_event 0/28 · wrong_field 0/16 · timely_ask 11/11 · resolved 19/19** |
 | `v2_hard` (18 ca nâng cao) | wrong_event 2/17 · wrong_field 9/11 · timely_ask 3/6 · resolved 3/12 | **wrong_event 0/15 · wrong_field 0/11 · timely_ask 6/6 · resolved 12/12** |
 
+## 7. Cải tiến hậu-1.0 #2 (`feat/local-image-ocr`) — OCR ảnh chụp chat cục bộ (`qwen3-vl:2b`)
+
+- **Thiết kế an toàn & riêng tư:**
+  - Chạy cục bộ 100% qua Ollama (`127.0.0.1:11434`), từ chối mọi URL ngoài localhost, chỉ xử lý ảnh trong RAM (không ghi tệp ảnh xuống đĩa, không ghi nội dung vào log).
+  - Ảnh OCR chỉ đổ vào ô văn bản chat để **người dùng kiểm tra/sửa trước khi bấm Phân tích đề xuất**; không bao giờ tự động sửa lịch từ ảnh.
+- **Đo thử thực tế trên 3 ảnh chụp hội thoại tiếng Việt giả lập (RTX 3060 cục bộ, `qwen3-vl:2b`):**
+  - Ảnh 1 (hội thoại 3 lượt demo chính): trích xuất đúng cả 3 lượt → SlotMend đề xuất đúng `PROPOSE_UPDATE` (`demo-dinner-fri@slotmend.local`, 4.8s–11.1s).
+  - Ảnh 2 (hủy lịch cà phê): chạy 1.37s → SlotMend đề xuất đúng `PROPOSE_CANCEL` (`demo-coffee-sat@slotmend.local`); tuy nhiên `qwen3-vl:2b` (nhánh thinking) đôi khi lặp suy luận chạm ngưỡng token trả về rỗng (2/3 thành công mỗi lượt đơn lẻ).
+  - Ảnh 3 (giờ mơ hồ `7 giờ`): trích xuất đủ ý → SlotMend trả đúng `NEEDS_CLARIFICATION` (`demo-design-review@slotmend.local`, 6.8s).
+- **Kết luận:** Tính năng OCR ảnh cục bộ hoạt động thực tế với mô hình sẵn có, có giá trị rõ rệt cho luồng chụp màn hình điện thoại; giữ cơ chế **tùy chọn + người dùng kiểm tra lại văn bản trước khi phân tích** và báo hướng dẫn rõ khi Ollama chưa chạy.
+
+

@@ -26,6 +26,7 @@ from slotmend.contracts import (
     ExportResult,
     HealthResponse,
     ImportResult,
+    OcrExtractResult,
     Proposal,
     RevisionRecord,
     UndoRequest,
@@ -34,6 +35,7 @@ from slotmend.contracts import (
 from slotmend.demo_data import DEMO_CHAT_PRESETS, load_demo_ics_bytes
 from slotmend.detection.llm_provider import is_ollama_available
 from slotmend.detection.pipeline import analyze_chat_against_calendar
+from slotmend.ocr.vision_ocr import extract_chat_from_image, is_vision_ocr_available
 
 logger = logging.getLogger("slotmend.api")
 
@@ -83,13 +85,27 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
     @app.get("/api/health", response_model=HealthResponse)
     def health() -> HealthResponse:
+        ollama_ok = is_ollama_available()
         return HealthResponse(
             status="ok",
             version=__version__,
             local_only=True,
-            ollama_available=is_ollama_available(),
+            ollama_available=ollama_ok,
+            ocr_available=is_vision_ocr_available() if ollama_ok else False,
             default_engine=EngineMode.RULES,
         )
+
+    @app.post("/api/ocr/extract-chat", response_model=OcrExtractResult)
+    async def ocr_extract_chat(file: Annotated[UploadFile, File(...)]) -> OcrExtractResult:
+        raw = await file.read()
+        result = extract_chat_from_image(raw)
+        logger.info(
+            "ocr_extract ok=%s bytes=%d chars=%d",
+            result.ok,
+            len(raw),
+            len(result.chat_text),
+        )
+        return result
 
     @app.get("/api/demo/presets")
     def demo_presets() -> list[dict[str, str]]:

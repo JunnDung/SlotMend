@@ -136,10 +136,10 @@ STANDALONE_CONFIRM_RE = re.compile(
 )
 
 CANCEL_POS_RE = re.compile(
-    r"\b(?:hủy|huỷ|huy|bỏ\s*kèo|bo\s*keo|bể\s*kèo|be\s*keo|cancel|"
+    r"\b(?:hủy|huỷ|hụy|huy|bỏ\s*kèo|bo\s*keo|bể\s*kèo|be\s*keo|cancel|"
     r"(?:không|ko|khong)\s*(?:họp|hop)\s*(?:nữa|nua)|(?:nghỉ|nghi)\s*(?:họp|hop)|"
     r"(?:khỏi|khoi)\s*(?:họp|hop)|(?:không|ko|khong)\s*(?:đi|di)\s*(?:nữa|nua)|"
-    r"(?:dừng|dung)\s*(?:buổi|buoi)|(?:hủy|huỷ|huy)\s*(?:lịch|lich))\b",
+    r"(?:dừng|dung)\s*(?:buổi|buoi)|(?:hủy|huỷ|hụy|huy)\s*(?:lịch|lich))\b",
     re.IGNORECASE,
 )
 
