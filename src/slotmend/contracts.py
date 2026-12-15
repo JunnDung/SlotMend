@@ -273,6 +273,16 @@ class ExportResult(BaseModel):
     warning: str
 
 
+class OcrExtractResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ok: bool
+    chat_text: str = ""
+    model: str = ""
+    warnings: list[str] = Field(default_factory=list)
+    error: str | None = None
+
+
 class HealthResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -280,4 +290,5 @@ class HealthResponse(BaseModel):
     version: str
     local_only: bool = True
     ollama_available: bool = False
+    ocr_available: bool = False
     default_engine: EngineMode = EngineMode.RULES

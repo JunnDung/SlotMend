@@ -100,9 +100,10 @@ async function apiJson(url, options = {}) {
 async function refreshHealth() {
   const health = await apiJson("/api/health");
   const badge = $("engine-badge");
-  badge.textContent = health.ollama_available
-    ? "Quy tắc (mặc định) · Ollama sẵn sàng"
-    : "Chế độ Quy tắc (cục bộ)";
+  const parts = ["Quy tắc (mặc định)"];
+  if (health.ollama_available) parts.push("Ollama sẵn sàng");
+  if (health.ocr_available) parts.push("OCR ảnh cục bộ sẵn sàng");
+  badge.textContent = parts.join(" · ");
 }
 
 async function refreshEventsAndRevisions() {
@@ -436,6 +437,52 @@ function wireEvents() {
       showToast(`Lỗi nhập tệp: ${err.message}`);
     } finally {
       e.target.value = "";
+    }
+  });
+
+  $("ocr-upload-label").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      $("ocr-file-input").click();
+    }
+  });
+
+  async function handleOcrImageFile(file) {
+    if (!file) return;
+    showToast("Đang đọc ảnh chụp hội thoại cục bộ...");
+    const fd = new FormData();
+    fd.append("file", file);
+    try {
+      const res = await apiJson("/api/ocr/extract-chat", { method: "POST", body: fd });
+      if (!res.ok) {
+        showToast(res.error || "Không thể đọc ảnh chụp.");
+        return;
+      }
+      $("chat-textarea").value = res.chat_text;
+      $("chat-textarea").focus();
+      showToast(
+        (res.warnings && res.warnings[0]) ||
+          "Đã trích xuất hội thoại từ ảnh. Vui lòng kiểm tra trước khi phân tích."
+      );
+    } catch (err) {
+      showToast(`Lỗi OCR ảnh: ${err.message}`);
+    }
+  }
+
+  $("ocr-file-input").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    await handleOcrImageFile(file);
+    e.target.value = "";
+  });
+
+  $("chat-textarea").addEventListener("dragover", (e) => {
+    e.preventDefault();
+  });
+  $("chat-textarea").addEventListener("drop", async (e) => {
+    const file = e.dataTransfer?.files?.[0];
+    if (file && file.type.startsWith("image/")) {
+      e.preventDefault();
+      await handleOcrImageFile(file);
     }
   });
 
