@@ -42,6 +42,7 @@ from slotmend.calendar_core.formats import (
 )
 from slotmend.calendar_core.free_slots import find_alternative_free_slots
 from slotmend.calendar_core.ics_codec import export_ics_copy, parse_ics_bytes
+from slotmend.calendar_core.itip import build_itip_message
 from slotmend.calendar_core.store import CalendarStore
 from slotmend.contracts import (
     AnalyzeChatRequest,
@@ -66,6 +67,8 @@ from slotmend.contracts import (
     FreeSlotsResult,
     HealthResponse,
     ImportResult,
+    ItipExportRequest,
+    ItipExportResult,
     MultiEventAnalysisResult,
     MultiFormatExportResult,
     OcrExtractResult,
@@ -317,6 +320,31 @@ def create_app(
         events = store.list_events()
         res = export_calendar_copy_by_format(events, fmt=selected)
         logger.info("calendar_export_copy format=%s count=%d", selected, res.item_count)
+        return res
+
+    @app.post("/api/calendar/export-itip", response_model=ItipExportResult)
+    def export_itip_update(req: ItipExportRequest) -> ItipExportResult:
+        ev = store.get_event(req.event_id)
+        if ev is None:
+            raise HTTPException(
+                status_code=404, detail="Không tìm thấy cuộc hẹn trong bản lịch làm việc."
+            )
+        try:
+            res = build_itip_message(
+                ev,
+                method=req.method,
+                organizer_email=req.organizer_email,
+                attendee_emails=req.attendee_emails,
+                comment=req.comment,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        logger.info(
+            "calendar_export_itip method=%s seq=%d detached=%s",
+            res.method,
+            res.sequence,
+            res.is_detached_exception,
+        )
         return res
 
     @app.post("/api/contacts/parse-vcard", response_model=VCardParseResult)

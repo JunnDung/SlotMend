@@ -367,6 +367,28 @@ class ExportResult(BaseModel):
     warning: str
 
 
+class ItipExportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: str
+    method: Literal["AUTO", "REQUEST", "CANCEL", "PUBLISH"] = "AUTO"
+    organizer_email: str | None = None
+    attendee_emails: list[str] = Field(default_factory=list)
+    comment: str | None = None
+
+
+class ItipExportResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    filename: str
+    method: Literal["REQUEST", "CANCEL", "PUBLISH"]
+    uid: str
+    sequence: int
+    is_detached_exception: bool = False
+    ics_content: str
+    warning: str
+
+
 class MultiFormatExportResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
