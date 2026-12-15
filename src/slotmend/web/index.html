@@ -24,7 +24,7 @@
     </div>
   </header>
 
-  <main id="main-workspace" class="layout">
+  <main id="main-workspace" class="layout" tabindex="-1">
     <!-- Column 1: Working Calendar -->
     <section class="panel" aria-labelledby="calendar-heading">
       <div class="panel-header">
@@ -89,7 +89,7 @@
 
       <div class="panel-footer">
         <button id="btn-export-ics" type="button" class="btn btn-secondary">Xuất bản sao .ics</button>
-        <button id="btn-undo" type="button" class="btn btn-secondary" title="Phím tắt: Alt+Z">Hoàn tác (Alt+Z)</button>
+        <button id="btn-undo" type="button" class="btn btn-secondary" disabled aria-disabled="true" title="Phím tắt: Alt+Z">Hoàn tác (Alt+Z)</button>
         <button id="btn-wipe" type="button" class="btn btn-danger">Xóa dữ liệu cục bộ</button>
       </div>
       <p class="privacy-note">

@@ -224,6 +224,22 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Luồng Hủy có duyệt / Tách ngoại lệ `RECURRENCE-ID` / Cảnh báo xung đột | Kiểm thủ công | **Tự động xác minh trên Chrome thật** |
 | Luồng 100% bàn phím (`?`, `/`, `Ctrl+Enter`, `Alt+A`, `Alt+Z`) + 375px `0px` overflow | Kiểm thủ công | **Tự động xác minh trên Chrome thật** |
 
+## 19. Cải tiến hậu-1.0 #17 (`feat/ux-a11y-deep-audit-and-focus`) — Kiểm định Accessibility WCAG 2.1 AA sâu, điều hướng tiêu điểm & trạng thái nút trên trình duyệt thật
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_a11y_audit` (tự động hóa trong `pytest` qua `tests/test_a11y_audit.py`).
+- **Kết quả đo trước → sau trên Chrome thật (qua cả trạng thái Đề xuất có xung đột & Bảng gộp 3 chiều):**
+
+| Tiêu chí kiểm định | Trước (`1f3c671`) | Sau (`feat/ux-a11y-deep-audit-and-focus`) |
+|---|---:|---:|
+| Tổng số hạng mục kiểm định WCAG AA + Focus + Mobile đạt | 8/12 (66.7%) | **13/13 (100.0%)** |
+| Tương phản WCAG AA (91 node Đề xuất + 115 node Gộp 3 chiều) | 0 lỗi | **0 lỗi (206/206 đạt)** |
+| Phục hồi tiêu điểm khi đóng bảng Gộp 3 chiều (`Hủy` / `Esc`) | Rơi về `BODY` | **Trả đúng về `#btn-apply`** |
+| Phục hồi tiêu điểm `<dialog>` (`Phím tắt`, `Sửa cuộc hẹn`) | Dựa mặc định trình duyệt | **Khôi phục tường minh về nút kích hoạt** |
+| Liên kết bỏ qua (`skip-link`) nhảy tiêu điểm vào `<main>` | Không nhận tiêu điểm (`tabindex` thiếu) | **Nhảy thẳng vào `#main-workspace`** |
+| Nút `Hoàn tác` khi chưa có bản sửa (`0` revision) | Vẫn bấm được (gây toast lỗi) | **`disabled` + `aria-disabled="true"` + hiện số bước khi có** |
+| Nút `Duyệt & Lưu` khi bỏ chọn hết trường | Vẫn bấm được | **Tự vô hiệu hóa + đếm số trường đang duyệt** |
+| Màn hình hẹp `360px` & `375px` (kể cả khi mở bảng Gộp 3 chiều) | `0px` overflow | **`0px` overflow (`360px` & `375px`)** |
+
 
 
 

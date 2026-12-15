@@ -32,8 +32,10 @@
     - Hỗ trợ đầy đủ `DAILY`/`WEEKLY`/`MONTHLY`/`YEARLY`, `INTERVAL`, `COUNT`, `UNTIL`, `BYDAY`, `BYMONTHDAY`, bảo toàn `EXDATE` & `RECURRENCE-ID` qua SQLite/export `.ics`, đo trên 16 kịch bản lặp tăng từ **`9/16 → 16/16 (100%)`** (phát hiện buổi lặp tương lai `0/7 → 7/7`, p50 `0.155 ms`).
 15. **[ĐÃ XONG] Kiểm định Fuzz & Adversarial cho `.ics` parser, DST/Timezone và NLP tiếng Việt (`182a9cc`):**
     - Phát hiện và sửa **11 lỗi thực tế** (2 crash `ValueError` ngày `29/02`, 2 lỗi rơi sự kiện do `VALARM`/`TZID=UTC+07:00`, 2 lỗi giờ DST không tồn tại/trùng lặp, NFD macOS/iOS, zero-width/BiDi, fullwidth digits, NUL byte): tăng từ **`21/32 → 32/32 (100%)`**, `0` crash trên 100 chuỗi fuzz + ReDoS 10k ký tự, `126/126` NLP không tụt lùi.
-16. **[ĐÃ XONG] Bộ kiểm thử E2E trình duyệt thật tự động bằng Playwright (6 ca toàn luồng, chạy cả cục bộ và CI `ubuntu-latest` + `windows-latest`):**
+16. **[ĐÃ XONG] Bộ kiểm thử E2E trình duyệt thật tự động bằng Playwright (6 ca toàn luồng, chạy cả cục bộ và CI `ubuntu-latest` + `windows-latest`) (`1f3c671`):**
     - Kiểm thử tự động trên Chrome/Edge thật (`11.2s`, `0` JS pageerror): Đổi/Giữ/Căn cứ/Hoàn tác, Cần hỏi chặn lưu, Gộp 3 chiều & dừng khi đụng cùng trường, Hủy có duyệt & tách `RECURRENCE-ID`, Cảnh báo xung đột không dời lịch khác, 100% bàn phím & màn hình hẹp `375px` (`0px` overflow).
+17. **[ĐÃ XONG] Kiểm định Accessibility WCAG 2.1 AA sâu, khôi phục tiêu điểm bàn phím & trạng thái điều khiển (`benchmarks/run_a11y_audit.py` + `tests/test_a11y_audit.py`):**
+    - Nâng kết quả kiểm định trình duyệt thật từ **`8/12 → 13/13 (100%)`**: 0 lỗi tương phản trên 206 node (Đề xuất + Gộp 3 chiều), 0 nút `< 36px`, `0px` tràn ngang ở `360px` & `375px`, `skip-link` nhảy tiêu điểm vào `<main>`, khôi phục tiêu điểm tường minh cho `<dialog>` và `#merge-panel`, trạng thái `disabled`/`aria-disabled` đồng bộ cho nút Hoàn tác và Duyệt & Lưu.
 
 ## Còn mở cho giai đoạn tiếp theo
 
