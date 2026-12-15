@@ -20,6 +20,10 @@ from slotmend.contracts import (
     ApplyProposalRequest,
     ApplyProposalResult,
     ApplyStatus,
+    CalDavPullRequest,
+    CalDavPullResult,
+    CalDavPushRequest,
+    CalDavPushResult,
     CalendarEvent,
     EngineMode,
     EventManualUpdateRequest,
@@ -35,6 +39,7 @@ from slotmend.contracts import (
 from slotmend.demo_data import DEMO_CHAT_PRESETS, load_demo_ics_bytes
 from slotmend.detection.llm_provider import is_ollama_available
 from slotmend.detection.pipeline import analyze_chat_against_calendar
+from slotmend.integrations.caldav_client import pull_caldav_calendar, push_event_to_caldav
 from slotmend.ocr.vision_ocr import extract_chat_from_image, is_vision_ocr_available
 
 logger = logging.getLogger("slotmend.api")
@@ -199,6 +204,94 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         res = store.undo_revision(rev_id)
         logger.info("revision_undo status=%s", res.status.value)
         return res
+
+    @app.post("/api/integrations/caldav/pull", response_model=CalDavPullResult)
+    def caldav_pull(req: CalDavPullRequest) -> CalDavPullResult:
+        try:
+            pulled = pull_caldav_calendar(
+                calendar_url=req.calendar_url,
+                username=req.username,
+                password=req.password,
+                default_timezone=req.default_timezone,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Không thể đọc lịch từ máy chủ CalDAV ({type(exc).__name__}).",
+            ) from exc
+
+        import_res = store.import_events([item.event for item in pulled.items], pulled.issues)
+        for item in pulled.items:
+            store.save_caldav_link(
+                event_uid=item.event.uid,
+                calendar_url=req.calendar_url,
+                remote_href=item.remote_href,
+                remote_etag=item.remote_etag,
+                read_only=pulled.is_read_only_feed,
+            )
+        logger.info(
+            "caldav_pull imported=%d updated=%d linked=%d read_only=%s",
+            import_res.imported_count,
+            import_res.updated_count,
+            len(pulled.items),
+            pulled.is_read_only_feed,
+        )
+        return CalDavPullResult(
+            import_result=import_res,
+            linked_count=len(pulled.items),
+            read_only_feed=pulled.is_read_only_feed,
+            message=(
+                f"Đã tải {len(pulled.items)} sự kiện ở chế độ đọc trước (Read-Only mặc định)."
+            ),
+        )
+
+    @app.post("/api/integrations/caldav/push", response_model=CalDavPushResult)
+    def caldav_push(req: CalDavPushRequest) -> CalDavPushResult:
+        ev = store.get_event(req.event_id)
+        if ev is None:
+            return CalDavPushResult(
+                status=ApplyStatus.REJECTED,
+                event_id=req.event_id,
+                message="Không tìm thấy cuộc hẹn trong bản lịch làm việc.",
+            )
+        link = store.get_caldav_link(ev.uid)
+        if link is None:
+            return CalDavPushResult(
+                status=ApplyStatus.REJECTED,
+                event_id=req.event_id,
+                message="Cuộc hẹn này không được tải từ máy chủ CalDAV.",
+            )
+        if bool(link["read_only"]):
+            return CalDavPushResult(
+                status=ApplyStatus.REJECTED,
+                event_id=req.event_id,
+                message="Nguồn lịch là tệp .ics chỉ đọc, không hỗ trợ đẩy ngược CalDAV.",
+            )
+        out = push_event_to_caldav(
+            event=ev,
+            remote_href=str(link["remote_href"]),
+            remote_etag=str(link["remote_etag"]),
+            allow_write=req.allow_write,
+            username=req.username,
+            password=req.password,
+        )
+        if out.status == "APPLIED" and out.new_etag is not None:
+            store.save_caldav_link(
+                event_uid=ev.uid,
+                calendar_url=str(link["calendar_url"]),
+                remote_href=str(link["remote_href"]),
+                remote_etag=out.new_etag,
+                read_only=False,
+            )
+        logger.info("caldav_push status=%s", out.status)
+        return CalDavPushResult(
+            status=ApplyStatus(out.status),
+            event_id=req.event_id,
+            new_etag=out.new_etag,
+            message=out.message,
+        )
 
     return app
 

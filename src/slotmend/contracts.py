@@ -283,6 +283,42 @@ class OcrExtractResult(BaseModel):
     error: str | None = None
 
 
+class CalDavPullRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    calendar_url: str = Field(min_length=8)
+    username: str | None = None
+    password: str | None = None
+    default_timezone: str = "Asia/Ho_Chi_Minh"
+
+
+class CalDavPullResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    import_result: ImportResult
+    linked_count: int = 0
+    read_only_feed: bool = False
+    message: str = ""
+
+
+class CalDavPushRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: str
+    allow_write: bool = False
+    username: str | None = None
+    password: str | None = None
+
+
+class CalDavPushResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: ApplyStatus
+    event_id: str
+    new_etag: str | None = None
+    message: str = ""
+
+
 class HealthResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

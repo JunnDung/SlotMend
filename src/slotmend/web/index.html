@@ -48,6 +48,31 @@
         </ul>
       </details>
 
+      <details id="caldav-details" class="history-box">
+        <summary>Kết nối CalDAV tùy chọn (Đọc trước · Ghi có duyệt ETag)</summary>
+        <form id="caldav-form" class="chat-form" style="margin-top: 8px;">
+          <label for="caldav-url-input" class="field-label">URL lịch CalDAV (http/https)</label>
+          <input id="caldav-url-input" type="text" placeholder="http://127.0.0.1:5232/user/calendar/" />
+          <div class="meta-grid">
+            <div>
+              <label for="caldav-user-input" class="field-label">Tài khoản (tùy chọn)</label>
+              <input id="caldav-user-input" type="text" autocomplete="off" />
+            </div>
+            <div>
+              <label for="caldav-pass-input" class="field-label">Mật khẩu ứng dụng (không lưu)</label>
+              <input id="caldav-pass-input" type="password" autocomplete="off" />
+            </div>
+          </div>
+          <label class="field-label">
+            <input id="caldav-allow-write" type="checkbox" /> Cho phép đẩy bản đã duyệt lên CalDAV (mặc định chỉ đọc)
+          </label>
+          <div class="btn-row">
+            <button id="btn-caldav-pull" type="submit" class="btn btn-secondary btn-small">Tải lịch (Chỉ đọc)</button>
+            <button id="btn-caldav-push-last" type="button" class="btn btn-secondary btn-small">Đẩy cuộc hẹn vừa sửa (If-Match ETag)</button>
+          </div>
+        </form>
+      </details>
+
       <div class="panel-footer">
         <button id="btn-export-ics" type="button" class="btn btn-secondary">Xuất bản sao .ics</button>
         <button id="btn-undo" type="button" class="btn btn-secondary" title="Phím tắt: Alt+Z">Hoàn tác (Alt+Z)</button>
