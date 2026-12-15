@@ -72,6 +72,12 @@ from slotmend.contracts import (
     RemotePushPreview,
     RemotePushPreviewRequest,
     RemotePushRequest,
+    RemoteQueuePreviewRequest,
+    RemoteQueuePreviewResult,
+    RemoteQueuePushRequest,
+    RemoteQueuePushResult,
+    RemoteQueueRollbackRequest,
+    RemoteQueueRollbackResult,
     RemoteRollbackRequest,
     RemoteRollbackResult,
     RevisionRecord,
@@ -93,6 +99,7 @@ from slotmend.integrations.providers import (
     compute_outbound_diff,
     pull_remote_calendar,
     push_remote_event,
+    resolve_local_token_file,
 )
 from slotmend.ocr.vision_ocr import (
     extract_chat_from_image,
@@ -510,12 +517,19 @@ def create_app(
     @app.post("/api/integrations/pull", response_model=CalDavPullResult)
     def remote_pull(req: RemotePullRequest) -> CalDavPullResult:
         try:
+            bearer, user, pwd = resolve_local_token_file(
+                req.token_file,
+                bearer_token=req.bearer_token,
+                username=req.username,
+                password=req.password,
+            )
             pulled = pull_remote_calendar(
                 provider=req.provider,
                 endpoint_url=req.endpoint_url,
-                username=req.username,
-                password=req.password,
-                bearer_token=req.bearer_token,
+                username=user,
+                password=pwd,
+                bearer_token=bearer,
+                allow_insecure_http=req.allow_insecure_http,
                 default_timezone=req.default_timezone,
             )
         except ValueError as exc:
@@ -551,15 +565,7 @@ def create_app(
             message=f"Đã tải {len(pulled.items)} sự kiện từ {req.provider} ở chế độ đọc trước.",
         )
 
-    @app.post("/api/integrations/push/preview", response_model=RemotePushPreview)
-    def remote_push_preview(req: RemotePushPreviewRequest) -> RemotePushPreview:
-        ev = store.get_event(req.event_id)
-        if ev is None:
-            raise HTTPException(status_code=404, detail="Không tìm thấy cuộc hẹn trong bản lịch.")
-        link = store.get_caldav_link(ev.uid)
-        if link is None:
-            raise HTTPException(status_code=404, detail="Cuộc hẹn này chưa liên kết với lịch ngoài.")
-
+    def _build_remote_preview_for_event(ev: CalendarEvent, link: dict[str, object]) -> RemotePushPreview:
         raw_snap = link.get("remote_snapshot")
         remote_snap: dict[str, SnapshotValue] = raw_snap if isinstance(raw_snap, dict) else {}
         diffs = compute_outbound_diff(ev, remote_snap)
@@ -587,26 +593,47 @@ def create_app(
             ),
         )
 
-    @app.post("/api/integrations/push", response_model=CalDavPushResult)
-    def remote_push(req: RemotePushRequest) -> CalDavPushResult:
+    @app.post("/api/integrations/push/preview", response_model=RemotePushPreview)
+    def remote_push_preview(req: RemotePushPreviewRequest) -> RemotePushPreview:
         ev = store.get_event(req.event_id)
+        if ev is None:
+            raise HTTPException(status_code=404, detail="Không tìm thấy cuộc hẹn trong bản lịch.")
+        link = store.get_caldav_link(ev.uid)
+        if link is None:
+            raise HTTPException(status_code=404, detail="Cuộc hẹn này chưa liên kết với lịch ngoài.")
+        return _build_remote_preview_for_event(ev, link)
+
+    def _execute_remote_push_one(
+        *,
+        event_id: str,
+        allow_write: bool,
+        confirm_push: bool,
+        dry_run: bool,
+        approved_fields: list[str] | None,
+        username: str | None,
+        password: str | None,
+        bearer_token: str | None,
+        allow_insecure_http: bool,
+        batch_id: str | None = None,
+    ) -> CalDavPushResult:
+        ev = store.get_event(event_id)
         if ev is None:
             return CalDavPushResult(
                 status=ApplyStatus.REJECTED,
-                event_id=req.event_id,
+                event_id=event_id,
                 message="Không tìm thấy cuộc hẹn trong bản lịch làm việc.",
             )
         link = store.get_caldav_link(ev.uid)
         if link is None:
             return CalDavPushResult(
                 status=ApplyStatus.REJECTED,
-                event_id=req.event_id,
+                event_id=event_id,
                 message="Cuộc hẹn này không liên kết với nguồn lịch ngoài.",
             )
         if bool(link["read_only"]):
             return CalDavPushResult(
                 status=ApplyStatus.REJECTED,
-                event_id=req.event_id,
+                event_id=event_id,
                 message="Nguồn lịch chỉ đọc, không hỗ trợ ghi ngược.",
             )
         provider = str(link["provider"])
@@ -616,13 +643,13 @@ def create_app(
             raw_before_snap if isinstance(raw_before_snap, dict) else {}
         )
         outbound_ev, pushed_fields = build_selective_outbound_event(
-            ev, before_snap, req.approved_fields
+            ev, before_snap, approved_fields
         )
-        if req.dry_run:
+        if dry_run:
             if outbound_ev.is_recurring:
                 return CalDavPushResult(
                     status=ApplyStatus.REJECTED,
-                    event_id=req.event_id,
+                    event_id=event_id,
                     dry_run=True,
                     message="Dry-Run: Không hỗ trợ đẩy sự kiện lặp lại lên lịch gốc.",
                 )
@@ -631,7 +658,7 @@ def create_app(
             )
             return CalDavPushResult(
                 status=ApplyStatus.DRY_RUN,
-                event_id=req.event_id,
+                event_id=event_id,
                 dry_run=True,
                 pushed_fields=pushed_fields,
                 message=(
@@ -641,10 +668,10 @@ def create_app(
                 ),
             )
 
-        if req.approved_fields is not None and not pushed_fields:
+        if approved_fields is not None and not pushed_fields:
             return CalDavPushResult(
                 status=ApplyStatus.REJECTED,
-                event_id=req.event_id,
+                event_id=event_id,
                 message="Chưa chọn trường thay đổi hợp lệ nào để đẩy lên lịch ngoài.",
             )
 
@@ -653,11 +680,12 @@ def create_app(
             event=outbound_ev,
             remote_href=str(link["remote_href"]),
             remote_etag=before_etag,
-            allow_write=req.allow_write,
-            confirm_push=req.confirm_push,
-            username=req.username,
-            password=req.password,
-            bearer_token=req.bearer_token,
+            allow_write=allow_write,
+            confirm_push=confirm_push,
+            username=username,
+            password=password,
+            bearer_token=bearer_token,
+            allow_insecure_http=allow_insecure_http,
         )
         push_id: str | None = None
         if out.status == "APPLIED" and out.new_etag is not None:
@@ -672,6 +700,7 @@ def create_app(
                 before_snapshot=before_snap,
                 after_snapshot=after_snap,
                 status="APPLIED",
+                batch_id=batch_id,
             )
             push_id = audit_rec.push_id
             store.save_caldav_link(
@@ -686,7 +715,7 @@ def create_app(
         logger.info("remote_push provider=%s status=%s fields=%d", provider, out.status, len(pushed_fields))
         return CalDavPushResult(
             status=ApplyStatus(out.status),
-            event_id=req.event_id,
+            event_id=event_id,
             new_etag=out.new_etag,
             push_id=push_id,
             dry_run=False,
@@ -694,17 +723,52 @@ def create_app(
             message=out.message,
         )
 
+    @app.post("/api/integrations/push", response_model=CalDavPushResult)
+    def remote_push(req: RemotePushRequest) -> CalDavPushResult:
+        try:
+            bearer, user, pwd = resolve_local_token_file(
+                req.token_file,
+                bearer_token=req.bearer_token,
+                username=req.username,
+                password=req.password,
+            )
+        except ValueError as exc:
+            return CalDavPushResult(
+                status=ApplyStatus.REJECTED,
+                event_id=req.event_id,
+                message=str(exc),
+            )
+        return _execute_remote_push_one(
+            event_id=req.event_id,
+            allow_write=req.allow_write,
+            confirm_push=req.confirm_push,
+            dry_run=req.dry_run,
+            approved_fields=req.approved_fields,
+            username=user,
+            password=pwd,
+            bearer_token=bearer,
+            allow_insecure_http=req.allow_insecure_http,
+        )
+
     @app.get("/api/integrations/push/audit", response_model=list[RemotePushAuditRecord])
     def list_remote_push_audit() -> list[RemotePushAuditRecord]:
         return store.list_remote_push_audit()
 
-    @app.post("/api/integrations/push/rollback", response_model=RemoteRollbackResult)
-    def rollback_remote_push(req: RemoteRollbackRequest) -> RemoteRollbackResult:
-        rec = store.get_remote_push_record(req.push_id)
+    def _execute_remote_rollback_one(
+        *,
+        push_id: str,
+        allow_write: bool,
+        confirm_rollback: bool,
+        username: str | None,
+        password: str | None,
+        bearer_token: str | None,
+        allow_insecure_http: bool,
+    ) -> RemoteRollbackResult:
+        rec = store.get_remote_push_record(push_id)
         if rec is None:
             return RemoteRollbackResult(
                 status=ApplyStatus.REJECTED,
-                push_id=req.push_id,
+                push_id=push_id,
                 event_id="",
                 message="Không tìm thấy bản ghi đẩy lịch ngoài cần hoàn tác.",
             )
@@ -715,7 +779,7 @@ def create_app(
                 event_id=rec.event_id,
                 message="Lần đẩy này đã được hoàn tác trước đó.",
             )
-        if not req.allow_write or not req.confirm_rollback:
+        if not allow_write or not confirm_rollback:
             return RemoteRollbackResult(
                 status=ApplyStatus.REJECTED,
                 push_id=rec.push_id,
@@ -752,9 +816,10 @@ def create_app(
             remote_etag=rec.after_etag,
             allow_write=True,
             confirm_push=True,
-            username=req.username,
-            password=req.password,
-            bearer_token=req.bearer_token,
+            username=username,
+            password=password,
+            bearer_token=bearer_token,
+            allow_insecure_http=allow_insecure_http,
         )
         if out.status == "APPLIED" and out.new_etag is not None:
             store.mark_remote_push_rolled_back(rec.push_id, rec.event_id, rec.before_snapshot)
@@ -778,6 +843,206 @@ def create_app(
                 if out.status == "APPLIED"
                 else out.message
             ),
+        )
+
+    @app.post("/api/integrations/push/rollback", response_model=RemoteRollbackResult)
+    def rollback_remote_push(req: RemoteRollbackRequest) -> RemoteRollbackResult:
+        try:
+            bearer, user, pwd = resolve_local_token_file(
+                req.token_file,
+                bearer_token=req.bearer_token,
+                username=req.username,
+                password=req.password,
+            )
+        except ValueError as exc:
+            return RemoteRollbackResult(
+                status=ApplyStatus.REJECTED,
+                push_id=req.push_id,
+                event_id="",
+                message=str(exc),
+            )
+        return _execute_remote_rollback_one(
+            push_id=req.push_id,
+            allow_write=req.allow_write,
+            confirm_rollback=req.confirm_rollback,
+            username=user,
+            password=pwd,
+            bearer_token=bearer,
+            allow_insecure_http=req.allow_insecure_http,
+        )
+
+    @app.post("/api/integrations/queue/preview", response_model=RemoteQueuePreviewResult)
+    def remote_queue_preview(req: RemoteQueuePreviewRequest) -> RemoteQueuePreviewResult:
+        links = store.list_caldav_links(provider=req.provider)
+        by_uid = {ev.uid: ev for ev in store.list_events()}
+        items: list[RemotePushPreview] = []
+        for lk in links:
+            ev = by_uid.get(str(lk["event_uid"]))
+            if ev is None:
+                continue
+            prev = _build_remote_preview_for_event(ev, lk)
+            if prev.changed_fields:
+                items.append(prev)
+        return RemoteQueuePreviewResult(
+            total_linked=len(links),
+            pending_count=len(items),
+            items=items,
+        )
+
+    @app.post("/api/integrations/queue/push", response_model=RemoteQueuePushResult)
+    def remote_queue_push(req: RemoteQueuePushRequest) -> RemoteQueuePushResult:
+        import uuid as _uuid
+
+        batch_id = str(_uuid.uuid4())
+        try:
+            bearer, user, pwd = resolve_local_token_file(
+                req.token_file,
+                bearer_token=req.bearer_token,
+                username=req.username,
+                password=req.password,
+            )
+        except ValueError as exc:
+            return RemoteQueuePushResult(
+                batch_id=batch_id,
+                dry_run=req.dry_run,
+                rejected_count=len(req.items),
+                results=[
+                    CalDavPushResult(
+                        status=ApplyStatus.REJECTED,
+                        event_id=it.event_id,
+                        dry_run=req.dry_run,
+                        message=str(exc),
+                    )
+                    for it in req.items
+                ],
+            )
+
+        results: list[CalDavPushResult] = []
+        applied_count = 0
+        dry_run_count = 0
+        conflict_count = 0
+        rejected_count = 0
+        halted_conflict = False
+
+        for item in req.items:
+            if halted_conflict:
+                rejected_count += 1
+                results.append(
+                    CalDavPushResult(
+                        status=ApplyStatus.REJECTED,
+                        event_id=item.event_id,
+                        dry_run=req.dry_run,
+                        message="Đã dừng hàng đợi sau khi gặp xung đột ETag 412 ở mục trước (stop_on_conflict=True).",
+                    )
+                )
+                continue
+            res = _execute_remote_push_one(
+                event_id=item.event_id,
+                allow_write=req.allow_write,
+                confirm_push=req.confirm_push,
+                dry_run=req.dry_run,
+                approved_fields=item.approved_fields,
+                username=user,
+                password=pwd,
+                bearer_token=bearer,
+                allow_insecure_http=req.allow_insecure_http,
+                batch_id=batch_id,
+            )
+            results.append(res)
+            if res.status == ApplyStatus.APPLIED:
+                applied_count += 1
+            elif res.status == ApplyStatus.DRY_RUN:
+                dry_run_count += 1
+            elif res.status == ApplyStatus.CONFLICT_STOPPED:
+                conflict_count += 1
+                if req.stop_on_conflict:
+                    halted_conflict = True
+            else:
+                rejected_count += 1
+
+        logger.info(
+            "remote_queue_push dry_run=%s applied=%d conflict=%d rejected=%d",
+            req.dry_run,
+            applied_count,
+            conflict_count,
+            rejected_count,
+        )
+        return RemoteQueuePushResult(
+            batch_id=batch_id,
+            dry_run=req.dry_run,
+            applied_count=applied_count,
+            dry_run_count=dry_run_count,
+            conflict_count=conflict_count,
+            rejected_count=rejected_count,
+            results=results,
+        )
+
+    @app.post("/api/integrations/queue/rollback", response_model=RemoteQueueRollbackResult)
+    def remote_queue_rollback(req: RemoteQueueRollbackRequest) -> RemoteQueueRollbackResult:
+        try:
+            bearer, user, pwd = resolve_local_token_file(
+                req.token_file,
+                bearer_token=req.bearer_token,
+                username=req.username,
+                password=req.password,
+            )
+        except ValueError as exc:
+            return RemoteQueueRollbackResult(
+                batch_id=req.batch_id,
+                rejected_count=1,
+                results=[
+                    RemoteRollbackResult(
+                        status=ApplyStatus.REJECTED,
+                        push_id="",
+                        event_id="",
+                        message=str(exc),
+                    )
+                ],
+            )
+
+        recs = store.list_remote_push_audit_by_batch(req.batch_id)
+        if not recs:
+            return RemoteQueueRollbackResult(
+                batch_id=req.batch_id,
+                rejected_count=1,
+                results=[
+                    RemoteRollbackResult(
+                        status=ApplyStatus.REJECTED,
+                        push_id="",
+                        event_id="",
+                        message="Không tìm thấy bản ghi đẩy lịch ngoài nào thuộc đợt (batch_id) này.",
+                    )
+                ],
+            )
+
+        results: list[RemoteRollbackResult] = []
+        rolled_back_count = 0
+        conflict_count = 0
+        rejected_count = 0
+        for rec in recs:
+            res = _execute_remote_rollback_one(
+                push_id=rec.push_id,
+                allow_write=req.allow_write,
+                confirm_rollback=req.confirm_rollback,
+                username=user,
+                password=pwd,
+                bearer_token=bearer,
+                allow_insecure_http=req.allow_insecure_http,
+            )
+            results.append(res)
+            if res.status == ApplyStatus.APPLIED:
+                rolled_back_count += 1
+            elif res.status == ApplyStatus.CONFLICT_STOPPED:
+                conflict_count += 1
+            else:
+                rejected_count += 1
+
+        return RemoteQueueRollbackResult(
+            batch_id=req.batch_id,
+            rolled_back_count=rolled_back_count,
+            conflict_count=conflict_count,
+            rejected_count=rejected_count,
+            results=results,
         )
 
     @app.get("/api/reminders/upcoming", response_model=list[ScheduledReminder])

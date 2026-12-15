@@ -14,11 +14,13 @@ Privacy invariants:
 from __future__ import annotations
 
 import html
+import json
 import re
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
@@ -40,6 +42,59 @@ from slotmend.integrations.caldav_client import (
 
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 _FRAC_SECONDS_RE = re.compile(r"(\.\d{6})\d+")
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+MAX_TOKEN_FILE_BYTES = 32 * 1024
+
+
+def enforce_secure_remote_url(url: str, *, allow_insecure_http: bool = False) -> str:
+    """Validate remote URL and block non-HTTPS cleartext transmission to non-loopback hosts."""
+    cleaned = validate_caldav_url(url)
+    parsed = urlparse(cleaned)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme == "http" and host not in _LOOPBACK_HOSTS and not allow_insecure_http:
+        raise ValueError(
+            "Từ chối kết nối HTTP không mã hóa tới máy chủ ngoài localhost để tránh lộ token/mật khẩu. "
+            "Hãy dùng HTTPS (hoặc chỉ dùng HTTP cho mock cục bộ trên 127.0.0.1)."
+        )
+    return cleaned
+
+
+def resolve_local_token_file(
+    token_file: str | None,
+    *,
+    bearer_token: str | None = None,
+    username: str | None = None,
+    password: str | None = None,
+) -> tuple[str | None, str | None, str | None]:
+    """Load credentials from a user-supplied local file (plain token or JSON) without logging/persisting."""
+    if not token_file:
+        return bearer_token, username, password
+    path = Path(token_file).expanduser()
+    if not path.exists() or not path.is_file():
+        raise ValueError("Không tìm thấy tệp token/thông tin đăng nhập cục bộ do người dùng chỉ định.")
+    size = path.stat().st_size
+    if size <= 0 or size > MAX_TOKEN_FILE_BYTES:
+        raise ValueError("Tệp token cục bộ rỗng hoặc vượt quá giới hạn an toàn (32 KiB).")
+    raw = path.read_text(encoding="utf-8").strip()
+    if not raw:
+        raise ValueError("Tệp token cục bộ không chứa nội dung hợp lệ.")
+    if raw.startswith("{"):
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise ValueError("Tệp JSON chứa token cục bộ không đúng cú pháp.") from exc
+        if not isinstance(payload, dict):
+            raise ValueError("Tệp JSON token phải là một đối tượng khóa-giá trị.")
+        file_bearer = payload.get("bearer_token") or payload.get("access_token") or payload.get("token")
+        file_user = payload.get("username")
+        file_pass = payload.get("password")
+        return (
+            bearer_token or (str(file_bearer).strip() if file_bearer else None),
+            username or (str(file_user).strip() if file_user else None),
+            password or (str(file_pass).strip() if file_pass else None),
+        )
+    first_line = raw.splitlines()[0].strip()
+    return (bearer_token or first_line or None), username, password
 
 
 @dataclass(slots=True)
@@ -282,13 +337,15 @@ def pull_remote_calendar(
     username: str | None = None,
     password: str | None = None,
     bearer_token: str | None = None,
+    allow_insecure_http: bool = False,
     default_timezone: str = "Asia/Ho_Chi_Minh",
     timeout_s: float = 15.0,
 ) -> RemotePullOutput:
     """Provider-agnostic Read-First pull."""
+    safe_url = enforce_secure_remote_url(endpoint_url, allow_insecure_http=allow_insecure_http)
     if provider == "caldav":
         res = pull_caldav_calendar(
-            calendar_url=endpoint_url,
+            calendar_url=safe_url,
             username=username,
             password=password,
             default_timezone=default_timezone,
@@ -309,7 +366,7 @@ def pull_remote_calendar(
         )
 
     if provider == "google_calendar":
-        url = validate_caldav_url(endpoint_url)
+        url = safe_url
         headers: dict[str, str] = {"Accept": "application/json"}
         if bearer_token:
             headers["Authorization"] = f"Bearer {bearer_token}"
@@ -419,6 +476,7 @@ def push_remote_event(
     username: str | None = None,
     password: str | None = None,
     bearer_token: str | None = None,
+    allow_insecure_http: bool = False,
     timeout_s: float = 15.0,
 ) -> CalDavPushOutput:
     """Provider-agnostic explicit Write-Second push with ETag If-Match optimistic locking."""
@@ -435,11 +493,15 @@ def push_remote_event(
             status="REJECTED",
             message="Không đẩy sự kiện lặp lại lên lịch gốc.",
         )
+    try:
+        safe_href = enforce_secure_remote_url(remote_href, allow_insecure_http=allow_insecure_http)
+    except ValueError as exc:
+        return CalDavPushOutput(status="REJECTED", message=str(exc))
 
     if provider == "caldav":
         return push_event_to_caldav(
             event=event,
-            remote_href=remote_href,
+            remote_href=safe_href,
             remote_etag=remote_etag,
             allow_write=True,
             username=username,

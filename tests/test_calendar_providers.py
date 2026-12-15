@@ -206,7 +206,7 @@ def test_microsoft_graph_and_unified_three_provider_benchmark() -> None:
     from benchmarks.run_integrations_benchmark import run_benchmark
 
     summary = run_benchmark()
-    assert summary["passed"] == summary["total"] == 21, summary
+    assert summary["passed"] == summary["total"] == 28, summary
 
 
 def test_microsoft_graph_malformed_and_html_edge_cases() -> None:

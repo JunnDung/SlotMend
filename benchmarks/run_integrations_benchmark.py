@@ -560,6 +560,192 @@ def run_benchmark() -> dict[str, Any]:
                         ("msgraph_412_and_recurring_lock", ms_6),
                     ]:
                         results.append(_run_check(n, f))
+
+                    # --- 4. Batch Sync Queue, Local Token-File & HTTPS Guardrails (7 cases) ---
+                    q_state = _MsGraphState()
+                    q_srv, q_url = _start_mock_msgraph(q_state)
+                    try:
+                        q_dir = Path(tmp)
+                        token_file = q_dir / "user_token.json"
+                        token_file.write_text(
+                            json.dumps({"bearer_token": "eyJ.LOCAL_FILE_SECRET_TOKEN_99"}),
+                            encoding="utf-8",
+                        )
+                        q_box: dict[str, Any] = {}
+                        with TestClient(create_app(db_path=q_dir / "queue_guard.db")) as c4:
+
+                            def q_1() -> str:
+                                pull_r = c4.post(
+                                    "/api/integrations/pull",
+                                    json={
+                                        "provider": "microsoft_graph",
+                                        "endpoint_url": q_url,
+                                        "token_file": str(token_file),
+                                        "default_timezone": "Asia/Ho_Chi_Minh",
+                                    },
+                                )
+                                assert pull_r.status_code == 200
+                                evs = {e["uid"]: e for e in c4.get("/api/events").json()}
+                                e1 = evs["ms-dinner-01@slotmend.local"]
+                                e2 = evs["ms-tokyo-01@slotmend.local"]
+                                q_box["id1"] = e1["id"]
+                                q_box["id2"] = e2["id"]
+                                c4.patch(f"/api/events/{e1['id']}", json={"location": "Quán Queue A"})
+                                c4.patch(
+                                    f"/api/events/{e2['id']}",
+                                    json={"location": "Zoom Queue B", "notes": "Ghi chú riêng không đẩy"},
+                                )
+                                prev = c4.post("/api/integrations/queue/preview", json={"provider": "microsoft_graph"}).json()
+                                assert prev["total_linked"] == 3 and prev["pending_count"] == 2
+                                assert q_state.patch_count == 0
+                                return f"linked={prev['total_linked']}, pending={prev['pending_count']}, writes=0"
+
+                            def q_2() -> str:
+                                dr = c4.post(
+                                    "/api/integrations/queue/push",
+                                    json={
+                                        "dry_run": True,
+                                        "items": [
+                                            {"event_id": q_box["id1"], "approved_fields": ["location"]},
+                                            {"event_id": q_box["id2"], "approved_fields": ["location"]},
+                                        ],
+                                    },
+                                ).json()
+                                assert dr["dry_run"] is True and dr["dry_run_count"] == 2
+                                assert dr["applied_count"] == 0 and q_state.patch_count == 0
+                                return f"dry_run_count={dr['dry_run_count']}, writes=0"
+
+                            def q_3() -> str:
+                                res = c4.post(
+                                    "/api/integrations/queue/push",
+                                    json={
+                                        "allow_write": True,
+                                        "confirm_push": True,
+                                        "token_file": str(token_file),
+                                        "items": [
+                                            {"event_id": q_box["id1"], "approved_fields": ["location"]},
+                                            {"event_id": q_box["id2"], "approved_fields": ["location"]},
+                                        ],
+                                    },
+                                ).json()
+                                assert res["applied_count"] == 2 and res["conflict_count"] == 0
+                                q_box["batch_id"] = res["batch_id"]
+                                assert q_state.events["ms-evt-1"]["location"]["displayName"] == "Quán Queue A"
+                                assert q_state.events["ms-tokyo-1"]["location"]["displayName"] == "Zoom Queue B"
+                                # Unapproved local notes on event 2 must NOT overwrite remote body
+                                assert q_state.events["ms-tokyo-1"]["body"]["content"] == "Agenda Q1"
+                                audits = c4.get("/api/integrations/push/audit").json()
+                                assert sum(1 for a in audits if a.get("batch_id") == q_box["batch_id"]) == 2
+                                return "batch_applied=2, selective_notes_protected=ok"
+
+                            def q_4() -> str:
+                                rb = c4.post(
+                                    "/api/integrations/queue/rollback",
+                                    json={
+                                        "batch_id": q_box["batch_id"],
+                                        "allow_write": True,
+                                        "confirm_rollback": True,
+                                        "token_file": str(token_file),
+                                    },
+                                ).json()
+                                assert rb["rolled_back_count"] == 2 and rb["conflict_count"] == 0
+                                assert q_state.events["ms-evt-1"]["location"]["displayName"] == "Quán Cũ Outlook"
+                                assert q_state.events["ms-tokyo-1"]["location"]["displayName"] == "Teams Room A"
+                                return f"batch_rolled_back={rb['rolled_back_count']}"
+
+                            def q_5() -> str:
+                                c4.patch(f"/api/events/{q_box['id1']}", json={"location": "Quán Conflict 1"})
+                                c4.patch(f"/api/events/{q_box['id2']}", json={"location": "Zoom Safe 2"})
+                                q_state.events["ms-evt-1"]["@odata.etag"] = 'W/"ms-conflict-412"'
+                                # Mode A: stop_on_conflict=True halts remaining queue items
+                                r_stop = c4.post(
+                                    "/api/integrations/queue/push",
+                                    json={
+                                        "allow_write": True,
+                                        "confirm_push": True,
+                                        "stop_on_conflict": True,
+                                        "token_file": str(token_file),
+                                        "items": [
+                                            {"event_id": q_box["id1"], "approved_fields": ["location"]},
+                                            {"event_id": q_box["id2"], "approved_fields": ["location"]},
+                                        ],
+                                    },
+                                ).json()
+                                assert r_stop["conflict_count"] == 1 and r_stop["rejected_count"] == 1
+                                assert r_stop["applied_count"] == 0
+                                # Mode B: stop_on_conflict=False isolates 412 and applies valid item 2
+                                r_iso = c4.post(
+                                    "/api/integrations/queue/push",
+                                    json={
+                                        "allow_write": True,
+                                        "confirm_push": True,
+                                        "stop_on_conflict": False,
+                                        "token_file": str(token_file),
+                                        "items": [
+                                            {"event_id": q_box["id1"], "approved_fields": ["location"]},
+                                            {"event_id": q_box["id2"], "approved_fields": ["location"]},
+                                        ],
+                                    },
+                                ).json()
+                                assert r_iso["conflict_count"] == 1 and r_iso["applied_count"] == 1
+                                assert q_state.events["ms-tokyo-1"]["location"]["displayName"] == "Zoom Safe 2"
+                                return "stop_on_conflict=ok, per_item_412_isolation=ok"
+
+                            def q_6() -> str:
+                                bad = c4.post(
+                                    "/api/integrations/pull",
+                                    json={
+                                        "provider": "google_calendar",
+                                        "endpoint_url": "http://calendar.example.invalid/v3/calendars/primary/events",
+                                        "bearer_token": "eyJ.SHOULD_NEVER_LEAVE_IN_CLEARTEXT",
+                                    },
+                                )
+                                assert bad.status_code == 400
+                                assert "HTTPS" in bad.json()["detail"]
+                                return "cleartext_non_loopback_http=blocked_400"
+
+                            def q_7() -> str:
+                                missing = c4.post(
+                                    "/api/integrations/pull",
+                                    json={
+                                        "provider": "microsoft_graph",
+                                        "endpoint_url": q_url,
+                                        "token_file": str(q_dir / "does_not_exist.token"),
+                                    },
+                                )
+                                assert missing.status_code == 400
+                                oversized = q_dir / "huge.token"
+                                oversized.write_text("A" * 40000, encoding="utf-8")
+                                big = c4.post(
+                                    "/api/integrations/pull",
+                                    json={
+                                        "provider": "microsoft_graph",
+                                        "endpoint_url": q_url,
+                                        "token_file": str(oversized),
+                                    },
+                                )
+                                assert big.status_code == 400
+                                # Ensure local file secret never leaked into logs or SQLite DB
+                                joined_logs = "\n".join(log_records)
+                                db_bytes = (q_dir / "queue_guard.db").read_bytes()
+                                assert "LOCAL_FILE_SECRET_TOKEN_99" not in joined_logs
+                                assert b"LOCAL_FILE_SECRET_TOKEN_99" not in db_bytes
+                                assert "user_token.json" not in joined_logs
+                                return "missing=400, oversized=400, zero_secret_in_logs_and_db=ok"
+
+                            for n, f in [
+                                ("queue_preview_multi_event_diff", q_1),
+                                ("queue_batch_dryrun_zero_writes", q_2),
+                                ("queue_batch_selective_push_and_audit", q_3),
+                                ("queue_batch_rollback_if_match", q_4),
+                                ("queue_412_isolation_and_stop_on_conflict", q_5),
+                                ("https_guardrail_blocks_cleartext_non_loopback", q_6),
+                                ("local_token_file_validation_and_zero_leak", q_7),
+                            ]:
+                                results.append(_run_check(n, f))
+                    finally:
+                        q_srv.shutdown()
+                        q_srv.server_close()
                 finally:
                     api_logger.removeHandler(h)
         finally:
