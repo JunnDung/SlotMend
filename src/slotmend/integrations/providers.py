@@ -17,7 +17,7 @@ import html
 import json
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlparse
@@ -619,3 +619,266 @@ def push_remote_event(
         )
 
     return CalDavPushOutput(status="REJECTED", message=f"Nhà cung cấp '{provider}' không được hỗ trợ.")
+
+
+REMOTE_SYNC_FIELDS: tuple[str, ...] = (
+    "summary",
+    "start_at",
+    "end_at",
+    "location",
+    "notes",
+    "status",
+)
+
+
+def _same_sync_value(field: str, a: SnapshotValue, b: SnapshotValue) -> bool:
+    if a == b:
+        return True
+    if field in ("start_at", "end_at") and isinstance(a, str) and isinstance(b, str):
+        try:
+            da = datetime.fromisoformat(a)
+            db = datetime.fromisoformat(b)
+            if da.tzinfo is not None and db.tzinfo is not None:
+                return da.astimezone(UTC) == db.astimezone(UTC)
+            return da == db
+        except ValueError:
+            return a == b
+    return str(a or "").strip() == str(b or "").strip()
+
+
+def fetch_live_remote_event(
+    provider: str,
+    calendar_url: str,
+    remote_href: str,
+    event_uid: str,
+    *,
+    username: str | None = None,
+    password: str | None = None,
+    bearer_token: str | None = None,
+    default_timezone: str = "Asia/Ho_Chi_Minh",
+    allow_insecure_http: bool = False,
+    timeout_s: float = 15.0,
+) -> tuple[CalendarEvent | None, str]:
+    """Read-only fetch of the current live remote event and ETag for 3-way drift comparison."""
+    pulled = pull_remote_calendar(
+        provider=provider,
+        endpoint_url=calendar_url,
+        username=username,
+        password=password,
+        bearer_token=bearer_token,
+        default_timezone=default_timezone,
+        allow_insecure_http=allow_insecure_http,
+        timeout_s=timeout_s,
+    )
+    for item in pulled.items:
+        if item.event.uid == event_uid or (remote_href and item.remote_href == remote_href):
+            return item.event, item.remote_etag
+    return None, ""
+
+
+def compute_3way_remote_reconcile(
+    base_snapshot: dict[str, SnapshotValue],
+    live_remote_event: CalendarEvent,
+    local_event: CalendarEvent,
+    *,
+    approved_fields: list[str] | None = None,
+) -> dict[str, Any]:
+    """3-way comparison: Base (last synced) vs Live Remote vs Local working event.
+
+    - Disjoint edits (e.g., remote edited `notes`, local edited `location`) produce a safe merged snapshot.
+    - Same-field edits to different values are flagged as `CONFLICT_STOPPED` (never silently overwritten).
+    """
+    live_snap = live_remote_event.mutable_snapshot()
+    local_snap = local_event.mutable_snapshot()
+    allowed = set(approved_fields) if approved_fields is not None else set(REMOTE_SYNC_FIELDS)
+
+    remote_changed: list[str] = []
+    local_changed: list[str] = []
+    conflicting: list[str] = []
+    merged_snap: dict[str, SnapshotValue] = {}
+
+    for field in REMOTE_SYNC_FIELDS:
+        base_v = base_snapshot.get(field)
+        rem_v = live_snap.get(field)
+        loc_v = local_snap.get(field)
+
+        rem_dirty = not _same_sync_value(field, base_v, rem_v)
+        loc_dirty = (field in allowed) and (not _same_sync_value(field, base_v, loc_v))
+
+        if rem_dirty:
+            remote_changed.append(field)
+        if loc_dirty:
+            local_changed.append(field)
+
+        if rem_dirty and loc_dirty:
+            if _same_sync_value(field, rem_v, loc_v):
+                merged_snap[field] = loc_v
+            else:
+                conflicting.append(field)
+                merged_snap[field] = rem_v
+        elif loc_dirty:
+            merged_snap[field] = loc_v
+        elif rem_dirty:
+            merged_snap[field] = rem_v
+        else:
+            merged_snap[field] = rem_v
+
+    if conflicting:
+        status = "CONFLICT_STOPPED"
+    elif not local_changed and not remote_changed:
+        status = "UP_TO_DATE"
+    elif local_changed and not remote_changed:
+        status = "FAST_FORWARD_PUSH"
+    elif local_changed and remote_changed:
+        status = "SAFE_MERGE_AVAILABLE"
+    else:
+        status = "UP_TO_DATE"
+
+    merged_updates: dict[str, Any] = {}
+    for field in REMOTE_SYNC_FIELDS:
+        val = merged_snap.get(field)
+        if field == "status":
+            merged_updates[field] = EventStatus(str(val or local_event.status.value))
+        else:
+            merged_updates[field] = str(val or "")
+    merged_event = local_event.model_copy(update=merged_updates)
+
+    return {
+        "status": status,
+        "remote_changed_fields": remote_changed,
+        "local_changed_fields": local_changed,
+        "conflicting_fields": conflicting,
+        "live_remote_snapshot": {f: live_snap.get(f) for f in REMOTE_SYNC_FIELDS},
+        "local_snapshot": {f: local_snap.get(f) for f in REMOTE_SYNC_FIELDS},
+        "merged_snapshot": merged_snap,
+        "merged_event": merged_event,
+    }
+
+
+def build_accept_remote_proposal(
+    provider: str,
+    local_event: CalendarEvent,
+    live_remote_event: CalendarEvent,
+    all_events: list[CalendarEvent],
+    live_etag: str,
+) -> Any:
+    """Turn live remote calendar edits into a standard reviewable SlotMend Proposal (never auto-mutates)."""
+    import uuid as _uuid
+
+    from slotmend.calendar_core.free_slots import find_alternative_free_slots
+    from slotmend.contracts import (
+        ChatEvidence,
+        EngineMode,
+        FieldChange,
+        FieldKind,
+        Proposal,
+        ProposalOutcome,
+    )
+    from slotmend.detection.validator import _compute_fingerprint, _find_schedule_conflicts
+
+    proposal_id = str(_uuid.uuid4())
+    local_snap = local_event.mutable_snapshot()
+    live_snap = live_remote_event.mutable_snapshot()
+    ev_ref = ChatEvidence(
+        turn_index=0,
+        speaker=provider,
+        quote=f"Bản cập nhật từ lịch ngoài {provider} (ETag={live_etag or 'n/a'})",
+    )
+
+    field_changes: list[FieldChange] = []
+    changed = 0
+    for field in REMOTE_SYNC_FIELDS:
+        lv = local_snap.get(field)
+        rv = live_snap.get(field)
+        if _same_sync_value(field, lv, rv):
+            field_changes.append(
+                FieldChange(
+                    field=field,
+                    kind=FieldKind.KEEP,
+                    before=lv,
+                    after=lv,
+                    reason="Không đổi giữa bản cục bộ và lịch ngoài.",
+                    evidence=[],
+                )
+            )
+        else:
+            changed += 1
+            field_changes.append(
+                FieldChange(
+                    field=field,
+                    kind=FieldKind.CHANGE,
+                    before=lv,
+                    after=rv,
+                    reason=f"Chấp nhận giá trị mới hơn từ lịch ngoài ({provider}).",
+                    evidence=[ev_ref],
+                )
+            )
+
+    if changed == 0:
+        return Proposal(
+            proposal_id=proposal_id,
+            proposal_fingerprint=f"remote-noop-{local_event.uid}",
+            outcome=ProposalOutcome.NO_CHANGE,
+            engine_mode=EngineMode.RULES,
+            target_event_id=local_event.id,
+            target_event_uid=local_event.uid,
+            target_summary=local_event.summary,
+            base_version=local_event.version,
+            base_snapshot=local_snap,
+            field_changes=field_changes,
+            warnings=["Bản lịch cục bộ đã khớp hoàn toàn với lịch ngoài."],
+        )
+
+    outcome = (
+        ProposalOutcome.PROPOSE_CANCEL
+        if live_remote_event.status == EventStatus.CANCELLED
+        and local_event.status != EventStatus.CANCELLED
+        else ProposalOutcome.PROPOSE_UPDATE
+    )
+    time_changed = (not _same_sync_value("start_at", local_event.start_at, live_remote_event.start_at)) or (
+        not _same_sync_value("end_at", local_event.end_at, live_remote_event.end_at)
+    )
+    conflicts = (
+        _find_schedule_conflicts(local_event, live_remote_event.start_at, live_remote_event.end_at, all_events)
+        if time_changed and outcome != ProposalOutcome.PROPOSE_CANCEL
+        else []
+    )
+    alt_slots = []
+    suggested_reply_vi = None
+    if conflicts:
+        try:
+            ps = datetime.fromisoformat(live_remote_event.start_at)
+            pe = datetime.fromisoformat(live_remote_event.end_at)
+            dur = max(15, int((pe - ps).total_seconds() // 60))
+            fs = find_alternative_free_slots(
+                all_events,
+                live_remote_event.start_at,
+                dur,
+                timezone_name=local_event.timezone or "Asia/Ho_Chi_Minh",
+                exclude_event_id=local_event.id,
+                max_suggestions=3,
+                conflicts=conflicts,
+            )
+            alt_slots = fs.suggestions
+            suggested_reply_vi = fs.reply_draft_vi or None
+        except Exception:
+            alt_slots = []
+
+    return Proposal(
+        proposal_id=proposal_id,
+        proposal_fingerprint=_compute_fingerprint(local_event.uid, field_changes),
+        outcome=outcome,
+        engine_mode=EngineMode.RULES,
+        target_event_id=local_event.id,
+        target_event_uid=local_event.uid,
+        target_summary=local_event.summary,
+        base_version=local_event.version,
+        base_snapshot=local_snap,
+        field_changes=field_changes,
+        conflicts=conflicts,
+        alternative_slots=alt_slots,
+        suggested_reply_vi=suggested_reply_vi,
+        warnings=[
+            f"Đề xuất đồng bộ chiều về từ {provider} — cần bạn xem và duyệt (hỗ trợ Hoàn tác)."
+        ],
+    )

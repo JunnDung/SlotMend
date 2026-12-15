@@ -651,6 +651,54 @@ class RemoteQueueRollbackResult(BaseModel):
     results: list[RemoteRollbackResult] = Field(default_factory=list)
 
 
+class RemoteReconcileRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: str
+    resolution: Literal["preview", "merge_and_push", "accept_remote"] = "preview"
+    approved_fields: list[str] | None = None
+    allow_write: bool = False
+    confirm_merge: bool = False
+    dry_run: bool = False
+    username: str | None = None
+    password: str | None = None
+    bearer_token: str | None = None
+    token_file: str | None = None
+    allow_insecure_http: bool = False
+
+
+class RemoteReconcileResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal[
+        "UP_TO_DATE",
+        "FAST_FORWARD_PUSH",
+        "SAFE_MERGE_AVAILABLE",
+        "CONFLICT_STOPPED",
+        "REMOTE_DELETED",
+        "MERGED_AND_PUSHED",
+        "DRY_RUN",
+        "ACCEPTED_REMOTE_PROPOSAL",
+        "REJECTED",
+    ]
+    provider: str = ""
+    event_id: str
+    base_etag: str = ""
+    live_remote_etag: str = ""
+    etag_drifted: bool = False
+    remote_changed_fields: list[str] = Field(default_factory=list)
+    local_changed_fields: list[str] = Field(default_factory=list)
+    conflicting_fields: list[str] = Field(default_factory=list)
+    base_snapshot: dict[str, SnapshotValue] = Field(default_factory=dict)
+    live_remote_snapshot: dict[str, SnapshotValue] = Field(default_factory=dict)
+    local_snapshot: dict[str, SnapshotValue] = Field(default_factory=dict)
+    merged_snapshot: dict[str, SnapshotValue] = Field(default_factory=dict)
+    proposal_id: str | None = None
+    push_id: str | None = None
+    new_etag: str | None = None
+    message: str = ""
+
+
 class ScheduledReminder(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
