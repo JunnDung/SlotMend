@@ -1,25 +1,84 @@
-"""FastAPI application for SlotMend (M0 scaffold -> full implementation in M1-M3)."""
+"""FastAPI application for SlotMend with strict privacy-safe logging."""
 
 from __future__ import annotations
 
-from fastapi import FastAPI, HTTPException
+import logging
+import os
+import time
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
 
 from slotmend import __version__
+from slotmend.calendar_core.ics_codec import export_ics_copy, parse_ics_bytes
+from slotmend.calendar_core.store import CalendarStore
 from slotmend.contracts import (
     AnalyzeChatRequest,
     ApplyProposalRequest,
+    ApplyProposalResult,
+    ApplyStatus,
+    CalendarEvent,
     EngineMode,
+    EventManualUpdateRequest,
+    ExportResult,
     HealthResponse,
+    ImportResult,
+    Proposal,
+    RevisionRecord,
+    UndoRequest,
+    UndoResult,
 )
+from slotmend.demo_data import DEMO_CHAT_PRESETS, load_demo_ics_bytes
+from slotmend.detection.pipeline import analyze_chat_against_calendar
+
+logger = logging.getLogger("slotmend.api")
+
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+DEFAULT_DB_PATH = Path("data") / "slotmend.db"
 
 
-def create_app(db_path: str | None = None) -> FastAPI:
+def create_app(db_path: str | Path | None = None) -> FastAPI:
+    resolved_db = Path(
+        db_path
+        or os.environ.get("SLOTMEND_DB_PATH")
+        or DEFAULT_DB_PATH
+    )
+    store = CalendarStore(resolved_db)
+
     app = FastAPI(
         title="SlotMend",
         version=__version__,
         description="Plans change. Your calendar should keep up.",
     )
-    app.state.db_path = db_path
+    app.state.store = store
+
+    @app.middleware("http")
+    async def privacy_safe_logging(request: Request, call_next: object) -> Response:
+        """Log only method, route path, status code, and latency — never chat, names, locations, or paths."""
+        start = time.perf_counter()
+        response: Response = await call_next(request)  # type: ignore[operator]
+        elapsed_ms = round((time.perf_counter() - start) * 1000, 1)
+        logger.info(
+            "http_request method=%s path=%s status=%d latency_ms=%.1f",
+            request.method,
+            request.url.path,
+            response.status_code,
+            elapsed_ms,
+        )
+        return response
+
+    if WEB_DIR.exists():
+        app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
+
+    @app.get("/", response_class=HTMLResponse)
+    def index() -> Response:
+        index_file = WEB_DIR / "index.html"
+        if not index_file.exists():
+            return HTMLResponse("<h1>SlotMend</h1><p>UI assets missing.</p>", status_code=200)
+        return FileResponse(index_file, media_type="text/html; charset=utf-8")
 
     @app.get("/api/health", response_model=HealthResponse)
     def health() -> HealthResponse:
@@ -31,21 +90,98 @@ def create_app(db_path: str | None = None) -> FastAPI:
             default_engine=EngineMode.RULES,
         )
 
-    @app.post("/api/calendar/import")
-    def import_calendar() -> dict[str, str]:
-        raise HTTPException(status_code=501, detail="Calendar import pending M1 implementation")
+    @app.get("/api/demo/presets")
+    def demo_presets() -> list[dict[str, str]]:
+        return DEMO_CHAT_PRESETS
 
-    @app.get("/api/events")
-    def list_events() -> dict[str, str]:
-        raise HTTPException(status_code=501, detail="Event listing pending M1 implementation")
+    @app.post("/api/calendar/import", response_model=ImportResult)
+    async def import_calendar(
+        file: Annotated[UploadFile, File(...)],
+        default_timezone: str = "Asia/Ho_Chi_Minh",
+    ) -> ImportResult:
+        raw = await file.read()
+        events, issues = parse_ics_bytes(raw, default_timezone=default_timezone)
+        result = store.import_events(events, issues)
+        logger.info(
+            "calendar_import imported=%d updated=%d unchanged=%d unsupported=%d malformed=%d",
+            result.imported_count,
+            result.updated_count,
+            result.unchanged_count,
+            result.unsupported_count,
+            result.malformed_count,
+        )
+        return result
 
-    @app.post("/api/proposals/analyze")
-    def analyze_chat(_req: AnalyzeChatRequest) -> dict[str, str]:
-        raise HTTPException(status_code=501, detail="Chat analysis pending M1 implementation")
+    @app.post("/api/calendar/load-demo", response_model=ImportResult)
+    def load_demo_calendar() -> ImportResult:
+        raw = load_demo_ics_bytes()
+        events, issues = parse_ics_bytes(raw)
+        result = store.import_events(events, issues)
+        logger.info("calendar_demo_loaded count=%d", len(result.events))
+        return result
 
-    @app.post("/api/proposals/apply")
-    def apply_proposal(_req: ApplyProposalRequest) -> dict[str, str]:
-        raise HTTPException(status_code=501, detail="Proposal apply pending M1 implementation")
+    @app.get("/api/calendar/export", response_model=ExportResult)
+    def export_calendar() -> ExportResult:
+        events = store.list_events()
+        res = export_ics_copy(events)
+        logger.info("calendar_export count=%d", res.event_count)
+        return res
+
+    @app.delete("/api/calendar/wipe")
+    def wipe_local_data() -> dict[str, str]:
+        store.wipe_all()
+        logger.info("calendar_wipe completed=true")
+        return {"status": "wiped", "message": "Đã xóa toàn bộ dữ liệu lịch và lịch sử cục bộ."}
+
+    @app.get("/api/events", response_model=list[CalendarEvent])
+    def list_events() -> list[CalendarEvent]:
+        return store.list_events()
+
+    @app.patch("/api/events/{event_id}", response_model=CalendarEvent)
+    def manual_update_event(event_id: str, req: EventManualUpdateRequest) -> CalendarEvent:
+        status, ev, msg = store.manual_update_event(event_id, req)
+        if status == ApplyStatus.REJECTED:
+            raise HTTPException(status_code=400, detail=msg)
+        if status == ApplyStatus.CONFLICT_STOPPED:
+            raise HTTPException(status_code=409, detail=msg)
+        if ev is None:
+            raise HTTPException(status_code=404, detail=msg)
+        return ev
+
+    @app.post("/api/proposals/analyze", response_model=Proposal)
+    def analyze_chat(req: AnalyzeChatRequest) -> Proposal:
+        events = store.list_events()
+        proposal = analyze_chat_against_calendar(req, events)
+        store.save_proposal(proposal)
+        logger.info(
+            "proposal_analyzed outcome=%s engine=%s changes=%d conflicts=%d",
+            proposal.outcome.value,
+            proposal.engine_mode.value,
+            len(proposal.field_changes),
+            len(proposal.conflicts),
+        )
+        return proposal
+
+    @app.post("/api/proposals/apply", response_model=ApplyProposalResult)
+    def apply_proposal(req: ApplyProposalRequest) -> ApplyProposalResult:
+        res = store.apply_proposal(
+            proposal_id=req.proposal_id,
+            approved_fields=req.approved_fields,
+            confirm_merge=req.confirm_merge,
+        )
+        logger.info("proposal_apply status=%s", res.status.value)
+        return res
+
+    @app.get("/api/revisions", response_model=list[RevisionRecord])
+    def list_revisions() -> list[RevisionRecord]:
+        return store.list_revisions()
+
+    @app.post("/api/revisions/undo", response_model=UndoResult)
+    def undo_revision(req: UndoRequest | None = None) -> UndoResult:
+        rev_id = req.revision_id if req is not None else None
+        res = store.undo_revision(rev_id)
+        logger.info("revision_undo status=%s", res.status.value)
+        return res
 
     return app
 

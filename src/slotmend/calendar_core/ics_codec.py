@@ -1,0 +1,385 @@
+"""RFC 5545 .ics parser and copy exporter with identity & recurring-event safety."""
+
+from __future__ import annotations
+
+from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from icalendar import Alarm, Calendar, Event, vDDDTypes  # type: ignore[import-untyped]
+
+from slotmend.contracts import (
+    CalendarEvent,
+    EventStatus,
+    ExportResult,
+    FixedReminder,
+    ImportIssue,
+    ImportIssueKind,
+)
+
+DEFAULT_TIMEZONE = "Asia/Ho_Chi_Minh"
+EXPORT_WARNING = (
+    "Đây là bản sao tệp lịch (.ics), chưa phải đồng bộ hai chiều. "
+    "Nhập lại bản sao này vào ứng dụng lịch khác có thể tạo sự kiện trùng lặp."
+)
+
+
+def _get_zone(tz_name: str) -> ZoneInfo:
+    try:
+        return ZoneInfo(tz_name)
+    except ZoneInfoNotFoundError:
+        return ZoneInfo(DEFAULT_TIMEZONE)
+
+
+def _extract_tz_name(dt_val: datetime, raw_prop: object, fallback_tz: str) -> tuple[str, bool]:
+    """Return (tz_name, has_explicit_timezone)."""
+    params = getattr(raw_prop, "params", {}) if raw_prop is not None else {}
+    tzid = params.get("TZID") if hasattr(params, "get") else None
+    if isinstance(tzid, str) and tzid.strip():
+        cleaned = tzid.strip()
+        try:
+            ZoneInfo(cleaned)
+            return cleaned, True
+        except ZoneInfoNotFoundError:
+            pass
+    if dt_val.tzinfo is not None:
+        key = getattr(dt_val.tzinfo, "key", None)
+        if isinstance(key, str) and key:
+            return key, True
+        offset = dt_val.utcoffset()
+        if offset == timedelta(hours=7):
+            return "Asia/Ho_Chi_Minh", True
+        if offset == timedelta(0):
+            return "UTC", True
+        return str(dt_val.tzinfo), True
+    return fallback_tz, False
+
+
+def _to_aware_iso(dt_val: datetime, tz_name: str, has_explicit_tz: bool) -> str:
+    zone = _get_zone(tz_name)
+    if dt_val.tzinfo is None:
+        aware = dt_val.replace(tzinfo=zone)
+    else:
+        aware = dt_val.astimezone(zone) if has_explicit_tz else dt_val.replace(tzinfo=zone)
+    return aware.isoformat()
+
+
+def _parse_valarms(component: object) -> tuple[int | None, list[FixedReminder]]:
+    relative_minutes: int | None = None
+    fixed: list[FixedReminder] = []
+    subcomponents = getattr(component, "subcomponents", [])
+    for sub in subcomponents:
+        if getattr(sub, "name", "") != "VALARM":
+            continue
+        trigger_prop = sub.get("TRIGGER")
+        if trigger_prop is None:
+            continue
+        trigger_val = trigger_prop.dt
+        desc = str(sub.get("DESCRIPTION", "") or "")
+        action = str(sub.get("ACTION", "DISPLAY") or "DISPLAY")
+        if isinstance(trigger_val, timedelta):
+            total_seconds = int(trigger_val.total_seconds())
+            if total_seconds <= 0 and relative_minutes is None:
+                relative_minutes = abs(total_seconds) // 60
+            else:
+                fixed.append(
+                    FixedReminder(
+                        trigger=trigger_prop.to_ical().decode("utf-8", errors="replace"),
+                        description=desc,
+                        action=action,
+                    )
+                )
+        else:
+            fixed.append(
+                FixedReminder(
+                    trigger=trigger_prop.to_ical().decode("utf-8", errors="replace"),
+                    description=desc,
+                    action=action,
+                )
+            )
+    return relative_minutes, fixed
+
+
+def parse_ics_bytes(
+    raw_bytes: bytes,
+    default_timezone: str = DEFAULT_TIMEZONE,
+) -> tuple[list[CalendarEvent], list[ImportIssue]]:
+    """Parse an .ics payload into CalendarEvents + explicit UNSUPPORTED / MALFORMED issues."""
+    issues: list[ImportIssue] = []
+    events: list[CalendarEvent] = []
+
+    if not raw_bytes or not raw_bytes.strip():
+        issues.append(
+            ImportIssue(
+                kind=ImportIssueKind.MALFORMED,
+                code="EMPTY_FILE",
+                message="Tệp .ics rỗng, không có dữ liệu sự kiện.",
+            )
+        )
+        return events, issues
+
+    try:
+        cal = Calendar.from_ical(raw_bytes)
+    except Exception as exc:
+        issues.append(
+            ImportIssue(
+                kind=ImportIssueKind.MALFORMED,
+                code="INVALID_ICS_SYNTAX",
+                message=f"Tệp .ics không đúng định dạng iCalendar ({type(exc).__name__}).",
+            )
+        )
+        return events, issues
+
+    cal_tz = str(cal.get("X-WR-TIMEZONE", "") or "").strip()
+    effective_default_tz = cal_tz if cal_tz else default_timezone
+    try:
+        ZoneInfo(effective_default_tz)
+    except ZoneInfoNotFoundError:
+        effective_default_tz = DEFAULT_TIMEZONE
+
+    vevents = [comp for comp in cal.walk() if getattr(comp, "name", "") == "VEVENT"]
+    if not vevents:
+        issues.append(
+            ImportIssue(
+                kind=ImportIssueKind.MALFORMED,
+                code="NO_VEVENT",
+                message="Không tìm thấy sự kiện VEVENT nào trong tệp .ics.",
+            )
+        )
+        return events, issues
+
+    for idx, comp in enumerate(vevents):
+        raw_uid = comp.get("UID")
+        uid = str(raw_uid).strip() if raw_uid is not None else ""
+        summary = str(comp.get("SUMMARY", "") or "").strip()
+
+        if not uid:
+            issues.append(
+                ImportIssue(
+                    uid=None,
+                    summary=summary or None,
+                    kind=ImportIssueKind.MALFORMED,
+                    code="MISSING_UID",
+                    message=f"Sự kiện #{idx + 1} thiếu mã định danh UID và không được nhập tự động.",
+                )
+            )
+            continue
+
+        dtstart_prop = comp.get("DTSTART")
+        if dtstart_prop is None:
+            issues.append(
+                ImportIssue(
+                    uid=uid,
+                    summary=summary or None,
+                    kind=ImportIssueKind.MALFORMED,
+                    code="MISSING_DTSTART",
+                    message="Sự kiện thiếu thời gian bắt đầu (DTSTART).",
+                )
+            )
+            continue
+
+        try:
+            dtstart_val = dtstart_prop.dt
+        except Exception:
+            issues.append(
+                ImportIssue(
+                    uid=uid,
+                    summary=summary or None,
+                    kind=ImportIssueKind.MALFORMED,
+                    code="INVALID_DTSTART",
+                    message="Thời gian bắt đầu (DTSTART) không hợp lệ.",
+                )
+            )
+            continue
+
+        if isinstance(dtstart_val, date) and not isinstance(dtstart_val, datetime):
+            issues.append(
+                ImportIssue(
+                    uid=uid,
+                    summary=summary or None,
+                    kind=ImportIssueKind.UNSUPPORTED,
+                    code="ALL_DAY_EVENT",
+                    message="Sự kiện cả ngày (DATE) chưa được hỗ trợ chỉnh sửa tự động trong bản 1.0.",
+                )
+            )
+            # Still normalize read-only with default midnight so user sees it?
+            # Keep unsupported all-day as read-only recurring/locked or skip mutation.
+            # For clarity, convert to midnight in default tz and mark as non-editable via issue.
+            zone = _get_zone(effective_default_tz)
+            start_dt = datetime.combine(dtstart_val, time(0, 0), tzinfo=zone)
+            end_dt = start_dt + timedelta(hours=24)
+            tz_name = effective_default_tz
+            has_explicit_tz = False
+            start_iso = start_dt.isoformat()
+            end_iso = end_dt.isoformat()
+        elif isinstance(dtstart_val, datetime):
+            tz_name, has_explicit_tz = _extract_tz_name(
+                dtstart_val, dtstart_prop, effective_default_tz
+            )
+            start_iso = _to_aware_iso(dtstart_val, tz_name, has_explicit_tz)
+
+            dtend_prop = comp.get("DTEND")
+            duration_prop = comp.get("DURATION")
+            if dtend_prop is not None:
+                try:
+                    dtend_val = dtend_prop.dt
+                    if isinstance(dtend_val, datetime):
+                        end_iso = _to_aware_iso(dtend_val, tz_name, has_explicit_tz)
+                    else:
+                        end_iso = (
+                            datetime.fromisoformat(start_iso) + timedelta(hours=1)
+                        ).isoformat()
+                except Exception:
+                    issues.append(
+                        ImportIssue(
+                            uid=uid,
+                            summary=summary or None,
+                            kind=ImportIssueKind.MALFORMED,
+                            code="INVALID_DTEND",
+                            message="Thời gian kết thúc (DTEND) không hợp lệ.",
+                        )
+                    )
+                    continue
+            elif duration_prop is not None and isinstance(duration_prop.dt, timedelta):
+                end_iso = (datetime.fromisoformat(start_iso) + duration_prop.dt).isoformat()
+            else:
+                end_iso = (datetime.fromisoformat(start_iso) + timedelta(hours=1)).isoformat()
+        else:
+            issues.append(
+                ImportIssue(
+                    uid=uid,
+                    summary=summary or None,
+                    kind=ImportIssueKind.MALFORMED,
+                    code="INVALID_DTSTART",
+                    message="Định dạng DTSTART không nhận diện được.",
+                )
+            )
+            continue
+
+        if datetime.fromisoformat(end_iso) < datetime.fromisoformat(start_iso):
+            issues.append(
+                ImportIssue(
+                    uid=uid,
+                    summary=summary or None,
+                    kind=ImportIssueKind.MALFORMED,
+                    code="END_BEFORE_START",
+                    message="Thời gian kết thúc sớm hơn thời gian bắt đầu.",
+                )
+            )
+            continue
+
+        rrule_prop = comp.get("RRULE")
+        rdate_prop = comp.get("RDATE")
+        recurrence_id_prop = comp.get("RECURRENCE-ID")
+        is_recurring = any(p is not None for p in (rrule_prop, rdate_prop, recurrence_id_prop))
+        rrule_str: str | None = None
+        if rrule_prop is not None:
+            rrule_str = rrule_prop.to_ical().decode("utf-8", errors="replace")
+        elif rdate_prop is not None:
+            rrule_str = "RDATE"
+        elif recurrence_id_prop is not None:
+            rrule_str = "RECURRENCE-ID"
+
+        if is_recurring:
+            issues.append(
+                ImportIssue(
+                    uid=uid,
+                    summary=summary or None,
+                    kind=ImportIssueKind.UNSUPPORTED,
+                    code="RECURRING_EVENT",
+                    message="Sự kiện lặp lại được giữ nguyên ở chế độ chỉ đọc; bản 1.0 chưa hỗ trợ chỉnh chuỗi lặp.",
+                )
+            )
+
+        raw_status = str(comp.get("STATUS", "CONFIRMED") or "CONFIRMED").upper()
+        status = EventStatus.CANCELLED if raw_status == "CANCELLED" else EventStatus.CONFIRMED
+
+        try:
+            sequence = int(comp.get("SEQUENCE", 0) or 0)
+        except (TypeError, ValueError):
+            sequence = 0
+
+        location = str(comp.get("LOCATION", "") or "").strip()
+        notes = str(comp.get("DESCRIPTION", "") or "").strip()
+        relative_minutes, fixed_reminders = _parse_valarms(comp)
+
+        events.append(
+            CalendarEvent(
+                id=f"evt-{idx + 1}",
+                uid=uid,
+                summary=summary or "(Không có tiêu đề)",
+                start_at=start_iso,
+                end_at=end_iso,
+                timezone=tz_name,
+                location=location,
+                notes=notes,
+                status=status,
+                is_recurring=is_recurring,
+                rrule=rrule_str,
+                sequence=sequence,
+                version=1,
+                relative_reminder_minutes=relative_minutes,
+                fixed_reminders=fixed_reminders,
+                has_explicit_timezone=has_explicit_tz,
+            )
+        )
+
+    return events, issues
+
+
+def export_ics_copy(events: list[CalendarEvent]) -> ExportResult:
+    """Export working calendar events as a fresh .ics copy preserving UID & fixed alarms."""
+    cal = Calendar()
+    cal.add("prodid", "-//SlotMend//Local Calendar Copy 1.0//VN")
+    cal.add("version", "2.0")
+    cal.add("calscale", "GREGORIAN")
+
+    for ev in events:
+        vevent = Event()
+        vevent.add("uid", ev.uid)
+        vevent.add("summary", ev.summary)
+        vevent.add("dtstart", datetime.fromisoformat(ev.start_at))
+        vevent.add("dtend", datetime.fromisoformat(ev.end_at))
+        vevent.add("sequence", ev.sequence)
+        vevent.add("status", ev.status.value)
+        if ev.location:
+            vevent.add("location", ev.location)
+        if ev.notes:
+            vevent.add("description", ev.notes)
+        if ev.is_recurring and ev.rrule and ev.rrule not in ("RDATE", "RECURRENCE-ID"):
+            # Preserve RRULE verbatim as dict parts when possible
+            parts: dict[str, list[str] | str] = {}
+            for chunk in ev.rrule.split(";"):
+                if "=" in chunk:
+                    k, v = chunk.split("=", 1)
+                    parts[k.strip()] = v.strip().split(",") if "," in v else v.strip()
+            if parts:
+                vevent.add("rrule", parts)
+
+        if ev.relative_reminder_minutes is not None:
+            alarm = Alarm()
+            alarm.add("action", "DISPLAY")
+            alarm.add("description", f"Nhắc trước {ev.relative_reminder_minutes} phút")
+            alarm.add("trigger", timedelta(minutes=-ev.relative_reminder_minutes))
+            vevent.add_component(alarm)
+
+        for fixed in ev.fixed_reminders:
+            alarm = Alarm()
+            alarm.add("action", fixed.action)
+            if fixed.description:
+                alarm.add("description", fixed.description)
+            try:
+                parsed_trigger = vDDDTypes.from_ical(fixed.trigger)
+                alarm.add("trigger", parsed_trigger)
+            except Exception:
+                alarm.add("trigger", fixed.trigger, encode=False)
+            vevent.add_component(alarm)
+
+        cal.add_component(vevent)
+
+    ics_text = cal.to_ical().decode("utf-8")
+    return ExportResult(
+        ics_content=ics_text,
+        filename="slotmend-calendar-copy.ics",
+        event_count=len(events),
+        warning=EXPORT_WARNING,
+    )

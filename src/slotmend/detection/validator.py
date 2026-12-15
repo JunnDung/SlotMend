@@ -1,0 +1,638 @@
+"""Step 3: Pre-apply resolver, absolute-date formatter, overlap checker, and Proposal builder."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import uuid
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from slotmend.contracts import (
+    CalendarEvent,
+    ChatEvidence,
+    EngineMode,
+    EventStatus,
+    FieldChange,
+    FieldKind,
+    Proposal,
+    ProposalOutcome,
+    ScheduleConflict,
+)
+from slotmend.detection.matcher import MatchDecision
+from slotmend.detection.models import ChatExtraction, ExtractedDate
+
+VN_WEEKDAYS = {
+    0: "Thứ Hai",
+    1: "Thứ Ba",
+    2: "Thứ Tư",
+    3: "Thứ Năm",
+    4: "Thứ Sáu",
+    5: "Thứ Bảy",
+    6: "Chủ Nhật",
+}
+
+
+def format_vn_datetime(iso_str: str) -> str:
+    dt = datetime.fromisoformat(iso_str)
+    wd = VN_WEEKDAYS[dt.weekday()]
+    return f"{wd}, {dt.strftime('%d/%m/%Y %H:%M')}"
+
+
+def format_vn_date(d: date) -> str:
+    return f"{VN_WEEKDAYS[d.weekday()]}, {d.strftime('%d/%m/%Y')}"
+
+
+def _resolve_date(
+    extracted: ExtractedDate,
+    ref_date: date,
+    current_event_date: date,
+) -> date:
+    if extracted.kind == "explicit" and extracted.day is not None and extracted.month is not None:
+        year = extracted.year or ref_date.year
+        candidate = date(year, extracted.month, extracted.day)
+        # If no year specified and date is far in the past (> 60 days before ref_date), assume next year
+        if extracted.year is None and (ref_date - candidate).days > 60:
+            candidate = date(year + 1, extracted.month, extracted.day)
+        return candidate
+
+    if extracted.kind == "relative_days" and extracted.offset_days is not None:
+        if extracted.offset_days == 7 and "tuần sau" in extracted.raw_phrase.lower():
+            return current_event_date + timedelta(days=7)
+        return ref_date + timedelta(days=extracted.offset_days)
+
+    if extracted.kind == "weekday" and extracted.weekday is not None:
+        days_ahead = (extracted.weekday - ref_date.weekday()) % 7
+        if extracted.next_week:
+            # Start of next ISO week (next Monday) + target weekday
+            days_to_next_monday = 7 - ref_date.weekday()
+            return ref_date + timedelta(days=days_to_next_monday + extracted.weekday)
+        if days_ahead == 0:
+            return ref_date
+        return ref_date + timedelta(days=days_ahead)
+
+    return current_event_date
+
+
+def _compute_fingerprint(target_uid: str, field_changes: list[FieldChange]) -> str:
+    canonical = [
+        {"field": fc.field, "after": fc.after}
+        for fc in sorted(field_changes, key=lambda x: x.field)
+        if fc.kind == FieldKind.CHANGE
+    ]
+    payload = json.dumps({"uid": target_uid, "changes": canonical}, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:24]
+
+
+def _find_schedule_conflicts(
+    target_event: CalendarEvent,
+    new_start_iso: str,
+    new_end_iso: str,
+    all_events: list[CalendarEvent],
+) -> list[ScheduleConflict]:
+    new_start = datetime.fromisoformat(new_start_iso)
+    new_end = datetime.fromisoformat(new_end_iso)
+    conflicts: list[ScheduleConflict] = []
+    for other in all_events:
+        if other.id == target_event.id or other.status == EventStatus.CANCELLED:
+            continue
+        o_start = datetime.fromisoformat(other.start_at)
+        o_end = datetime.fromisoformat(other.end_at)
+        if new_start < o_end and new_end > o_start:
+            conflicts.append(
+                ScheduleConflict(
+                    conflicting_event_id=other.id,
+                    conflicting_event_uid=other.uid,
+                    conflicting_summary=other.summary,
+                    conflicting_start_at=other.start_at,
+                    conflicting_end_at=other.end_at,
+                    message=(
+                        f"Trùng giờ với '{other.summary}' "
+                        f"({format_vn_datetime(other.start_at)} – {datetime.fromisoformat(other.end_at).strftime('%H:%M')}). "
+                        "SlotMend không tự dời cuộc hẹn khác."
+                    ),
+                )
+            )
+    return conflicts
+
+
+def build_validated_proposal(
+    extraction: ChatExtraction,
+    match: MatchDecision,
+    all_events: list[CalendarEvent],
+    reference_date_str: str | None,
+    timezone_str: str | None,
+    engine_mode: EngineMode = EngineMode.RULES,
+) -> Proposal:
+    """Step 3: Validate anchor date, timezone, ambiguity, conflicts, and produce a Proposal."""
+    proposal_id = str(uuid.uuid4())
+    warnings = list(extraction.warnings)
+
+    # 1. Validate timezone format if provided
+    effective_tz: str | None = timezone_str.strip() if timezone_str and timezone_str.strip() else None
+    if effective_tz is not None:
+        try:
+            ZoneInfo(effective_tz)
+        except ZoneInfoNotFoundError:
+            return Proposal(
+                proposal_id=proposal_id,
+                proposal_fingerprint=f"ask-tz-{proposal_id[:8]}",
+                outcome=ProposalOutcome.NEEDS_CLARIFICATION,
+                engine_mode=engine_mode,
+                candidates=match.candidates,
+                clarification_question=f"Múi giờ '{effective_tz}' không hợp lệ. Vui lòng nhập múi giờ IANA hợp lệ (ví dụ: Asia/Ho_Chi_Minh).",
+                clarification_reasons=["INVALID_TIMEZONE"],
+                warnings=warnings,
+            )
+
+    # 2. Parse explicit reference_date if provided
+    ref_date: date | None = None
+    if reference_date_str and reference_date_str.strip():
+        try:
+            ref_date = date.fromisoformat(reference_date_str.strip())
+        except ValueError:
+            return Proposal(
+                proposal_id=proposal_id,
+                proposal_fingerprint=f"ask-date-{proposal_id[:8]}",
+                outcome=ProposalOutcome.NEEDS_CLARIFICATION,
+                engine_mode=engine_mode,
+                candidates=match.candidates,
+                clarification_question="Ngày gửi tin làm mốc không đúng định dạng YYYY-MM-DD.",
+                clarification_reasons=["INVALID_REFERENCE_DATE"],
+                warnings=warnings,
+            )
+
+    # 3. Check match guards (recurring / ambiguous / no match)
+    if match.recurring_blocked and match.selected_event is not None:
+        ev = match.selected_event
+        return Proposal(
+            proposal_id=proposal_id,
+            proposal_fingerprint=f"recurring-{ev.uid}",
+            outcome=ProposalOutcome.NEEDS_CLARIFICATION,
+            engine_mode=engine_mode,
+            target_event_id=ev.id,
+            target_event_uid=ev.uid,
+            target_summary=ev.summary,
+            base_version=ev.version,
+            base_snapshot=ev.mutable_snapshot(),
+            candidates=match.candidates,
+            clarification_question=match.reason,
+            clarification_reasons=["RECURRING_UNSUPPORTED"],
+            warnings=warnings,
+        )
+
+    if match.ambiguous or match.no_match or match.selected_event is None:
+        return Proposal(
+            proposal_id=proposal_id,
+            proposal_fingerprint=f"ask-match-{proposal_id[:8]}",
+            outcome=ProposalOutcome.NEEDS_CLARIFICATION,
+            engine_mode=engine_mode,
+            candidates=match.candidates,
+            clarification_question=match.reason,
+            clarification_reasons=["AMBIGUOUS_EVENT" if match.ambiguous else "EVENT_NOT_FOUND"],
+            warnings=warnings,
+        )
+
+    target = match.selected_event
+    base_snap = target.mutable_snapshot()
+
+    # 4. Missing timezone guard (when event had floating/no timezone AND user didn't supply timezone)
+    if not target.has_explicit_timezone and effective_tz is None:
+        return Proposal(
+            proposal_id=proposal_id,
+            proposal_fingerprint=f"ask-missing-tz-{target.uid}",
+            outcome=ProposalOutcome.NEEDS_CLARIFICATION,
+            engine_mode=engine_mode,
+            target_event_id=target.id,
+            target_event_uid=target.uid,
+            target_summary=target.summary,
+            base_version=target.version,
+            base_snapshot=base_snap,
+            candidates=match.candidates,
+            field_changes=[
+                FieldChange(
+                    field="timezone",
+                    kind=FieldKind.ASK,
+                    before=None,
+                    after=None,
+                    display_before="Thiếu múi giờ trong tệp .ics",
+                    display_after="Cần chọn múi giờ (ví dụ: Asia/Ho_Chi_Minh)",
+                    reason="Sự kiện nhập vào không có múi giờ rõ ràng; SlotMend không tự đoán ngầm.",
+                )
+            ],
+            clarification_question="Sự kiện này thiếu múi giờ trong tệp .ics. Bạn muốn áp dụng múi giờ nào (ví dụ: Asia/Ho_Chi_Minh)?",
+            clarification_reasons=["MISSING_TIMEZONE"],
+            warnings=warnings,
+        )
+
+    # 5. Unresolved conflict between turns
+    if extraction.conflict_question:
+        return Proposal(
+            proposal_id=proposal_id,
+            proposal_fingerprint=f"ask-conflict-{target.uid}",
+            outcome=ProposalOutcome.NEEDS_CLARIFICATION,
+            engine_mode=engine_mode,
+            target_event_id=target.id,
+            target_event_uid=target.uid,
+            target_summary=target.summary,
+            base_version=target.version,
+            base_snapshot=base_snap,
+            candidates=match.candidates,
+            field_changes=[
+                FieldChange(
+                    field="conflict",
+                    kind=FieldKind.ASK,
+                    evidence=extraction.conflict_evidence,
+                    reason=extraction.conflict_question,
+                )
+            ],
+            clarification_question=extraction.conflict_question,
+            clarification_reasons=["UNRESOLVED_CHAT_CONFLICT"],
+            warnings=warnings,
+        )
+
+    # 6. Ambiguous 12-hour time ("7 giờ" without AM/PM evidence)
+    if extraction.ambiguous_time_phrase:
+        ev_list: list[ChatEvidence] = (
+            [extraction.ambiguous_time_evidence]
+            if extraction.ambiguous_time_evidence is not None
+            else []
+        )
+        t_int = extraction.time_intent
+        h_num = t_int.hour if t_int else 7
+        m_num = t_int.minute if t_int else 0
+        opt_am = f"{h_num:02d}:{m_num:02d}"
+        opt_pm = f"{h_num + 12:02d}:{m_num:02d}"
+        q = (
+            f"Tin nhắn ghi '{extraction.ambiguous_time_phrase}' nhưng chưa rõ buổi sáng hay tối. "
+            f"Bạn muốn đổi thành {opt_am} hay {opt_pm}?"
+        )
+        return Proposal(
+            proposal_id=proposal_id,
+            proposal_fingerprint=f"ask-ampm-{target.uid}",
+            outcome=ProposalOutcome.NEEDS_CLARIFICATION,
+            engine_mode=engine_mode,
+            target_event_id=target.id,
+            target_event_uid=target.uid,
+            target_summary=target.summary,
+            base_version=target.version,
+            base_snapshot=base_snap,
+            candidates=match.candidates,
+            field_changes=[
+                FieldChange(
+                    field="start_at",
+                    kind=FieldKind.ASK,
+                    before=target.start_at,
+                    display_before=format_vn_datetime(target.start_at),
+                    display_after=f"{opt_am} hay {opt_pm}?",
+                    evidence=ev_list,
+                    reason="Thiếu ngữ cảnh sáng/chiều/tối; không tự suy diễn.",
+                )
+            ],
+            clarification_question=q,
+            clarification_reasons=["AMBIGUOUS_TIME_AMPM"],
+            warnings=warnings,
+        )
+
+    # 7. Tentative / poll only without confirmation
+    if extraction.tentative_only:
+        ev_list = (
+            [extraction.tentative_evidence]
+            if extraction.tentative_evidence is not None
+            else []
+        )
+        return Proposal(
+            proposal_id=proposal_id,
+            proposal_fingerprint=f"ask-tentative-{target.uid}",
+            outcome=ProposalOutcome.NEEDS_CLARIFICATION,
+            engine_mode=engine_mode,
+            target_event_id=target.id,
+            target_event_uid=target.uid,
+            target_summary=target.summary,
+            base_version=target.version,
+            base_snapshot=base_snap,
+            candidates=match.candidates,
+            field_changes=[
+                FieldChange(
+                    field="confirmation",
+                    kind=FieldKind.ASK,
+                    evidence=ev_list,
+                    reason="Tin nhắn chỉ đang hỏi hoặc thăm dò, chưa có xác nhận chốt.",
+                )
+            ],
+            clarification_question="Đoạn chat mới chỉ là đề xuất/thăm dò và chưa chốt. Bạn có chắc muốn cập nhật lịch chưa?",
+            clarification_reasons=["TENTATIVE_UNCONFIRMED"],
+            warnings=warnings,
+        )
+
+    # 8. Relative date requires explicit reference_date (never silently guess today for old chats!)
+    if (
+        extraction.date_intent is not None
+        and not extraction.date_intent.is_keep
+        and extraction.date_intent.kind in ("relative_days", "weekday")
+        and ref_date is None
+    ):
+        ev_list = (
+            [extraction.date_intent.evidence]
+            if extraction.date_intent.evidence is not None
+            else []
+        )
+        return Proposal(
+            proposal_id=proposal_id,
+            proposal_fingerprint=f"ask-refdate-{target.uid}",
+            outcome=ProposalOutcome.NEEDS_CLARIFICATION,
+            engine_mode=engine_mode,
+            target_event_id=target.id,
+            target_event_uid=target.uid,
+            target_summary=target.summary,
+            base_version=target.version,
+            base_snapshot=base_snap,
+            candidates=match.candidates,
+            field_changes=[
+                FieldChange(
+                    field="start_at",
+                    kind=FieldKind.ASK,
+                    before=target.start_at,
+                    display_before=format_vn_datetime(target.start_at),
+                    display_after=f"Cần ngày gửi tin để tính '{extraction.date_intent.raw_phrase}'",
+                    evidence=ev_list,
+                    reason="Không tự gán ngày hôm nay cho mốc ngày tương đối khi thiếu ngày gửi tin.",
+                )
+            ],
+            clarification_question=(
+                f"Đoạn chat nhắc ngày tương đối ('{extraction.date_intent.raw_phrase}') "
+                "nhưng chưa có ngày gửi tin làm mốc. Vui lòng nhập ngày gửi tin."
+            ),
+            clarification_reasons=["MISSING_REFERENCE_DATE"],
+            warnings=warnings,
+        )
+
+    # 9. Build concrete field changes (CHANGE vs KEEP)
+    field_changes: list[FieldChange] = []
+    tz_for_calc = effective_tz or target.timezone
+    zone = ZoneInfo(tz_for_calc)
+
+    cur_start = datetime.fromisoformat(target.start_at).astimezone(zone)
+    cur_end = datetime.fromisoformat(target.end_at).astimezone(zone)
+    duration = cur_end - cur_start
+
+    # Cancellation
+    if extraction.cancel_intent is not None and extraction.cancel_intent.cancelled:
+        ev_list = [extraction.cancel_intent.evidence] if extraction.cancel_intent.evidence else []
+        if target.status == EventStatus.CANCELLED:
+            field_changes.append(
+                FieldChange(
+                    field="status",
+                    kind=FieldKind.KEEP,
+                    before=target.status.value,
+                    after=target.status.value,
+                    display_before="Đã hủy",
+                    display_after="Đã hủy",
+                    evidence=ev_list,
+                    reason="Cuộc hẹn đã ở trạng thái hủy trước đó.",
+                )
+            )
+            return Proposal(
+                proposal_id=proposal_id,
+                proposal_fingerprint=_compute_fingerprint(target.uid, field_changes),
+                outcome=ProposalOutcome.NO_CHANGE,
+                engine_mode=engine_mode,
+                target_event_id=target.id,
+                target_event_uid=target.uid,
+                target_summary=target.summary,
+                base_version=target.version,
+                base_snapshot=base_snap,
+                field_changes=field_changes,
+                candidates=match.candidates,
+                warnings=warnings,
+            )
+
+        field_changes.append(
+            FieldChange(
+                field="status",
+                kind=FieldKind.CHANGE,
+                before=target.status.value,
+                after=EventStatus.CANCELLED.value,
+                display_before="Đang diễn ra (CONFIRMED)",
+                display_after="Hủy cuộc hẹn (CANCELLED)",
+                evidence=ev_list,
+                reason="Hội thoại xác nhận hủy cuộc hẹn.",
+            )
+        )
+        field_changes.append(
+            FieldChange(
+                field="start_at",
+                kind=FieldKind.KEEP,
+                before=target.start_at,
+                after=target.start_at,
+                display_before=format_vn_datetime(target.start_at),
+                display_after=format_vn_datetime(target.start_at),
+                reason="Giữ nguyên thông tin giờ gốc để lưu vết hủy.",
+            )
+        )
+        return Proposal(
+            proposal_id=proposal_id,
+            proposal_fingerprint=_compute_fingerprint(target.uid, field_changes),
+            outcome=ProposalOutcome.PROPOSE_CANCEL,
+            engine_mode=engine_mode,
+            target_event_id=target.id,
+            target_event_uid=target.uid,
+            target_summary=target.summary,
+            base_version=target.version,
+            base_snapshot=base_snap,
+            field_changes=field_changes,
+            candidates=match.candidates,
+            warnings=warnings,
+        )
+
+    # Compute new date & time
+    new_date = cur_start.date()
+    date_evidence: list[ChatEvidence] = []
+    if extraction.date_intent is not None and not extraction.date_intent.is_keep:
+        anchor = ref_date or cur_start.date()
+        new_date = _resolve_date(extraction.date_intent, anchor, cur_start.date())
+        if extraction.date_intent.evidence:
+            date_evidence.append(extraction.date_intent.evidence)
+    elif (
+        extraction.date_intent is not None
+        and extraction.date_intent.is_keep
+        and extraction.date_intent.evidence
+    ):
+        date_evidence.append(extraction.date_intent.evidence)
+
+    new_hour = cur_start.hour
+    new_minute = cur_start.minute
+    time_evidence: list[ChatEvidence] = []
+    if extraction.time_intent is not None:
+        if extraction.time_intent.evidence:
+            time_evidence.append(extraction.time_intent.evidence)
+        if not extraction.time_intent.is_keep:
+            new_hour = extraction.time_intent.hour
+            new_minute = extraction.time_intent.minute
+
+    new_start = datetime(
+        new_date.year,
+        new_date.month,
+        new_date.day,
+        new_hour,
+        new_minute,
+        tzinfo=zone,
+    )
+    new_end = new_start + duration
+    new_start_iso = new_start.isoformat()
+    new_end_iso = new_end.isoformat()
+
+    dt_evidence = date_evidence + [e for e in time_evidence if e not in date_evidence]
+    if new_start != cur_start:
+        reason_parts: list[str] = []
+        if new_date != cur_start.date():
+            reason_parts.append(f"Đổi ngày sang {format_vn_date(new_date)}")
+        if (new_hour, new_minute) != (cur_start.hour, cur_start.minute):
+            reason_parts.append(f"Đổi giờ sang {new_hour:02d}:{new_minute:02d}")
+        else:
+            reason_parts.append(f"Giữ nguyên giờ {cur_start.strftime('%H:%M')}")
+
+        field_changes.append(
+            FieldChange(
+                field="start_at",
+                kind=FieldKind.CHANGE,
+                before=target.start_at,
+                after=new_start_iso,
+                display_before=format_vn_datetime(target.start_at),
+                display_after=format_vn_datetime(new_start_iso),
+                evidence=dt_evidence,
+                reason="; ".join(reason_parts) + ".",
+            )
+        )
+        field_changes.append(
+            FieldChange(
+                field="end_at",
+                kind=FieldKind.CHANGE,
+                before=target.end_at,
+                after=new_end_iso,
+                display_before=format_vn_datetime(target.end_at),
+                display_after=format_vn_datetime(new_end_iso),
+                evidence=dt_evidence,
+                reason=f"Tự động giữ nguyên thời lượng ({int(duration.total_seconds() // 60)} phút).",
+            )
+        )
+    else:
+        keep_reason = (
+            "Hội thoại xác nhận giữ nguyên giờ/ngày hiện tại."
+            if dt_evidence or extraction.explicit_no_change
+            else "Giữ nguyên ngày và giờ hiện tại."
+        )
+        field_changes.append(
+            FieldChange(
+                field="start_at",
+                kind=FieldKind.KEEP,
+                before=target.start_at,
+                after=target.start_at,
+                display_before=format_vn_datetime(target.start_at),
+                display_after=format_vn_datetime(target.start_at),
+                evidence=dt_evidence or ([extraction.no_change_evidence] if extraction.no_change_evidence else []),
+                reason=keep_reason,
+            )
+        )
+
+    # Location
+    if extraction.location_intent is not None:
+        loc_ev = [extraction.location_intent.evidence] if extraction.location_intent.evidence else []
+        if extraction.location_intent.is_keep or extraction.location_intent.value.lower() == target.location.lower():
+            field_changes.append(
+                FieldChange(
+                    field="location",
+                    kind=FieldKind.KEEP,
+                    before=target.location,
+                    after=target.location,
+                    display_before=target.location or "(Chưa có)",
+                    display_after=target.location or "(Chưa có)",
+                    evidence=loc_ev,
+                    reason="Giữ nguyên địa điểm hiện tại.",
+                )
+            )
+        else:
+            field_changes.append(
+                FieldChange(
+                    field="location",
+                    kind=FieldKind.CHANGE,
+                    before=target.location,
+                    after=extraction.location_intent.value,
+                    display_before=target.location or "(Chưa có)",
+                    display_after=extraction.location_intent.value,
+                    evidence=loc_ev,
+                    reason="Đổi địa điểm theo tin đã chốt.",
+                )
+            )
+    else:
+        field_changes.append(
+            FieldChange(
+                field="location",
+                kind=FieldKind.KEEP,
+                before=target.location,
+                after=target.location,
+                display_before=target.location or "(Chưa có)",
+                display_after=target.location or "(Chưa có)",
+                reason="Không có yêu cầu đổi địa điểm.",
+            )
+        )
+
+    # Relative reminder (kept strictly separate from fixed_reminders)
+    if extraction.reminder_intent is not None:
+        rem_ev = [extraction.reminder_intent.evidence] if extraction.reminder_intent.evidence else []
+        new_rem = extraction.reminder_intent.minutes_before
+        if new_rem != target.relative_reminder_minutes:
+            field_changes.append(
+                FieldChange(
+                    field="relative_reminder_minutes",
+                    kind=FieldKind.CHANGE,
+                    before=target.relative_reminder_minutes,
+                    after=new_rem,
+                    display_before=(
+                        f"Trước {target.relative_reminder_minutes} phút"
+                        if target.relative_reminder_minutes is not None
+                        else "(Chưa có nhắc tương đối)"
+                    ),
+                    display_after=f"Trước {new_rem} phút (không sửa nhắc cố định)",
+                    evidence=rem_ev,
+                    reason="Cập nhật nhắc việc tương đối riêng biệt; các nhắc cố định được giữ nguyên.",
+                )
+            )
+        else:
+            field_changes.append(
+                FieldChange(
+                    field="relative_reminder_minutes",
+                    kind=FieldKind.KEEP,
+                    before=target.relative_reminder_minutes,
+                    after=target.relative_reminder_minutes,
+                    display_before=f"Trước {target.relative_reminder_minutes} phút",
+                    display_after=f"Trước {target.relative_reminder_minutes} phút",
+                    evidence=rem_ev,
+                    reason="Nhắc việc tương đối đã giống như đề xuất.",
+                )
+            )
+
+    has_changes = any(fc.kind == FieldKind.CHANGE for fc in field_changes)
+    outcome = ProposalOutcome.PROPOSE_UPDATE if has_changes else ProposalOutcome.NO_CHANGE
+
+    conflicts = (
+        _find_schedule_conflicts(target, new_start_iso, new_end_iso, all_events)
+        if new_start != cur_start
+        else []
+    )
+
+    return Proposal(
+        proposal_id=proposal_id,
+        proposal_fingerprint=_compute_fingerprint(target.uid, field_changes),
+        outcome=outcome,
+        engine_mode=engine_mode,
+        target_event_id=target.id,
+        target_event_uid=target.uid,
+        target_summary=target.summary,
+        base_version=target.version,
+        base_snapshot=base_snap,
+        field_changes=field_changes,
+        conflicts=conflicts,
+        candidates=match.candidates,
+        warnings=warnings,
+    )

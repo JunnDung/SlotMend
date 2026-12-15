@@ -1,0 +1,186 @@
+"""Step 2: Candidate event matching with ambiguity & recurring-event safety guards."""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from datetime import datetime
+
+from slotmend.contracts import CalendarEvent, CandidateEventSummary
+from slotmend.detection.models import ChatExtraction
+
+STOPWORDS = {
+    "va", "cua", "cho", "voi", "nha", "nhe", "nhung", "thi", "khong", "ko", "duoc",
+    "dc", "sang", "qua", "doi", "chuyen", "giu", "van", "luc", "vao", "thu", "ngay",
+    "tuan", "sau", "mai", "mot", "hom", "nay", "gio", "phut", "quan", "phong", "di",
+    "lai", "nua", "chot", "ok", "oke", "kia", "minh", "ban", "moi",
+    "nguoi", "nhom", "buoi", "lich", "cuoc", "hen", "keo", "huy", "bo", "hay", "la",
+    "nhu", "cu", "roi", "a", "o", "tai", "tu", "den",
+}
+
+
+def _normalize(text: str) -> str:
+    nfkd = unicodedata.normalize("NFKD", text)
+    plain = "".join(ch for ch in nfkd if not unicodedata.combining(ch))
+    plain = plain.replace("đ", "d").replace("Đ", "D")
+    return plain.lower()
+
+
+def _tokens(text: str) -> set[str]:
+    norm = _normalize(text)
+    raw = re.findall(r"[a-z0-9]{2,}", norm)
+    return {t for t in raw if t not in STOPWORDS}
+
+
+@dataclass(slots=True)
+class MatchDecision:
+    selected_event: CalendarEvent | None = None
+    candidates: list[CandidateEventSummary] = field(default_factory=list)
+    ambiguous: bool = False
+    recurring_blocked: bool = False
+    no_match: bool = False
+    reason: str = ""
+
+
+def match_candidate_event(
+    events: list[CalendarEvent],
+    extraction: ChatExtraction,
+    explicit_target_event_id: str | None = None,
+) -> MatchDecision:
+    """Step 2: Rank events against extracted chat cues and guard against wrong/ambiguous matches."""
+    if not events:
+        return MatchDecision(
+            no_match=True,
+            reason="Chưa có sự kiện nào trong bản lịch làm việc. Hãy nhập tệp .ics trước.",
+        )
+
+    if explicit_target_event_id:
+        for ev in events:
+            if ev.id == explicit_target_event_id:
+                summary = CandidateEventSummary(
+                    event_id=ev.id,
+                    uid=ev.uid,
+                    summary=ev.summary,
+                    start_at=ev.start_at,
+                    location=ev.location,
+                    score=1.0,
+                    is_recurring=ev.is_recurring,
+                )
+                if ev.is_recurring:
+                    return MatchDecision(
+                        selected_event=ev,
+                        candidates=[summary],
+                        recurring_blocked=True,
+                        reason="Sự kiện được chọn là lịch lặp lại; bản 1.0 chưa hỗ trợ chỉnh chuỗi lặp.",
+                    )
+                return MatchDecision(selected_event=ev, candidates=[summary])
+        return MatchDecision(
+            no_match=True,
+            reason="Không tìm thấy cuộc hẹn đích được chỉ định trong bản lịch làm việc.",
+        )
+
+    chat_norm = _normalize(extraction.topic_text)
+    chat_tokens = _tokens(extraction.topic_text)
+
+    scored: list[tuple[float, CalendarEvent]] = []
+    for ev in events:
+        score = 0.0
+        sum_norm = _normalize(ev.summary)
+        sum_tokens = _tokens(ev.summary)
+        loc_norm = _normalize(ev.location)
+        loc_tokens = _tokens(ev.location)
+
+        # Full or partial phrase match on summary
+        if sum_norm and sum_norm in chat_norm:
+            score += 6.0
+        overlap = sum_tokens & chat_tokens
+        if sum_tokens:
+            score += 4.0 * (len(overlap) / len(sum_tokens))
+            score += 0.8 * len(overlap)
+
+        # Location mention match (old location mentioned in chat)
+        if loc_norm and loc_norm in chat_norm:
+            score += 3.0
+        elif loc_tokens:
+            loc_overlap = loc_tokens & chat_tokens
+            if loc_overlap:
+                score += 1.5 * (len(loc_overlap) / len(loc_tokens))
+
+        # Weekday / hour cues match original event start
+        ev_start = datetime.fromisoformat(ev.start_at)
+        if extraction.referenced_weekday is not None and ev_start.weekday() == extraction.referenced_weekday:
+            score += 1.5
+        if extraction.referenced_time_hour is not None and ev_start.hour == extraction.referenced_time_hour:
+            score += 1.5
+        if extraction.time_intent is not None and extraction.time_intent.is_keep and ev_start.hour == extraction.time_intent.hour:
+            score += 1.8
+
+        # Small penalty for already-cancelled events unless explicitly mentioned
+        if ev.status.value == "CANCELLED":
+            score -= 0.5
+
+        scored.append((round(score, 3), ev))
+
+    scored.sort(key=lambda pair: (-pair[0], pair[1].start_at))
+    top_candidates = [
+        CandidateEventSummary(
+            event_id=ev.id,
+            uid=ev.uid,
+            summary=ev.summary,
+            start_at=ev.start_at,
+            location=ev.location,
+            score=sc,
+            is_recurring=ev.is_recurring,
+        )
+        for sc, ev in scored[:5]
+    ]
+
+    best_score, best_ev = scored[0]
+
+    # If only 1 event exists in calendar and there is at least a weak cue (or score >= 0.8)
+    if len(events) == 1 and best_score >= 0.8:
+        if best_ev.is_recurring:
+            return MatchDecision(
+                selected_event=best_ev,
+                candidates=top_candidates,
+                recurring_blocked=True,
+                reason="Cuộc hẹn phù hợp là lịch lặp lại; bản 1.0 giữ nguyên và chưa hỗ trợ chỉnh.",
+            )
+        return MatchDecision(selected_event=best_ev, candidates=top_candidates)
+
+    if best_score < 1.2:
+        return MatchDecision(
+            candidates=top_candidates,
+            no_match=True,
+            reason=(
+                "Chưa tìm thấy cuộc hẹn phù hợp trong bản lịch hiện có. "
+                "SlotMend không tự tạo lịch mới khi chưa khớp cuộc hẹn cũ."
+            ),
+        )
+
+    # Check ambiguity when 2+ events have nearly identical top scores (e.g., duplicate summaries!)
+    if len(scored) >= 2:
+        second_score, second_ev = scored[1]
+        same_summary = _normalize(best_ev.summary) == _normalize(second_ev.summary)
+        if second_score >= 1.2 and (best_score - second_score) <= 0.65:
+            return MatchDecision(
+                candidates=top_candidates[:3],
+                ambiguous=True,
+                reason=(
+                    f"Có nhiều cuộc hẹn giống nhau ('{best_ev.summary}' và '{second_ev.summary}'). "
+                    "Vui lòng chọn đúng cuộc hẹn bạn muốn cập nhật."
+                    if same_summary
+                    else "Có nhiều cuộc hẹn khớp tương đương với đoạn chat. Vui lòng chọn đúng cuộc hẹn đích."
+                ),
+            )
+
+    if best_ev.is_recurring:
+        return MatchDecision(
+            selected_event=best_ev,
+            candidates=top_candidates,
+            recurring_blocked=True,
+            reason="Cuộc hẹn phù hợp là lịch lặp lại; bản 1.0 giữ nguyên và chưa hỗ trợ chỉnh.",
+        )
+
+    return MatchDecision(selected_event=best_ev, candidates=top_candidates)

@@ -1,0 +1,512 @@
+const state = {
+  events: [],
+  presets: [],
+  currentProposal: null,
+  lastAnalyzePayload: null,
+};
+
+const FIELD_LABELS = {
+  start_at: "Ngày & giờ bắt đầu",
+  end_at: "Giờ kết thúc",
+  location: "Địa điểm",
+  status: "Trạng thái",
+  notes: "Ghi chú",
+  summary: "Tiêu đề",
+  relative_reminder_minutes: "Nhắc việc tương đối",
+  timezone: "Múi giờ",
+  conflict: "Xung đột hội thoại",
+  confirmation: "Xác nhận chốt",
+};
+
+const OUTCOME_META = {
+  PROPOSE_UPDATE: { label: "Đề xuất cập nhật", cls: "pill-change" },
+  PROPOSE_CANCEL: { label: "Đề xuất hủy lịch", cls: "pill-cancel" },
+  NO_CHANGE: { label: "Không đổi", cls: "pill-keep" },
+  NEEDS_CLARIFICATION: { label: "Cần hỏi lại", cls: "pill-ask" },
+};
+
+const $ = (id) => document.getElementById(id);
+
+function escapeHtml(text) {
+  return String(text ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function formatVnDateTime(iso) {
+  if (!iso) return "";
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return iso;
+  const days = ["Chủ Nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"];
+  const wd = days[dt.getDay()];
+  const dd = String(dt.getDate()).padStart(2, "0");
+  const mm = String(dt.getMonth() + 1).padStart(2, "0");
+  const yyyy = dt.getFullYear();
+  const hh = String(dt.getHours()).padStart(2, "0");
+  const mi = String(dt.getMinutes()).padStart(2, "0");
+  return `${wd}, ${dd}/${mm}/${yyyy} ${hh}:${mi}`;
+}
+
+function showToast(msg) {
+  const el = $("status-toast");
+  el.textContent = msg;
+  el.classList.remove("hidden");
+}
+
+function showImportReport(res) {
+  const el = $("import-report");
+  const parts = [
+    `Nhập mới: ${res.imported_count}`,
+    `Cập nhật: ${res.updated_count}`,
+    `Giữ nguyên: ${res.unchanged_count}`,
+  ];
+  if (res.unsupported_count > 0) {
+    parts.push(`Chưa hỗ trợ (chỉ đọc): ${res.unsupported_count}`);
+  }
+  if (res.malformed_count > 0) {
+    parts.push(`Lỗi định dạng: ${res.malformed_count}`);
+  }
+  let html = `<strong>Kết quả nhập lịch:</strong> ${escapeHtml(parts.join(" · "))}`;
+  if (res.issues && res.issues.length > 0) {
+    html += "<ul>";
+    for (const iss of res.issues) {
+      html += `<li>[${escapeHtml(iss.kind)}] ${escapeHtml(iss.summary || iss.uid || "Tệp")}: ${escapeHtml(iss.message)}</li>`;
+    }
+    html += "</ul>";
+  }
+  el.innerHTML = html;
+  el.classList.remove("hidden");
+}
+
+async function apiJson(url, options = {}) {
+  const resp = await fetch(url, options);
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(data.detail || `Lỗi HTTP ${resp.status}`);
+  }
+  return data;
+}
+
+async function refreshHealth() {
+  const health = await apiJson("/api/health");
+  const badge = $("engine-badge");
+  badge.textContent = health.ollama_available
+    ? "Quy tắc + Ollama sẵn sàng"
+    : "Chế độ Quy tắc (cục bộ)";
+}
+
+async function refreshEvents() {
+  state.events = await apiJson("/api/events");
+  renderEvents();
+}
+
+function renderEvents() {
+  const list = $("event-list");
+  if (!state.events.length) {
+    list.innerHTML = `<li class="empty-state">Chưa có lịch. Hãy nhập tệp .ics cục bộ hoặc bấm "Nạp dữ liệu mẫu".</li>`;
+    return;
+  }
+  list.innerHTML = state.events
+    .map((ev) => {
+      const tags = [];
+      if (ev.is_recurring) {
+        tags.push(`<span class="tag tag-recurring">Lặp lại · Chỉ đọc</span>`);
+      }
+      if (ev.status === "CANCELLED") {
+        tags.push(`<span class="tag tag-cancelled">Đã hủy</span>`);
+      }
+      if (ev.relative_reminder_minutes !== null && ev.relative_reminder_minutes !== undefined) {
+        tags.push(`<span class="tag tag-reminder">Nhắc trước ${ev.relative_reminder_minutes}p</span>`);
+      }
+      const editBtn = ev.is_recurring
+        ? ""
+        : `<button type="button" class="btn btn-secondary btn-small btn-edit-ev" data-id="${escapeHtml(ev.id)}">Sửa</button>`;
+      return `
+        <li class="event-item ${ev.status === "CANCELLED" ? "is-cancelled" : ""}" data-uid="${escapeHtml(ev.uid)}">
+          <div class="event-top">
+            <div>
+              <div class="event-title">${escapeHtml(ev.summary)}</div>
+              <div class="event-meta">${escapeHtml(formatVnDateTime(ev.start_at))}</div>
+              ${ev.location ? `<div class="event-meta">Địa điểm: ${escapeHtml(ev.location)}</div>` : ""}
+              ${ev.notes ? `<div class="event-meta">Ghi chú: ${escapeHtml(ev.notes)}</div>` : ""}
+            </div>
+            ${editBtn}
+          </div>
+          ${tags.length ? `<div class="btn-row">${tags.join("")}</div>` : ""}
+        </li>
+      `;
+    })
+    .join("");
+
+  for (const btn of list.querySelectorAll(".btn-edit-ev")) {
+    btn.addEventListener("click", () => openEditModal(btn.dataset.id));
+  }
+}
+
+function openEditModal(eventId) {
+  const ev = state.events.find((e) => e.id === eventId);
+  if (!ev) return;
+  $("edit-event-id").value = ev.id;
+  $("edit-event-version").value = String(ev.version);
+  $("edit-summary").value = ev.summary;
+  $("edit-location").value = ev.location || "";
+  $("edit-notes").value = ev.notes || "";
+  $("edit-dialog").showModal();
+}
+
+function renderProposal(proposal) {
+  state.currentProposal = proposal;
+  const sec = $("proposal-section");
+  sec.classList.remove("hidden");
+  $("merge-panel").classList.add("hidden");
+
+  const meta = OUTCOME_META[proposal.outcome] || { label: proposal.outcome, cls: "pill-ask" };
+  const badge = $("proposal-outcome-badge");
+  badge.textContent = meta.label;
+  badge.className = `pill ${meta.cls}`;
+
+  $("proposal-title").textContent = proposal.target_summary
+    ? `Cuộc hẹn: ${proposal.target_summary}`
+    : "Chưa xác định được cuộc hẹn đích";
+  $("proposal-mode-tag").textContent = `Nguồn: ${proposal.engine_mode}`;
+
+  // Warnings
+  const warnBox = $("proposal-warnings");
+  if (proposal.warnings && proposal.warnings.length) {
+    warnBox.innerHTML = proposal.warnings.map((w) => `<div>${escapeHtml(w)}</div>`).join("");
+    warnBox.classList.remove("hidden");
+  } else {
+    warnBox.classList.add("hidden");
+  }
+
+  // Conflicts
+  const confBox = $("proposal-conflicts");
+  if (proposal.conflicts && proposal.conflicts.length) {
+    confBox.innerHTML =
+      "<strong>Cảnh báo xung đột lịch (không tự dời cuộc hẹn khác):</strong><ul>" +
+      proposal.conflicts.map((c) => `<li>${escapeHtml(c.message)}</li>`).join("") +
+      "</ul>";
+    confBox.classList.remove("hidden");
+  } else {
+    confBox.classList.add("hidden");
+  }
+
+  // Clarification
+  const clarBox = $("proposal-clarification");
+  if (proposal.clarification_question) {
+    clarBox.textContent = proposal.clarification_question;
+    clarBox.classList.remove("hidden");
+  } else {
+    clarBox.classList.add("hidden");
+  }
+
+  // Candidate picker when ambiguous
+  const candWrap = $("candidate-picker");
+  const candList = $("candidate-list");
+  if (
+    proposal.outcome === "NEEDS_CLARIFICATION" &&
+    proposal.clarification_reasons.includes("AMBIGUOUS_EVENT") &&
+    proposal.candidates.length > 0
+  ) {
+    candWrap.classList.remove("hidden");
+    candList.innerHTML = proposal.candidates
+      .map(
+        (c) =>
+          `<button type="button" class="btn btn-secondary btn-pick-candidate" data-id="${escapeHtml(c.event_id)}">` +
+          `${escapeHtml(c.summary)} — ${escapeHtml(formatVnDateTime(c.start_at))}` +
+          (c.location ? ` (${escapeHtml(c.location)})` : "") +
+          `</button>`
+      )
+      .join("");
+    for (const btn of candList.querySelectorAll(".btn-pick-candidate")) {
+      btn.addEventListener("click", () => {
+        if (state.lastAnalyzePayload) {
+          runAnalyze({ ...state.lastAnalyzePayload, target_event_id: btn.dataset.id });
+        }
+      });
+    }
+  } else {
+    candWrap.classList.add("hidden");
+  }
+
+  // Field changes (Đổi / Giữ / Cần hỏi)
+  const list = $("field-changes-list");
+  if (!proposal.field_changes || !proposal.field_changes.length) {
+    list.innerHTML = "";
+  } else {
+    list.innerHTML = proposal.field_changes
+      .map((fc) => {
+        const kindLabel = fc.kind === "CHANGE" ? "ĐỔI" : fc.kind === "KEEP" ? "GIỮ" : "CẦN HỎI";
+        const kindCls = fc.kind === "CHANGE" ? "pill-change" : fc.kind === "KEEP" ? "pill-keep" : "pill-ask";
+        const fieldTitle = FIELD_LABELS[fc.field] || fc.field;
+        const checkbox =
+          fc.kind === "CHANGE"
+            ? `<label><input type="checkbox" class="approve-field-cb" value="${escapeHtml(fc.field)}" checked /> Duyệt</label>`
+            : "";
+
+        let valHtml = "";
+        if (fc.kind === "CHANGE") {
+          valHtml = `<span class="val-before">${escapeHtml(fc.display_before || fc.before || "")}</span> → <span class="val-after-change">${escapeHtml(fc.display_after || fc.after || "")}</span>`;
+        } else if (fc.kind === "KEEP") {
+          valHtml = `<span class="val-kept">Giữ nguyên: ${escapeHtml(fc.display_after || fc.display_before || "")}</span>`;
+        } else {
+          valHtml = `<span>${escapeHtml(fc.display_after || fc.reason || "")}</span>`;
+        }
+
+        const evHtml = (fc.evidence || [])
+          .map((e) => `<blockquote class="evidence-quote">Căn cứ: "${escapeHtml(e.quote)}"</blockquote>`)
+          .join("");
+
+        return `
+          <div class="change-row kind-${escapeHtml(fc.kind)}">
+            <div class="change-head">
+              <div><span class="pill ${kindCls}">${kindLabel}</span> <strong>${escapeHtml(fieldTitle)}</strong></div>
+              ${checkbox}
+            </div>
+            <div class="change-values">${valHtml}</div>
+            ${fc.reason ? `<div class="event-meta">${escapeHtml(fc.reason)}</div>` : ""}
+            ${evHtml}
+          </div>
+        `;
+      })
+      .join("");
+  }
+
+  const canApply =
+    proposal.outcome === "PROPOSE_UPDATE" || proposal.outcome === "PROPOSE_CANCEL";
+  $("proposal-actions").classList.toggle("hidden", !canApply);
+}
+
+function renderMergePreview(result) {
+  const panel = $("merge-panel");
+  $("merge-message").textContent = result.message;
+  const mp = result.merge_preview;
+  const fields = Array.from(
+    new Set([...(mp.externally_modified_fields || []), ...(mp.proposed_fields || [])])
+  );
+  const rows = fields
+    .map(
+      (f) => `
+      <tr>
+        <td>${escapeHtml(FIELD_LABELS[f] || f)}</td>
+        <td>${escapeHtml(mp.base_snapshot[f] ?? "")}</td>
+        <td>${escapeHtml(mp.current_snapshot[f] ?? "")}</td>
+        <td><strong>${escapeHtml(mp.merged_snapshot[f] ?? "")}</strong></td>
+      </tr>`
+    )
+    .join("");
+  $("merge-table-wrap").innerHTML = `
+    <table class="merge-table">
+      <thead>
+        <tr><th>Trường</th><th>Bản lúc phân tích</th><th>Bản hiện tại</th><th>Bản gộp đề xuất</th></tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+  `;
+  panel.classList.remove("hidden");
+}
+
+async function runAnalyze(payload) {
+  state.lastAnalyzePayload = payload;
+  try {
+    const proposal = await apiJson("/api/proposals/analyze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    renderProposal(proposal);
+    showToast("Đã phân tích hội thoại xong.");
+  } catch (err) {
+    showToast(`Lỗi phân tích: ${err.message}`);
+  }
+}
+
+async function applyCurrentProposal(confirmMerge = false) {
+  if (!state.currentProposal) return;
+  const checked = Array.from(document.querySelectorAll(".approve-field-cb:checked")).map(
+    (cb) => cb.value
+  );
+  try {
+    const res = await apiJson("/api/proposals/apply", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        proposal_id: state.currentProposal.proposal_id,
+        approved_fields: checked.length ? checked : null,
+        confirm_merge: confirmMerge,
+      }),
+    });
+    if (res.status === "MERGE_REQUIRED" && res.merge_preview) {
+      renderMergePreview(res);
+      showToast(res.message);
+      return;
+    }
+    $("merge-panel").classList.add("hidden");
+    showToast(res.message);
+    await refreshEvents();
+  } catch (err) {
+    showToast(`Lỗi lưu đề xuất: ${err.message}`);
+  }
+}
+
+async function loadPresets() {
+  state.presets = await apiJson("/api/demo/presets");
+  const sel = $("demo-preset-select");
+  for (const p of state.presets) {
+    const opt = document.createElement("option");
+    opt.value = p.id;
+    opt.textContent = p.title;
+    sel.appendChild(opt);
+  }
+}
+
+function wireEvents() {
+  $("ics-file-input").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    try {
+      const res = await apiJson("/api/calendar/import", { method: "POST", body: fd });
+      showImportReport(res);
+      await refreshEvents();
+    } catch (err) {
+      showToast(`Lỗi nhập tệp: ${err.message}`);
+    } finally {
+      e.target.value = "";
+    }
+  });
+
+  $("btn-load-demo").addEventListener("click", async () => {
+    try {
+      const res = await apiJson("/api/calendar/load-demo", { method: "POST" });
+      showImportReport(res);
+      await refreshEvents();
+      if (state.presets.length) {
+        const first = state.presets[0];
+        $("demo-preset-select").value = first.id;
+        $("chat-textarea").value = first.chat_text;
+        $("ref-date-input").value = first.reference_date;
+        $("tz-input").value = first.timezone;
+      }
+      showToast("Đã nạp bộ lịch & hội thoại minh họa.");
+    } catch (err) {
+      showToast(`Lỗi nạp mẫu: ${err.message}`);
+    }
+  });
+
+  $("demo-preset-select").addEventListener("change", (e) => {
+    const preset = state.presets.find((p) => p.id === e.target.value);
+    if (!preset) return;
+    $("chat-textarea").value = preset.chat_text;
+    $("ref-date-input").value = preset.reference_date;
+    $("tz-input").value = preset.timezone;
+  });
+
+  $("analyze-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const chatText = $("chat-textarea").value.trim();
+    if (!chatText) return;
+    runAnalyze({
+      chat_text: chatText,
+      reference_date: $("ref-date-input").value || null,
+      timezone: $("tz-input").value.trim() || null,
+      engine_mode: $("engine-select").value,
+    });
+  });
+
+  $("chat-textarea").addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+      e.preventDefault();
+      $("analyze-form").requestSubmit();
+    }
+  });
+
+  $("btn-clear-chat").addEventListener("click", () => {
+    $("chat-textarea").value = "";
+    $("proposal-section").classList.add("hidden");
+    state.currentProposal = null;
+  });
+
+  $("btn-apply").addEventListener("click", () => applyCurrentProposal(false));
+  $("btn-confirm-merge").addEventListener("click", () => applyCurrentProposal(true));
+  $("btn-cancel-merge").addEventListener("click", () => $("merge-panel").classList.add("hidden"));
+
+  $("btn-undo").addEventListener("click", async () => {
+    try {
+      const res = await apiJson("/api/revisions/undo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      showToast(res.message);
+      await refreshEvents();
+    } catch (err) {
+      showToast(`Lỗi hoàn tác: ${err.message}`);
+    }
+  });
+
+  $("btn-export-ics").addEventListener("click", async () => {
+    try {
+      const res = await apiJson("/api/calendar/export");
+      const blob = new Blob([res.ics_content], { type: "text/calendar;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = res.filename;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast(res.warning);
+    } catch (err) {
+      showToast(`Lỗi xuất lịch: ${err.message}`);
+    }
+  });
+
+  $("btn-wipe").addEventListener("click", async () => {
+    if (!window.confirm("Xóa toàn bộ bản lịch làm việc và lịch sử hoàn tác cục bộ?")) return;
+    try {
+      const res = await apiJson("/api/calendar/wipe", { method: "DELETE" });
+      $("proposal-section").classList.add("hidden");
+      $("import-report").classList.add("hidden");
+      state.currentProposal = null;
+      showToast(res.message);
+      await refreshEvents();
+    } catch (err) {
+      showToast(`Lỗi xóa dữ liệu: ${err.message}`);
+    }
+  });
+
+  $("edit-event-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const id = $("edit-event-id").value;
+    const version = Number($("edit-event-version").value);
+    try {
+      await apiJson(`/api/events/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          expected_version: version,
+          summary: $("edit-summary").value.trim(),
+          location: $("edit-location").value.trim(),
+          notes: $("edit-notes").value.trim(),
+        }),
+      });
+      $("edit-dialog").close();
+      showToast("Đã cập nhật trực tiếp cuộc hẹn.");
+      await refreshEvents();
+    } catch (err) {
+      showToast(`Lỗi cập nhật: ${err.message}`);
+    }
+  });
+
+  $("btn-close-edit").addEventListener("click", () => $("edit-dialog").close());
+}
+
+async function init() {
+  wireEvents();
+  await Promise.all([refreshHealth(), loadPresets(), refreshEvents()]);
+}
+
+init();

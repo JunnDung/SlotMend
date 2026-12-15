@@ -1,0 +1,752 @@
+"""SQLite local store with atomic transactions, 3-way merge, idempotency, and safe undo."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+
+from slotmend.contracts import (
+    ApplyProposalResult,
+    ApplyStatus,
+    CalendarEvent,
+    EventManualUpdateRequest,
+    EventStatus,
+    FieldKind,
+    FixedReminder,
+    ImportIssue,
+    ImportIssueKind,
+    ImportResult,
+    MergePreview,
+    Proposal,
+    ProposalOutcome,
+    RevisionRecord,
+    SnapshotValue,
+    UndoResult,
+    UndoStatus,
+)
+
+SCHEMA_SQL = """
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS events (
+    id TEXT PRIMARY KEY,
+    uid TEXT NOT NULL UNIQUE,
+    summary TEXT NOT NULL,
+    start_at TEXT NOT NULL,
+    end_at TEXT NOT NULL,
+    timezone TEXT NOT NULL,
+    location TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'CONFIRMED',
+    is_recurring INTEGER NOT NULL DEFAULT 0,
+    rrule TEXT,
+    sequence INTEGER NOT NULL DEFAULT 0,
+    version INTEGER NOT NULL DEFAULT 1,
+    relative_reminder_minutes INTEGER,
+    fixed_reminders_json TEXT NOT NULL DEFAULT '[]',
+    has_explicit_timezone INTEGER NOT NULL DEFAULT 1,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS proposals (
+    proposal_id TEXT PRIMARY KEY,
+    proposal_fingerprint TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    target_event_id TEXT,
+    base_version INTEGER,
+    payload_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS revisions (
+    revision_id TEXT PRIMARY KEY,
+    event_id TEXT NOT NULL,
+    proposal_id TEXT,
+    action TEXT NOT NULL,
+    before_snapshot_json TEXT NOT NULL,
+    after_snapshot_json TEXT NOT NULL,
+    changed_fields_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    undone INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS applied_fingerprints (
+    fingerprint TEXT NOT NULL,
+    event_id TEXT NOT NULL,
+    revision_id TEXT NOT NULL,
+    applied_at TEXT NOT NULL,
+    PRIMARY KEY (fingerprint, event_id),
+    FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE
+);
+"""
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+class CalendarStore:
+    """Thread-safe local SQLite store for SlotMend working calendar and revision history."""
+
+    def __init__(self, db_path: str | Path) -> None:
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as conn:
+            conn.executescript(SCHEMA_SQL)
+
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        conn = sqlite3.connect(str(self.db_path), timeout=10.0)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON;")
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def _row_to_event(self, row: sqlite3.Row) -> CalendarEvent:
+        fixed_raw = json.loads(row["fixed_reminders_json"] or "[]")
+        return CalendarEvent(
+            id=row["id"],
+            uid=row["uid"],
+            summary=row["summary"],
+            start_at=row["start_at"],
+            end_at=row["end_at"],
+            timezone=row["timezone"],
+            location=row["location"],
+            notes=row["notes"],
+            status=EventStatus(row["status"]),
+            is_recurring=bool(row["is_recurring"]),
+            rrule=row["rrule"],
+            sequence=int(row["sequence"]),
+            version=int(row["version"]),
+            relative_reminder_minutes=row["relative_reminder_minutes"],
+            fixed_reminders=[FixedReminder.model_validate(x) for x in fixed_raw],
+            has_explicit_timezone=bool(row["has_explicit_timezone"]),
+        )
+
+    def _get_event_in_tx(self, conn: sqlite3.Connection, event_id: str) -> CalendarEvent | None:
+        row = conn.execute("SELECT * FROM events WHERE id = ?", (event_id,)).fetchone()
+        return self._row_to_event(row) if row is not None else None
+
+    def list_events(self) -> list[CalendarEvent]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM events ORDER BY start_at ASC, summary ASC"
+            ).fetchall()
+            return [self._row_to_event(r) for r in rows]
+
+    def get_event(self, event_id: str) -> CalendarEvent | None:
+        with self._connect() as conn:
+            return self._get_event_in_tx(conn, event_id)
+
+    def import_events(
+        self,
+        parsed_events: list[CalendarEvent],
+        issues: list[ImportIssue],
+    ) -> ImportResult:
+        """Idempotently import parsed events by stable UID without clobbering local edits."""
+        imported = 0
+        updated = 0
+        unchanged = 0
+        now = _utc_now_iso()
+
+        with self._connect() as conn:
+            for ev in parsed_events:
+                existing_row = conn.execute(
+                    "SELECT * FROM events WHERE uid = ?", (ev.uid,)
+                ).fetchone()
+                fixed_json = json.dumps([f.model_dump() for f in ev.fixed_reminders])
+                if existing_row is None:
+                    event_id = str(uuid.uuid4())
+                    conn.execute(
+                        """
+                        INSERT INTO events (
+                            id, uid, summary, start_at, end_at, timezone,
+                            location, notes, status, is_recurring, rrule,
+                            sequence, version, relative_reminder_minutes,
+                            fixed_reminders_json, has_explicit_timezone, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
+                        """,
+                        (
+                            event_id,
+                            ev.uid,
+                            ev.summary,
+                            ev.start_at,
+                            ev.end_at,
+                            ev.timezone,
+                            ev.location,
+                            ev.notes,
+                            ev.status.value,
+                            int(ev.is_recurring),
+                            ev.rrule,
+                            ev.sequence,
+                            ev.relative_reminder_minutes,
+                            fixed_json,
+                            int(ev.has_explicit_timezone),
+                            now,
+                        ),
+                    )
+                    imported += 1
+                else:
+                    existing = self._row_to_event(existing_row)
+                    same_data = (
+                        existing.summary == ev.summary
+                        and existing.start_at == ev.start_at
+                        and existing.end_at == ev.end_at
+                        and existing.timezone == ev.timezone
+                        and existing.location == ev.location
+                        and existing.notes == ev.notes
+                        and existing.status == ev.status
+                        and existing.is_recurring == ev.is_recurring
+                        and existing.rrule == ev.rrule
+                        and existing.relative_reminder_minutes == ev.relative_reminder_minutes
+                    )
+                    # Never silently overwrite local edits (version > 1) on re-import of source file
+                    if same_data or existing.version > 1:
+                        unchanged += 1
+                    else:
+                        conn.execute(
+                            """
+                            UPDATE events SET
+                                summary = ?, start_at = ?, end_at = ?, timezone = ?,
+                                location = ?, notes = ?, status = ?, is_recurring = ?,
+                                rrule = ?, sequence = ?, relative_reminder_minutes = ?,
+                                fixed_reminders_json = ?, has_explicit_timezone = ?, updated_at = ?
+                            WHERE id = ?
+                            """,
+                            (
+                                ev.summary,
+                                ev.start_at,
+                                ev.end_at,
+                                ev.timezone,
+                                ev.location,
+                                ev.notes,
+                                ev.status.value,
+                                int(ev.is_recurring),
+                                ev.rrule,
+                                max(existing.sequence, ev.sequence),
+                                ev.relative_reminder_minutes,
+                                fixed_json,
+                                int(ev.has_explicit_timezone),
+                                now,
+                                existing.id,
+                            ),
+                        )
+                        updated += 1
+
+            all_events = [
+                self._row_to_event(r)
+                for r in conn.execute(
+                    "SELECT * FROM events ORDER BY start_at ASC, summary ASC"
+                ).fetchall()
+            ]
+
+        unsupported_count = sum(1 for i in issues if i.kind == ImportIssueKind.UNSUPPORTED)
+        malformed_count = sum(1 for i in issues if i.kind == ImportIssueKind.MALFORMED)
+        return ImportResult(
+            imported_count=imported,
+            updated_count=updated,
+            unchanged_count=unchanged,
+            unsupported_count=unsupported_count,
+            malformed_count=malformed_count,
+            events=all_events,
+            issues=issues,
+        )
+
+    def save_proposal(self, proposal: Proposal) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO proposals (
+                    proposal_id, proposal_fingerprint, outcome, target_event_id,
+                    base_version, payload_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    proposal.proposal_id,
+                    proposal.proposal_fingerprint,
+                    proposal.outcome.value,
+                    proposal.target_event_id,
+                    proposal.base_version,
+                    proposal.model_dump_json(),
+                    _utc_now_iso(),
+                ),
+            )
+
+    def get_proposal(self, proposal_id: str) -> Proposal | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT payload_json FROM proposals WHERE proposal_id = ?", (proposal_id,)
+            ).fetchone()
+            if row is None:
+                return None
+            return Proposal.model_validate_json(row["payload_json"])
+
+    def is_fingerprint_applied(self, fingerprint: str, event_id: str) -> bool:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM applied_fingerprints WHERE fingerprint = ? AND event_id = ?",
+                (fingerprint, event_id),
+            ).fetchone()
+            return row is not None
+
+    def manual_update_event(
+        self,
+        event_id: str,
+        req: EventManualUpdateRequest,
+    ) -> tuple[ApplyStatus, CalendarEvent | None, str]:
+        """Update an event directly (used for user edits and M3 concurrent-edit merge workflow)."""
+        with self._connect() as conn:
+            ev = self._get_event_in_tx(conn, event_id)
+            if ev is None:
+                return ApplyStatus.REJECTED, None, "Không tìm thấy cuộc hẹn cần sửa."
+            if ev.is_recurring:
+                return (
+                    ApplyStatus.REJECTED,
+                    ev,
+                    "Bản 1.0 chưa hỗ trợ chỉnh sửa sự kiện lặp lại.",
+                )
+            if req.expected_version is not None and ev.version != req.expected_version:
+                return (
+                    ApplyStatus.CONFLICT_STOPPED,
+                    ev,
+                    "Cuộc hẹn đã thay đổi trước đó. Vui lòng tải lại trước khi lưu.",
+                )
+
+            before = ev.mutable_snapshot()
+            updates: dict[str, SnapshotValue] = {}
+            for field in (
+                "summary",
+                "start_at",
+                "end_at",
+                "location",
+                "notes",
+                "relative_reminder_minutes",
+            ):
+                val = getattr(req, field)
+                if val is not None and val != before[field]:
+                    updates[field] = val
+            if req.status is not None and req.status.value != before["status"]:
+                updates["status"] = req.status.value
+
+            if not updates:
+                return ApplyStatus.ALREADY_APPLIED, ev, "Không có trường nào thay đổi."
+
+            after = dict(before)
+            after.update(updates)
+
+            # Validate chronological integrity
+            if datetime.fromisoformat(str(after["end_at"])) < datetime.fromisoformat(
+                str(after["start_at"])
+            ):
+                return (
+                    ApplyStatus.REJECTED,
+                    ev,
+                    "Thời gian kết thúc không thể sớm hơn thời gian bắt đầu.",
+                )
+
+            new_version = ev.version + 1
+            new_sequence = ev.sequence + 1
+            now = _utc_now_iso()
+            conn.execute(
+                """
+                UPDATE events SET
+                    summary = ?, start_at = ?, end_at = ?, location = ?,
+                    notes = ?, status = ?, relative_reminder_minutes = ?,
+                    sequence = ?, version = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    after["summary"],
+                    after["start_at"],
+                    after["end_at"],
+                    after["location"],
+                    after["notes"],
+                    after["status"],
+                    after["relative_reminder_minutes"],
+                    new_sequence,
+                    new_version,
+                    now,
+                    event_id,
+                ),
+            )
+            revision_id = str(uuid.uuid4())
+            conn.execute(
+                """
+                INSERT INTO revisions (
+                    revision_id, event_id, proposal_id, action,
+                    before_snapshot_json, after_snapshot_json, changed_fields_json,
+                    created_at, undone
+                ) VALUES (?, ?, NULL, 'MANUAL_EDIT', ?, ?, ?, ?, 0)
+                """,
+                (
+                    revision_id,
+                    event_id,
+                    json.dumps(before, ensure_ascii=False),
+                    json.dumps(after, ensure_ascii=False),
+                    json.dumps(sorted(updates.keys())),
+                    now,
+                ),
+            )
+            updated_ev = self._get_event_in_tx(conn, event_id)
+            return ApplyStatus.APPLIED, updated_ev, "Đã lưu chỉnh sửa thủ công."
+
+    def apply_proposal(
+        self,
+        proposal_id: str,
+        approved_fields: list[str] | None = None,
+        confirm_merge: bool = False,
+    ) -> ApplyProposalResult:
+        """Atomically apply an approved proposal with idempotency and 3-way merge safety."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT payload_json FROM proposals WHERE proposal_id = ?", (proposal_id,)
+            ).fetchone()
+            if row is None:
+                return ApplyProposalResult(
+                    status=ApplyStatus.REJECTED,
+                    message="Không tìm thấy đề xuất để áp dụng.",
+                )
+            proposal = Proposal.model_validate_json(row["payload_json"])
+
+            if proposal.outcome not in (
+                ProposalOutcome.PROPOSE_UPDATE,
+                ProposalOutcome.PROPOSE_CANCEL,
+            ):
+                return ApplyProposalResult(
+                    status=ApplyStatus.REJECTED,
+                    message="Đề xuất này không có thay đổi hợp lệ để áp dụng.",
+                )
+
+            if not proposal.target_event_id:
+                return ApplyProposalResult(
+                    status=ApplyStatus.REJECTED,
+                    message="Đề xuất chưa xác định được cuộc hẹn đích.",
+                )
+
+            current_ev = self._get_event_in_tx(conn, proposal.target_event_id)
+            if current_ev is None:
+                return ApplyProposalResult(
+                    status=ApplyStatus.REJECTED,
+                    message="Cuộc hẹn đích không còn tồn tại trong bản lịch làm việc.",
+                )
+
+            if current_ev.is_recurring:
+                return ApplyProposalResult(
+                    status=ApplyStatus.REJECTED,
+                    event=current_ev,
+                    message="Bản 1.0 chưa hỗ trợ chỉnh sửa sự kiện lặp lại.",
+                )
+
+            # Determine approved CHANGE fields
+            change_map: dict[str, SnapshotValue] = {
+                fc.field: fc.after
+                for fc in proposal.field_changes
+                if fc.kind == FieldKind.CHANGE
+            }
+            if approved_fields is not None:
+                selected_fields = [f for f in approved_fields if f in change_map]
+            else:
+                selected_fields = list(change_map.keys())
+
+            if not selected_fields:
+                return ApplyProposalResult(
+                    status=ApplyStatus.REJECTED,
+                    event=current_ev,
+                    message="Không có trường thay đổi nào được chọn để duyệt.",
+                )
+
+            # Idempotency check 1: fingerprint already applied to this event
+            fp_row = conn.execute(
+                "SELECT revision_id FROM applied_fingerprints WHERE fingerprint = ? AND event_id = ?",
+                (proposal.proposal_fingerprint, current_ev.id),
+            ).fetchone()
+            if fp_row is not None and approved_fields is None:
+                return ApplyProposalResult(
+                    status=ApplyStatus.ALREADY_APPLIED,
+                    revision_id=fp_row["revision_id"],
+                    event=current_ev,
+                    message="Đề xuất này đã được áp dụng trước đó; không tạo bản sửa trùng lặp.",
+                )
+
+            base_snap = dict(proposal.base_snapshot) if proposal.base_snapshot else current_ev.mutable_snapshot()
+            current_snap = current_ev.mutable_snapshot()
+            proposed_snap = dict(base_snap)
+            for field in selected_fields:
+                proposed_snap[field] = change_map[field]
+
+            # Idempotency check 2: current event already has every requested target value
+            if all(current_snap.get(f) == proposed_snap.get(f) for f in selected_fields):
+                return ApplyProposalResult(
+                    status=ApplyStatus.ALREADY_APPLIED,
+                    event=current_ev,
+                    message="Lịch hiện tại đã khớp hoàn toàn với đề xuất; không cần ghi lại.",
+                )
+
+            # 3-way merge comparison: base vs current vs proposed
+            tracked_fields = list(current_snap.keys())
+            externally_modified = [
+                f for f in tracked_fields if current_snap.get(f) != base_snap.get(f)
+            ]
+            conflicting = [
+                f
+                for f in selected_fields
+                if f in externally_modified and current_snap.get(f) != proposed_snap.get(f)
+            ]
+
+            merged_snap = dict(current_snap)
+            for f in selected_fields:
+                if f not in conflicting:
+                    merged_snap[f] = proposed_snap[f]
+
+            merge_preview = MergePreview(
+                base_snapshot=base_snap,
+                current_snapshot=current_snap,
+                proposed_snapshot=proposed_snap,
+                merged_snapshot=merged_snap,
+                externally_modified_fields=externally_modified,
+                proposed_fields=selected_fields,
+                conflicting_fields=conflicting,
+            )
+
+            if conflicting:
+                return ApplyProposalResult(
+                    status=ApplyStatus.CONFLICT_STOPPED,
+                    event=current_ev,
+                    merge_preview=merge_preview,
+                    message=(
+                        "Phát hiện chỉnh sửa xung đột trên cùng trường ("
+                        + ", ".join(conflicting)
+                        + "). Đã dừng để tránh ghi đè dữ liệu mới hơn."
+                    ),
+                )
+
+            if externally_modified and not confirm_merge:
+                return ApplyProposalResult(
+                    status=ApplyStatus.MERGE_REQUIRED,
+                    event=current_ev,
+                    merge_preview=merge_preview,
+                    message=(
+                        "Bản lịch đã có thay đổi ở trường khác ("
+                        + ", ".join(externally_modified)
+                        + "). Vui lòng xem bản gộp và xác nhận trước khi lưu."
+                    ),
+                )
+
+            # Atomic apply
+            changed_fields = [
+                f for f in selected_fields if current_snap.get(f) != merged_snap.get(f)
+            ]
+            new_version = current_ev.version + 1
+            new_sequence = current_ev.sequence + 1
+            now = _utc_now_iso()
+
+            conn.execute(
+                """
+                UPDATE events SET
+                    summary = ?, start_at = ?, end_at = ?, location = ?,
+                    notes = ?, status = ?, relative_reminder_minutes = ?,
+                    sequence = ?, version = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    merged_snap["summary"],
+                    merged_snap["start_at"],
+                    merged_snap["end_at"],
+                    merged_snap["location"],
+                    merged_snap["notes"],
+                    merged_snap["status"],
+                    merged_snap["relative_reminder_minutes"],
+                    new_sequence,
+                    new_version,
+                    now,
+                    current_ev.id,
+                ),
+            )
+
+            revision_id = str(uuid.uuid4())
+            conn.execute(
+                """
+                INSERT INTO revisions (
+                    revision_id, event_id, proposal_id, action,
+                    before_snapshot_json, after_snapshot_json, changed_fields_json,
+                    created_at, undone
+                ) VALUES (?, ?, ?, 'APPLY_PROPOSAL', ?, ?, ?, ?, 0)
+                """,
+                (
+                    revision_id,
+                    current_ev.id,
+                    proposal.proposal_id,
+                    json.dumps(current_snap, ensure_ascii=False),
+                    json.dumps(merged_snap, ensure_ascii=False),
+                    json.dumps(changed_fields),
+                    now,
+                ),
+            )
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO applied_fingerprints (
+                    fingerprint, event_id, revision_id, applied_at
+                ) VALUES (?, ?, ?, ?)
+                """,
+                (proposal.proposal_fingerprint, current_ev.id, revision_id, now),
+            )
+
+            updated_ev = self._get_event_in_tx(conn, current_ev.id)
+            return ApplyProposalResult(
+                status=ApplyStatus.APPLIED,
+                revision_id=revision_id,
+                event=updated_ev,
+                merge_preview=merge_preview if externally_modified else None,
+                message=(
+                    "Đã gộp và lưu thay đổi an toàn, giữ nguyên dữ liệu bạn vừa sửa."
+                    if externally_modified
+                    else "Đã lưu thay đổi vào bản lịch làm việc."
+                ),
+            )
+
+    def list_revisions(self) -> list[RevisionRecord]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM revisions ORDER BY created_at DESC"
+            ).fetchall()
+            return [
+                RevisionRecord(
+                    revision_id=r["revision_id"],
+                    event_id=r["event_id"],
+                    proposal_id=r["proposal_id"],
+                    action=r["action"],
+                    before_snapshot=json.loads(r["before_snapshot_json"]),
+                    after_snapshot=json.loads(r["after_snapshot_json"]),
+                    changed_fields=json.loads(r["changed_fields_json"]),
+                    created_at=r["created_at"],
+                    undone=bool(r["undone"]),
+                )
+                for r in rows
+            ]
+
+    def undo_revision(self, revision_id: str | None = None) -> UndoResult:
+        """Safely undo a revision only if newer edits did not modify the reverted fields."""
+        with self._connect() as conn:
+            if revision_id is not None:
+                row = conn.execute(
+                    "SELECT * FROM revisions WHERE revision_id = ? AND undone = 0",
+                    (revision_id,),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT * FROM revisions WHERE undone = 0 AND action != 'UNDO' "
+                    "ORDER BY created_at DESC LIMIT 1"
+                ).fetchone()
+
+            if row is None:
+                return UndoResult(
+                    status=UndoStatus.NOTHING_TO_UNDO,
+                    message="Không có thay đổi nào có thể hoàn tác.",
+                )
+
+            rev_id = str(row["revision_id"])
+            event_id = str(row["event_id"])
+            before_snap: dict[str, SnapshotValue] = json.loads(row["before_snapshot_json"])
+            after_snap: dict[str, SnapshotValue] = json.loads(row["after_snapshot_json"])
+            changed_fields: list[str] = json.loads(row["changed_fields_json"])
+
+            current_ev = self._get_event_in_tx(conn, event_id)
+            if current_ev is None:
+                return UndoResult(
+                    status=UndoStatus.CONFLICT_STOPPED,
+                    revision_id=rev_id,
+                    message="Cuộc hẹn không còn tồn tại để hoàn tác.",
+                )
+
+            current_snap = current_ev.mutable_snapshot()
+            conflicting = [
+                f for f in changed_fields if current_snap.get(f) != after_snap.get(f)
+            ]
+            if conflicting:
+                return UndoResult(
+                    status=UndoStatus.CONFLICT_STOPPED,
+                    revision_id=rev_id,
+                    event=current_ev,
+                    conflicting_fields=conflicting,
+                    message=(
+                        "Không thể hoàn tác vì có bản sửa mới hơn trên cùng trường ("
+                        + ", ".join(conflicting)
+                        + "). Đã dừng để tránh mất dữ liệu."
+                    ),
+                )
+
+            restored_snap = dict(current_snap)
+            for f in changed_fields:
+                restored_snap[f] = before_snap.get(f)
+
+            now = _utc_now_iso()
+            conn.execute(
+                """
+                UPDATE events SET
+                    summary = ?, start_at = ?, end_at = ?, location = ?,
+                    notes = ?, status = ?, relative_reminder_minutes = ?,
+                    sequence = ?, version = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    restored_snap["summary"],
+                    restored_snap["start_at"],
+                    restored_snap["end_at"],
+                    restored_snap["location"],
+                    restored_snap["notes"],
+                    restored_snap["status"],
+                    restored_snap["relative_reminder_minutes"],
+                    current_ev.sequence + 1,
+                    current_ev.version + 1,
+                    now,
+                    event_id,
+                ),
+            )
+            conn.execute("UPDATE revisions SET undone = 1 WHERE revision_id = ?", (rev_id,))
+            conn.execute("DELETE FROM applied_fingerprints WHERE revision_id = ?", (rev_id,))
+            conn.execute(
+                """
+                INSERT INTO revisions (
+                    revision_id, event_id, proposal_id, action,
+                    before_snapshot_json, after_snapshot_json, changed_fields_json,
+                    created_at, undone
+                ) VALUES (?, ?, ?, 'UNDO', ?, ?, ?, ?, 1)
+                """,
+                (
+                    str(uuid.uuid4()),
+                    event_id,
+                    row["proposal_id"],
+                    json.dumps(current_snap, ensure_ascii=False),
+                    json.dumps(restored_snap, ensure_ascii=False),
+                    json.dumps(changed_fields),
+                    now,
+                ),
+            )
+            restored_ev = self._get_event_in_tx(conn, event_id)
+            return UndoResult(
+                status=UndoStatus.UNDONE,
+                revision_id=rev_id,
+                event=restored_ev,
+                message="Đã hoàn tác thay đổi an toàn.",
+            )
+
+    def wipe_all(self) -> None:
+        """Delete all locally stored calendar data, proposals, and history."""
+        with self._connect() as conn:
+            conn.execute("DELETE FROM applied_fingerprints")
+            conn.execute("DELETE FROM revisions")
+            conn.execute("DELETE FROM proposals")
+            conn.execute("DELETE FROM events")

@@ -6,7 +6,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
 from fastapi.testclient import TestClient
 
 from slotmend.api.app import create_app
@@ -27,7 +26,6 @@ END:VCALENDAR
 """
 
 
-@pytest.mark.xfail(strict=True, reason="M0 failing-first acceptance test; implemented in M1")
 def test_m0_core_acceptance_flow_idempotent_update(tmp_path: Path) -> None:
     """Import -> Analyze -> Approve -> Verify single updated event -> Re-paste same chat -> Still single event."""
     client = TestClient(create_app(db_path=str(tmp_path / "slotmend.db")))
