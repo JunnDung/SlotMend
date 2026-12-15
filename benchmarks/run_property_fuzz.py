@@ -488,6 +488,54 @@ def _fuzz_reconcile_3way_250(rng: random.Random) -> dict[str, Any]:
     return {"total": total, "failures": len(failures), "sample": failures[:5]}
 
 
+def _fuzz_bilingual_v12_250(rng: random.Random, events: list[CalendarEvent]) -> dict[str, Any]:
+    """250 randomized VN-EN workplace code-switching, address & bilingual reminder fuzz cases."""
+    verbs = ["move sang", "reschedule qua", "push back", "bring forward", "keep", "switch venue qua", "cancel"]
+    times = ["3pm", "9:30am", "10:15am", "2:30pm - 4pm", "19h3o", "18g45", "7 o'clock", "15 mins", "30 mins", "45 mins"]
+    days = ["Fri", "next Monday", "tomorrow", "today", "thứ Sáu", "t5 tuan sau", "thu 7 tuan nay", ""]
+    addrs = [
+        "125 Nguyễn Huệ, Quận 1",
+        "Tầng 8, Tòa nhà Ánh Dương",
+        "Phòng 12A - Tòa B",
+        "Số 42 Lê Lợi",
+        "Zoom",
+        "Microsoft Teams",
+        "Quán Bếp Xanh",
+    ]
+    rems = ["", "remind 30 mins before", "nhắc 20m trước", "nhớ rời nhà trước 15 phút"]
+    tails = ["nhé team.", "confirmed!", "maybe?", "not sure...", "sounds good!", ""]
+
+    failures: list[str] = []
+    max_ms = 0.0
+    total = 250
+    for i in range(total):
+        ev_name = rng.choice(["Ăn tối nhóm sản phẩm", "Họp rà soát giao diện", "Gọi điện đối tác kỹ thuật"])
+        chat = (
+            f"Minh: {ev_name} {rng.choice(verbs)} {rng.choice(days)} {rng.choice(times)} "
+            f"tại {rng.choice(addrs)} {rng.choice(rems)} {rng.choice(tails)}"
+        )
+        t0 = time.perf_counter()
+        try:
+            prop = analyze_chat_against_calendar(
+                AnalyzeChatRequest(chat_text=chat, reference_date="2026-12-15", timezone="Asia/Ho_Chi_Minh"),
+                events,
+            )
+            ms = (time.perf_counter() - t0) * 1000
+            max_ms = max(max_ms, ms)
+            assert prop.outcome in {
+                ProposalOutcome.PROPOSE_UPDATE,
+                ProposalOutcome.PROPOSE_CANCEL,
+                ProposalOutcome.NO_CHANGE,
+                ProposalOutcome.NEEDS_CLARIFICATION,
+            }
+            # Recurring events MUST NEVER be proposed for direct mutation
+            if prop.target_event_uid and any(e.uid == prop.target_event_uid and e.is_recurring for e in events):
+                assert prop.outcome == ProposalOutcome.NEEDS_CLARIFICATION
+        except Exception as exc:
+            failures.append(f"bilingual_{i}: {type(exc).__name__}: {exc}")
+    return {"total": total, "failures": len(failures), "max_ms": round(max_ms, 2), "sample": failures[:5]}
+
+
 def run_property_fuzz() -> dict[str, Any]:
     rng = random.Random(SEED)
     demo_events, _ = parse_ics_bytes(load_demo_ics_bytes())
@@ -501,6 +549,7 @@ def run_property_fuzz() -> dict[str, Any]:
         "store_merge_300": _fuzz_store_merge_invariants_300(rng),
         "itip_250": _fuzz_itip_250(rng, demo_events),
         "reconcile_3way_250": _fuzz_reconcile_3way_250(rng),
+        "bilingual_v12_250": _fuzz_bilingual_v12_250(rng, demo_events),
     }
     total_cases = sum(s["total"] for s in sections.values())
     total_failures = sum(s["failures"] for s in sections.values())

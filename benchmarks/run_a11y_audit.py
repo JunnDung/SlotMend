@@ -775,6 +775,63 @@ def _audit_page(page: Page, base_url: str) -> list[A11yCheck]:
         )
     )
 
+    # Check 29: Remote audit history panel opens cleanly, meets WCAG AA contrast, >=36px button & 0px @ 360px
+    page.locator("#btn-remote-audit-history").click()
+    page.locator("#remote-audit-panel").wait_for(state="visible")
+    aud_ui = page.evaluate(
+        """() => {
+            const btn = document.getElementById('btn-remote-audit-history');
+            const panel = document.getElementById('remote-audit-panel');
+            return {
+                btnH: btn ? Math.round(btn.getBoundingClientRect().height) : 0,
+                panelRole: panel ? panel.getAttribute('role') : '',
+                panelLabel: panel ? (panel.getAttribute('aria-label') || '') : '',
+                summaryLen: (document.getElementById('remote-audit-summary')?.textContent || '').trim().length,
+            };
+        }"""
+    )
+    c_aud = page.evaluate(CONTRAST_JS)
+    page.set_viewport_size({"width": 360, "height": 800})
+    page.wait_for_timeout(80)
+    aud_overflow = int(page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth"))
+    page.set_viewport_size({"width": 1280, "height": 860})
+    checks.append(
+        A11yCheck(
+            "a11y_29_remote_audit_history_panel_aria_contrast_360px",
+            aud_ui["btnH"] >= 36
+            and aud_ui["panelRole"] == "region"
+            and bool(aud_ui["panelLabel"])
+            and aud_ui["summaryLen"] >= 10
+            and len(c_aud["issues"]) == 0
+            and aud_overflow <= 0,
+            f"{aud_ui} low_contrast={len(c_aud['issues'])} overflow_360px={aud_overflow}px",
+        )
+    )
+
+    # Check 30: All ARIA region landmarks have unique, non-empty Vietnamese accessible names (aria-label or aria-labelledby)
+    reg_ui = page.evaluate(
+        """() => {
+            const regs = Array.from(document.querySelectorAll('[role="region"]'));
+            const labels = regs.map((el) => {
+                const direct = (el.getAttribute('aria-label') || '').trim();
+                if (direct) return direct;
+                const refId = (el.getAttribute('aria-labelledby') || '').trim();
+                const refEl = refId ? document.getElementById(refId) : null;
+                return refEl ? (refEl.textContent || '').trim() : '';
+            });
+            const empty = labels.filter((l) => !l).length;
+            const unique = new Set(labels).size;
+            return { total: regs.length, empty, unique };
+        }"""
+    )
+    checks.append(
+        A11yCheck(
+            "a11y_30_all_region_landmarks_uniquely_labeled",
+            reg_ui["total"] >= 4 and reg_ui["empty"] == 0 and reg_ui["unique"] == reg_ui["total"],
+            str(reg_ui),
+        )
+    )
+
     return checks
 
 
