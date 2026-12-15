@@ -121,12 +121,17 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         )
 
     @app.post("/api/ocr/extract-chat", response_model=OcrExtractResult)
-    async def ocr_extract_chat(file: Annotated[UploadFile, File(...)]) -> OcrExtractResult:
+    async def ocr_extract_chat(
+        file: Annotated[UploadFile, File(...)],
+        engine: str = "auto",
+    ) -> OcrExtractResult:
         raw = await file.read()
-        result = extract_chat_from_image(raw)
+        selected = engine if engine in ("auto", "ollama", "winrt") else "auto"
+        result = extract_chat_from_image(raw, engine=selected)
         logger.info(
-            "ocr_extract ok=%s bytes=%d chars=%d",
+            "ocr_extract ok=%s model=%s bytes=%d chars=%d",
             result.ok,
+            result.model,
             len(raw),
             len(result.chat_text),
         )

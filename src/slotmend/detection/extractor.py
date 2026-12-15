@@ -92,7 +92,7 @@ ONLINE_PLATFORM_RE = re.compile(
 )
 
 TIME_DELTA_DELAY_RE = re.compile(
-    r"(?:lùi|lui|trễ|tre|muộn|muon|dời\s*(?:trễ|muộn|lại)|doi\s*(?:tre|muon|lai))\s*"
+    r"(?:lùi|lũi|lui|trễ|tre|muộn|muon|dời\s*(?:trễ|muộn|lại)|doi\s*(?:tre|muon|lai))\s*"
     r"(?:(?:lại|lai|thêm|them|hơn|hon|sau)\s*)?(\d{1,3})\s*(phút|phut|p\b|tiếng|tieng|giờ|gio|h\b)",
     re.IGNORECASE,
 )
