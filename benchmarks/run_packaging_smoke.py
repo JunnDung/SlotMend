@@ -133,6 +133,32 @@ def _measure_single_launch(exe_path: Path, db_path: Path, run_smoke: bool) -> tu
                     r_res.status_code == 200
                     and any(e["location"] == "Quán Exe Smoke" for e in evs)
                 )
+
+                # RFC 5546 bidirectional iTIP export + inbound inspect inside the frozen exe
+                normal_ev = next(e for e in evs if not e["is_recurring"])
+                r_itip_exp = client.post(
+                    f"{base}/api/calendar/export-itip",
+                    json={"event_id": normal_ev["id"], "method": "REQUEST"},
+                )
+                itip_ok = False
+                if r_itip_exp.status_code == 200:
+                    ics_body = r_itip_exp.json()["ics_content"]
+                    patched_ics = ics_body.replace(
+                        f"SEQUENCE:{r_itip_exp.json()['sequence']}",
+                        f"SEQUENCE:{int(r_itip_exp.json()['sequence']) + 1}",
+                    ).replace(
+                        f"LOCATION:{normal_ev['location']}",
+                        "LOCATION:Quán Exe iTIP Verified",
+                    )
+                    r_itip_ins = client.post(
+                        f"{base}/api/calendar/inspect-itip",
+                        json={"ics_content": patched_ics},
+                    )
+                    itip_ok = (
+                        r_itip_ins.status_code == 200
+                        and r_itip_ins.json()["outcome"] == "PROPOSE_UPDATE"
+                    )
+                smoke_checks["itip_export_and_inspect_api"] = itip_ok
         return cold_ms, smoke_checks
     finally:
         proc.terminate()
@@ -182,14 +208,58 @@ def run_packaging_smoke(
             doc_ok = bool(doc_json.get("db_healthy")) and int(doc_json.get("schema_version", 0)) >= 6
         smoke_checks["frozen_cli_doctor_json"] = doc_ok
 
+        # Direct offline CLI RFC 5546 iTIP export + inspect --yes guard on the frozen Windows binary
+        itip_db = Path(tmp) / "cli_itip.db"
+        repo_root = Path(__file__).resolve().parent.parent
+        demo_ics = repo_root / "src" / "slotmend" / "demo_data" / "demo_calendar.ics"
+        imp_proc = subprocess.run(
+            [str(exe_path), "import", str(demo_ics), "--db-path", str(itip_db), "--json"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=15,
+            check=False,
+        )
+        out_itip = Path(tmp) / "cli_out.ics"
+        exp_proc = subprocess.run(
+            [
+                str(exe_path),
+                "export-itip",
+                "--uid",
+                "demo-dinner-fri@slotmend.local",
+                "--output",
+                str(out_itip),
+                "--db-path",
+                str(itip_db),
+                "--json",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=15,
+            check=False,
+        )
+        guard_proc = subprocess.run(
+            [str(exe_path), "inspect-itip", str(out_itip), "--apply", "--db-path", str(itip_db)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=15,
+            check=False,
+        )
+        smoke_checks["frozen_cli_itip_and_yes_guard"] = (
+            imp_proc.returncode == 0
+            and exp_proc.returncode == 0
+            and out_itip.exists()
+            and guard_proc.returncode == 2
+        )
+
         # Sandbox install + uninstall script test (zero registry / shortcut side effects)
         sandbox_install = Path(tmp) / "installed_app"
         sandbox_data = Path(tmp) / "user_data"
         sandbox_data.mkdir(parents=True, exist_ok=True)
         sentinel = sandbox_data / "keep_me.txt"
         sentinel.write_text("user calendar safe", encoding="utf-8")
-
-        repo_root = Path(__file__).resolve().parent.parent
         inst = subprocess.run(
             [
                 "powershell.exe",
