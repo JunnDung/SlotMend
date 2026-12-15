@@ -406,6 +406,22 @@ class CheckRemindersResult(BaseModel):
     suppressed_duplicate_count: int = 0
 
 
+class BackupExportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    passphrase: str
+
+
+class BackupRestoreResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    events_restored: int = 0
+    revisions_restored: int = 0
+    links_restored: int = 0
+    fired_reminders_restored: int = 0
+    message: str = ""
+
+
 class HealthResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

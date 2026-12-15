@@ -970,6 +970,192 @@ class CalendarStore:
             )
             return cur.rowcount > 0
 
+    def export_state_snapshot(self) -> dict[str, list[dict[str, object]]]:
+        """Export a complete, credential-free snapshot of local SQLite state for encrypted backup."""
+        with self._connect(write=False) as conn:
+            events = [dict(r) for r in conn.execute("SELECT * FROM events ORDER BY start_at ASC, uid ASC").fetchall()]
+            revisions = [dict(r) for r in conn.execute("SELECT * FROM revisions ORDER BY created_at ASC").fetchall()]
+            fingerprints = [dict(r) for r in conn.execute("SELECT * FROM applied_fingerprints").fetchall()]
+            links = [dict(r) for r in conn.execute("SELECT * FROM caldav_links").fetchall()]
+            fired = [dict(r) for r in conn.execute("SELECT * FROM fired_reminders").fetchall()]
+        return {
+            "events": events,
+            "revisions": revisions,
+            "applied_fingerprints": fingerprints,
+            "caldav_links": links,
+            "fired_reminders": fired,
+        }
+
+    def restore_state_snapshot(self, state_data: dict[str, object]) -> dict[str, int]:
+        """Atomically validate and restore a full local state snapshot without risking partial corruption."""
+        raw_events = state_data.get("events")
+        raw_revisions = state_data.get("revisions")
+        raw_fps = state_data.get("applied_fingerprints")
+        raw_links = state_data.get("caldav_links")
+        raw_fired = state_data.get("fired_reminders", [])
+
+        if (
+            not isinstance(raw_events, list)
+            or not isinstance(raw_revisions, list)
+            or not isinstance(raw_fps, list)
+            or not isinstance(raw_links, list)
+            or not isinstance(raw_fired, list)
+        ):
+            raise ValueError("Cấu trúc bảng dữ liệu trong bản sao lưu không hợp lệ.")
+
+        # Pre-validate every event row through Pydantic BEFORE opening write transaction
+        for row in raw_events:
+            if not isinstance(row, dict):
+                raise ValueError("Dòng sự kiện trong bản sao lưu không hợp lệ.")
+            CalendarEvent(
+                id=str(row["id"]),
+                uid=str(row["uid"]),
+                summary=str(row["summary"]),
+                start_at=str(row["start_at"]),
+                end_at=str(row["end_at"]),
+                timezone=str(row["timezone"]),
+                location=str(row.get("location", "")),
+                notes=str(row.get("notes", "")),
+                status=EventStatus(str(row.get("status", "CONFIRMED"))),
+                is_recurring=bool(row.get("is_recurring", 0)),
+                rrule=str(row["rrule"]) if row.get("rrule") is not None else None,
+                exdates=[str(x) for x in json.loads(str(row.get("exdates_json", "[]") or "[]"))],
+                parent_uid=str(row["parent_uid"]) if row.get("parent_uid") is not None else None,
+                recurrence_id=str(row["recurrence_id"]) if row.get("recurrence_id") is not None else None,
+                sequence=int(row.get("sequence", 0)),
+                version=int(row.get("version", 1)),
+                relative_reminder_minutes=(
+                    int(row["relative_reminder_minutes"])
+                    if row.get("relative_reminder_minutes") is not None
+                    else None
+                ),
+                fixed_reminders=[
+                    FixedReminder.model_validate(x)
+                    for x in json.loads(str(row.get("fixed_reminders_json", "[]") or "[]"))
+                ],
+                has_explicit_timezone=bool(row.get("has_explicit_timezone", 1)),
+            )
+
+        now = _utc_now_iso()
+        with self._connect(write=True) as conn:
+            conn.execute("DELETE FROM fired_reminders")
+            conn.execute("DELETE FROM caldav_links")
+            conn.execute("DELETE FROM applied_fingerprints")
+            conn.execute("DELETE FROM revisions")
+            conn.execute("DELETE FROM proposals")
+            conn.execute("DELETE FROM events")
+
+            for ev in raw_events:
+                conn.execute(
+                    """
+                    INSERT INTO events (
+                        id, uid, summary, start_at, end_at, timezone,
+                        location, notes, status, is_recurring, rrule, exdates_json,
+                        parent_uid, recurrence_id, sequence, version,
+                        relative_reminder_minutes, fixed_reminders_json,
+                        has_explicit_timezone, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        str(ev["id"]),
+                        str(ev["uid"]),
+                        str(ev["summary"]),
+                        str(ev["start_at"]),
+                        str(ev["end_at"]),
+                        str(ev["timezone"]),
+                        str(ev.get("location", "")),
+                        str(ev.get("notes", "")),
+                        str(ev.get("status", "CONFIRMED")),
+                        int(bool(ev.get("is_recurring", 0))),
+                        ev.get("rrule"),
+                        str(ev.get("exdates_json", "[]") or "[]"),
+                        ev.get("parent_uid"),
+                        ev.get("recurrence_id"),
+                        int(ev.get("sequence", 0)),
+                        int(ev.get("version", 1)),
+                        ev.get("relative_reminder_minutes"),
+                        str(ev.get("fixed_reminders_json", "[]") or "[]"),
+                        int(bool(ev.get("has_explicit_timezone", 1))),
+                        str(ev.get("updated_at") or now),
+                    ),
+                )
+
+            for rev in raw_revisions:
+                conn.execute(
+                    """
+                    INSERT INTO revisions (
+                        revision_id, event_id, proposal_id, action,
+                        before_snapshot_json, after_snapshot_json, changed_fields_json,
+                        created_at, undone
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        str(rev["revision_id"]),
+                        str(rev["event_id"]),
+                        rev.get("proposal_id"),
+                        str(rev["action"]),
+                        str(rev["before_snapshot_json"]),
+                        str(rev["after_snapshot_json"]),
+                        str(rev["changed_fields_json"]),
+                        str(rev.get("created_at") or now),
+                        int(bool(rev.get("undone", 0))),
+                    ),
+                )
+
+            for fp in raw_fps:
+                conn.execute(
+                    """
+                    INSERT INTO applied_fingerprints (fingerprint, event_id, revision_id, applied_at)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (
+                        str(fp["fingerprint"]),
+                        str(fp["event_id"]),
+                        str(fp["revision_id"]),
+                        str(fp.get("applied_at") or now),
+                    ),
+                )
+
+            for lk in raw_links:
+                conn.execute(
+                    """
+                    INSERT INTO caldav_links (
+                        event_uid, calendar_url, remote_href, remote_etag,
+                        read_only, provider, remote_snapshot_json, synced_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        str(lk["event_uid"]),
+                        str(lk["calendar_url"]),
+                        str(lk["remote_href"]),
+                        str(lk.get("remote_etag", "")),
+                        int(bool(lk.get("read_only", 1))),
+                        str(lk.get("provider", "caldav")),
+                        str(lk.get("remote_snapshot_json", "{}") or "{}"),
+                        str(lk.get("synced_at") or now),
+                    ),
+                )
+
+            for fr in raw_fired:
+                conn.execute(
+                    """
+                    INSERT INTO fired_reminders (reminder_key, event_id, fired_at)
+                    VALUES (?, ?, ?)
+                    """,
+                    (
+                        str(fr["reminder_key"]),
+                        str(fr["event_id"]),
+                        str(fr.get("fired_at") or now),
+                    ),
+                )
+
+        return {
+            "events_restored": len(raw_events),
+            "revisions_restored": len(raw_revisions),
+            "links_restored": len(raw_links),
+            "fired_reminders_restored": len(raw_fired),
+        }
+
     def wipe_all(self) -> None:
         """Delete all locally stored calendar data, proposals, links, and history."""
         with self._connect() as conn:

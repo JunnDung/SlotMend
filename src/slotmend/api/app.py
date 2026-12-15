@@ -13,11 +13,18 @@ from pathlib import Path
 from typing import Annotated
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from slotmend import __version__
+from slotmend.calendar_core.backup import (
+    BackupAuthError,
+    BackupError,
+    BackupFormatError,
+    decrypt_backup_payload,
+    encrypt_backup_payload,
+)
 from slotmend.calendar_core.ics_codec import export_ics_copy, parse_ics_bytes
 from slotmend.calendar_core.store import CalendarStore
 from slotmend.contracts import (
@@ -25,6 +32,8 @@ from slotmend.contracts import (
     ApplyProposalRequest,
     ApplyProposalResult,
     ApplyStatus,
+    BackupExportRequest,
+    BackupRestoreResult,
     CalDavPullRequest,
     CalDavPullResult,
     CalDavPushRequest,
@@ -539,6 +548,68 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             due_reminders=newly_due,
             dispatched_count=dispatched,
             suppressed_duplicate_count=suppressed,
+        )
+
+    @app.post("/api/backup/export")
+    def export_encrypted_backup(req: BackupExportRequest) -> Response:
+        snapshot = store.export_state_snapshot()
+        try:
+            blob = encrypt_backup_payload(snapshot, req.passphrase)
+        except BackupError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        logger.info(
+            "backup_export events=%d revisions=%d bytes=%d",
+            len(snapshot["events"]),
+            len(snapshot["revisions"]),
+            len(blob),
+        )
+        return Response(
+            content=blob,
+            media_type="application/octet-stream",
+            headers={
+                "Content-Disposition": 'attachment; filename="slotmend-backup.smbak"',
+                "X-SlotMend-Events-Count": str(len(snapshot["events"])),
+                "X-SlotMend-Revisions-Count": str(len(snapshot["revisions"])),
+            },
+        )
+
+    @app.post("/api/backup/restore", response_model=BackupRestoreResult)
+    async def restore_encrypted_backup(
+        file: Annotated[UploadFile, File(...)],
+        passphrase: Annotated[str, Form(...)],
+    ) -> BackupRestoreResult:
+        raw = await file.read()
+        if len(raw) > 25 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Tệp sao lưu vượt quá giới hạn 25 MB.")
+        try:
+            state_data = decrypt_backup_payload(raw, passphrase)
+        except BackupAuthError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+        except (BackupFormatError, BackupError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        try:
+            counts = store.restore_state_snapshot(state_data)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Dữ liệu bản sao lưu không hợp lệ; cơ sở dữ liệu hiện tại được giữ nguyên ({type(exc).__name__}).",
+            ) from exc
+
+        logger.info(
+            "backup_restore events=%d revisions=%d links=%d",
+            counts["events_restored"],
+            counts["revisions_restored"],
+            counts["links_restored"],
+        )
+        return BackupRestoreResult(
+            events_restored=counts["events_restored"],
+            revisions_restored=counts["revisions_restored"],
+            links_restored=counts["links_restored"],
+            fired_reminders_restored=counts["fired_reminders_restored"],
+            message=(
+                f"Đã khôi phục an toàn {counts['events_restored']} cuộc hẹn và "
+                f"{counts['revisions_restored']} bản ghi lịch sử hoàn tác."
+            ),
         )
 
     return app
