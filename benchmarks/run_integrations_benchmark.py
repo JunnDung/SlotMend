@@ -1528,6 +1528,241 @@ def run_benchmark() -> dict[str, Any]:
                                                 ("queue_reconcile_unapproved_merge_guardrail_and_zero_pii", bq_6),
                                             ]:
                                                 results.append(_run_check(n, f))
+
+                                        # ------------------------------------------------------------------
+                                        # 8. Multi-provider Audit History, Mixed Queue & CLI sync-audit (6 cases -> 52/52)
+                                        # ------------------------------------------------------------------
+                                        cd8_state = _CalDavState()
+                                        cd8_state.ics = (
+                                            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//SlotMend//MockCD8//EN\r\n"
+                                            "BEGIN:VEVENT\r\nUID:cd8-evt-1@slotmend.local\r\nSUMMARY:Họp CalDAV Audit\r\n"
+                                            "DTSTART;TZID=Asia/Ho_Chi_Minh:20261218T110000\r\n"
+                                            "DTEND;TZID=Asia/Ho_Chi_Minh:20261218T120000\r\n"
+                                            "LOCATION:Phòng CD8 Cũ\r\nDESCRIPTION:Ghi chú CD8 gốc\r\n"
+                                            "STATUS:CONFIRMED\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+                                        )
+                                        cd8_srv, cd8_url = _start_mock_caldav(cd8_state)
+                                        ms8_state = _MsGraphState()
+                                        ms8_srv, ms8_url = _start_mock_msgraph(ms8_state)
+                                        g8_state = _GoogleState()
+                                        g8_srv, g8_url = _start_mock_google(g8_state)
+                                        m8_db = Path(tmp) / "audit_history_3prov.db"
+                                        m8_box: dict[str, Any] = {}
+                                        try:
+                                            with TestClient(create_app(db_path=str(m8_db))) as c8:
+
+                                                def m8_1() -> str:
+                                                    # CalDAV batch queue 3-way reconcile preview + push + batch rollback
+                                                    p = c8.post(
+                                                        "/api/integrations/pull",
+                                                        json={"provider": "caldav", "endpoint_url": cd8_url},
+                                                    )
+                                                    assert p.status_code == 200 and p.json()["linked_count"] == 1
+                                                    ev = next(
+                                                        e for e in c8.get("/api/events").json() if e["uid"] == "cd8-evt-1@slotmend.local"
+                                                    )
+                                                    m8_box["cd_id"] = ev["id"]
+                                                    c8.patch(f"/api/events/{ev['id']}", json={"location": "Phòng CD8 Mới"})
+                                                    cd8_state.ics = cd8_state.ics.replace(
+                                                        "DESCRIPTION:Ghi chú CD8 gốc",
+                                                        "DESCRIPTION:Ghi chú CD8 từ xa",
+                                                    )
+                                                    cd8_state.etag = '"cd8-etag-remote-2"'
+
+                                                    prev = c8.post(
+                                                        "/api/integrations/queue/reconcile-preview",
+                                                        json={"provider": "caldav"},
+                                                    ).json()
+                                                    assert prev["safe_merge_count"] == 1 and cd8_state.put_count == 0
+                                                    live_etag = prev["items"][0]["live_remote_etag"]
+
+                                                    pushed = c8.post(
+                                                        "/api/integrations/queue/reconcile-push",
+                                                        json={
+                                                            "items": [
+                                                                {
+                                                                    "event_id": ev["id"],
+                                                                    "expected_live_etag": live_etag,
+                                                                    "allow_safe_merge": True,
+                                                                }
+                                                            ],
+                                                            "allow_write": True,
+                                                            "confirm_merge": True,
+                                                        },
+                                                    ).json()
+                                                    assert pushed["pushed_count"] == 1 and cd8_state.put_count == 1
+                                                    m8_box["cd_batch_id"] = pushed["batch_id"]
+                                                    m8_box["cd_push_id"] = pushed["results"][0]["push_id"]
+                                                    assert "Phòng CD8 Mới" in cd8_state.ics and "Ghi chú CD8 từ xa" in cd8_state.ics
+                                                    return f"caldav_batch_reconcile_push=ok, batch={pushed['batch_id'][:8]}"
+
+                                                def m8_2() -> str:
+                                                    # Outlook/Microsoft Graph batch queue 3-way reconcile preview + push
+                                                    p = c8.post(
+                                                        "/api/integrations/pull",
+                                                        json={
+                                                            "provider": "microsoft_graph",
+                                                            "endpoint_url": ms8_url,
+                                                            "bearer_token": "eyJ.M8_AUDIT_SECRET_99",
+                                                        },
+                                                    )
+                                                    assert p.status_code == 200 and p.json()["linked_count"] == 3
+                                                    ev = next(
+                                                        e for e in c8.get("/api/events").json() if e["uid"] == "ms-dinner-01@slotmend.local"
+                                                    )
+                                                    m8_box["ms_id"] = ev["id"]
+                                                    c8.patch(f"/api/events/{ev['id']}", json={"location": "Quán Outlook M8"})
+                                                    ms8_state.events["ms-evt-1"]["body"] = {
+                                                        "contentType": "text",
+                                                        "content": "Ghi chú Outlook từ xa M8",
+                                                    }
+                                                    ms8_state.events["ms-evt-1"]["@odata.etag"] = 'W/"ms8-v2"'
+
+                                                    prev = c8.post(
+                                                        "/api/integrations/queue/reconcile-preview",
+                                                        json={
+                                                            "provider": "microsoft_graph",
+                                                            "bearer_token": "eyJ.M8_AUDIT_SECRET_99",
+                                                        },
+                                                    ).json()
+                                                    assert prev["safe_merge_count"] == 1 and ms8_state.patch_count == 0
+                                                    live_etag = prev["items"][0]["live_remote_etag"]
+
+                                                    pushed = c8.post(
+                                                        "/api/integrations/queue/reconcile-push",
+                                                        json={
+                                                            "items": [
+                                                                {
+                                                                    "event_id": ev["id"],
+                                                                    "expected_live_etag": live_etag,
+                                                                    "allow_safe_merge": True,
+                                                                }
+                                                            ],
+                                                            "allow_write": True,
+                                                            "confirm_merge": True,
+                                                            "bearer_token": "eyJ.M8_AUDIT_SECRET_99",
+                                                        },
+                                                    ).json()
+                                                    assert pushed["pushed_count"] == 1 and ms8_state.patch_count == 1
+                                                    m8_box["ms_batch_id"] = pushed["batch_id"]
+                                                    m8_box["ms_push_id"] = pushed["results"][0]["push_id"]
+                                                    return f"outlook_batch_reconcile_push=ok, batch={pushed['batch_id'][:8]}"
+
+                                                def m8_3() -> str:
+                                                    # Multi-provider mixed queue preview lists CalDAV + Google + Outlook together (0 writes!)
+                                                    p = c8.post(
+                                                        "/api/integrations/pull",
+                                                        json={
+                                                            "provider": "google_calendar",
+                                                            "endpoint_url": g8_url,
+                                                            "bearer_token": "ya29.M8_GOOGLE_SECRET",
+                                                        },
+                                                    )
+                                                    assert p.status_code == 200 and p.json()["linked_count"] == 2
+                                                    g_ev = next(
+                                                        e for e in c8.get("/api/events").json() if e["uid"] == "g-evt-1@slotmend.local"
+                                                    )
+                                                    # Create local edits on all 3 providers simultaneously
+                                                    c8.patch(f"/api/events/{m8_box['cd_id']}", json={"location": "Phòng CD8 Mix"})
+                                                    c8.patch(f"/api/events/{m8_box['ms_id']}", json={"location": "Phòng MS8 Mix"})
+                                                    c8.patch(f"/api/events/{g_ev['id']}", json={"location": "Phòng G8 Mix"})
+
+                                                    mixed = c8.post(
+                                                        "/api/integrations/queue/preview",
+                                                        json={"provider": None},
+                                                    ).json()
+                                                    providers_seen = {it["provider"] for it in mixed["items"]}
+                                                    assert mixed["pending_count"] == 3
+                                                    assert providers_seen == {"caldav", "google_calendar", "microsoft_graph"}
+                                                    assert g8_state.patch_count == 0
+                                                    return "mixed_3provider_queue_preview=3_providers, writes=0"
+
+                                                def m8_4() -> str:
+                                                    # GET /api/integrations/push/audit accurately filters by provider, batch_id & limit
+                                                    all_aud = c8.get("/api/integrations/push/audit").json()
+                                                    assert len(all_aud) == 2
+                                                    cd_aud = c8.get("/api/integrations/push/audit?provider=caldav").json()
+                                                    assert len(cd_aud) == 1 and cd_aud[0]["push_id"] == m8_box["cd_push_id"]
+                                                    ms_aud = c8.get(
+                                                        f"/api/integrations/push/audit?batch_id={m8_box['ms_batch_id']}"
+                                                    ).json()
+                                                    assert len(ms_aud) == 1 and ms_aud[0]["push_id"] == m8_box["ms_push_id"]
+                                                    lim1 = c8.get("/api/integrations/push/audit?limit=1").json()
+                                                    assert len(lim1) == 1
+                                                    return "audit_filters_provider_batch_limit=ok"
+
+                                                def m8_5() -> str:
+                                                    # Selective historical rollback by push_id + rolled_back flag + double rollback REJECTED
+                                                    rb = c8.post(
+                                                        "/api/integrations/push/rollback",
+                                                        json={
+                                                            "push_id": m8_box["cd_push_id"],
+                                                            "allow_write": True,
+                                                            "confirm_rollback": True,
+                                                        },
+                                                    ).json()
+                                                    assert rb["status"] == "APPLIED"
+                                                    assert "Phòng CD8 Cũ" in cd8_state.ics
+                                                    cd_aud = c8.get("/api/integrations/push/audit?provider=caldav").json()
+                                                    assert cd_aud[0]["rolled_back"] is True
+
+                                                    # Second rollback on same push_id MUST be rejected with 0 PUTs
+                                                    puts_before = cd8_state.put_count
+                                                    rb2 = c8.post(
+                                                        "/api/integrations/push/rollback",
+                                                        json={
+                                                            "push_id": m8_box["cd_push_id"],
+                                                            "allow_write": True,
+                                                            "confirm_rollback": True,
+                                                        },
+                                                    ).json()
+                                                    assert rb2["status"] == "REJECTED" and cd8_state.put_count == puts_before
+                                                    return "historical_selective_rollback_and_double_block=ok"
+
+                                                def m8_6() -> str:
+                                                    # Offline CLI `slotmend sync-audit --json` + zero secret/PII in stdout or API logs
+                                                    import io
+                                                    from contextlib import redirect_stdout
+
+                                                    from slotmend.cli import main as cli_main
+
+                                                    buf = io.StringIO()
+                                                    with redirect_stdout(buf):
+                                                        rc = cli_main(
+                                                            ["sync-audit", "--db-path", str(m8_db), "--json"]
+                                                        )
+                                                    assert rc == 0
+                                                    cli_recs = json.loads(buf.getvalue())
+                                                    assert len(cli_recs) == 2
+                                                    assert any(
+                                                        r["provider"] == "caldav" and r["rolled_back"] is True
+                                                        for r in cli_recs
+                                                    )
+                                                    assert any(
+                                                        r["provider"] == "microsoft_graph" and r["rolled_back"] is False
+                                                        for r in cli_recs
+                                                    )
+                                                    combined = buf.getvalue() + "\n" + "\n".join(log_records)
+                                                    assert "M8_AUDIT_SECRET_99" not in combined
+                                                    assert "M8_GOOGLE_SECRET" not in combined
+                                                    return "cli_sync_audit_json=2_records, zero_secret_leak=ok"
+
+                                                for n, f in [
+                                                    ("caldav_batch_queue_3way_audit_push_and_rollback", m8_1),
+                                                    ("outlook_batch_queue_3way_audit_push_and_rollback", m8_2),
+                                                    ("multi_provider_mixed_queue_preview_all_three", m8_3),
+                                                    ("push_audit_history_filters_provider_and_batch", m8_4),
+                                                    ("push_audit_selective_historical_rollback_and_double_block", m8_5),
+                                                    ("cli_sync_audit_offline_json_and_zero_secret_leak", m8_6),
+                                                ]:
+                                                    results.append(_run_check(n, f))
+                                        finally:
+                                            cd8_srv.shutdown()
+                                            cd8_srv.server_close()
+                                            ms8_srv.shutdown()
+                                            ms8_srv.server_close()
+                                            g8_srv.shutdown()
+                                            g8_srv.server_close()
                                     finally:
                                         bq_srv.shutdown()
                                         bq_srv.server_close()

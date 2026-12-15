@@ -197,6 +197,14 @@
             <button id="btn-remote-rollback-last" type="button" class="btn btn-secondary btn-small" disabled aria-disabled="true">
               Hoàn tác lần đẩy gần nhất (If-Match)
             </button>
+            <button id="btn-remote-audit-history" type="button" class="btn btn-secondary btn-small">
+              Lịch sử đẩy lịch ngoài
+            </button>
+          </div>
+
+          <div id="remote-audit-panel" class="remote-diff-panel hidden" role="region" aria-label="Nhật ký kiểm toán đẩy và hoàn tác lịch ngoài">
+            <div id="remote-audit-summary" class="event-meta"></div>
+            <div id="remote-audit-list" class="changes-list"></div>
           </div>
         </form>
       </details>

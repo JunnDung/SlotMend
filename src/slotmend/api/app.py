@@ -883,8 +883,12 @@ def create_app(
         )
 
     @app.get("/api/integrations/push/audit", response_model=list[RemotePushAuditRecord])
-    def list_remote_push_audit() -> list[RemotePushAuditRecord]:
-        return store.list_remote_push_audit()
+    def list_remote_push_audit(
+        provider: str | None = None,
+        batch_id: str | None = None,
+        limit: int = 50,
+    ) -> list[RemotePushAuditRecord]:
+        return store.list_remote_push_audit(limit=limit, provider=provider, batch_id=batch_id)
 
     def _execute_remote_rollback_one(
         *,

@@ -1315,11 +1315,27 @@ class CalendarStore:
             created_at=str(row["created_at"]),
         )
 
-    def list_remote_push_audit(self, limit: int = 50) -> list[RemotePushAuditRecord]:
+    def list_remote_push_audit(
+        self,
+        limit: int = 50,
+        *,
+        provider: str | None = None,
+        batch_id: str | None = None,
+    ) -> list[RemotePushAuditRecord]:
+        clauses: list[str] = []
+        params: list[object] = []
+        if provider:
+            clauses.append("provider = ?")
+            params.append(provider)
+        if batch_id:
+            clauses.append("batch_id = ?")
+            params.append(batch_id)
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(max(1, min(limit, 200)))
         with self._connect(write=False) as conn:
             rows = conn.execute(
-                "SELECT * FROM remote_push_audit ORDER BY created_at DESC, rowid DESC LIMIT ?",
-                (max(1, min(limit, 200)),),
+                f"SELECT * FROM remote_push_audit {where_sql} ORDER BY created_at DESC, rowid DESC LIMIT ?",
+                tuple(params),
             ).fetchall()
             return [self._row_to_push_audit(r) for r in rows]
 
