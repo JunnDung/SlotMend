@@ -49,6 +49,8 @@ class SyntheticOcrCase:
     reply_quote: str | None = None
     sticker_after_first: bool = False
     bottom_input_bar: bool = False
+    recalled_after_first: bool = False
+    watermark: bool = False
     expected_multi_count: int | None = None
 
 
@@ -382,6 +384,79 @@ CASES: list[SyntheticOcrCase] = [
         screenshot_slices=((0, 2), (1, 3), (2, 4), (3, 5)),
         bottom_input_bar=True,
     ),
+    SyntheticOcrCase(
+        case_id="ocr_31_night_shift_warm_amber_theme",
+        header_title="Nhóm Sản Phẩm",
+        messages=[
+            ("Minh", "Ăn tối nhóm sản phẩm chốt đổi sang 19g30 tại Quán Trúc Xanh nhé.", "18:15"),
+            ("Lan", "Ok chốt 19g30 ở Quán Trúc Xanh nha.", "18:17"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T19:30", "location": "Trúc Xanh"},
+        theme="night_shift",
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_32_heavy_jpeg_q24_lowres_330px",
+        header_title="Họp Giao Diện",
+        messages=[
+            ("Huy", "Họp rà soát giao diện chốt đổi sang 18g45 tại Phòng 502 nhé.", "09:30"),
+            ("An", "Ok chốt 18g45 Phòng 502.", "09:32"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-17T18:45", "location": "502"},
+        compact=True,
+        jpeg_quality=24,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_33_recalled_message_and_photo_card",
+        header_title="Nhóm Sản Phẩm",
+        messages=[
+            ("Minh", "Ăn tối nhóm sản phẩm vẫn giữ 19h nhé mọi người.", "17:40"),
+            ("Lan", "Chốt đổi sang Quán Gió Mới nha.", "17:44"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"location": "Gió Mới"},
+        recalled_after_first=True,
+        bottom_input_bar=True,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_34_negative_tilt_minus_3_8_dark_accented_names",
+        header_title="Kỹ Thuật",
+        messages=[
+            ("Huyền", "Gọi điện đối tác kỹ thuật chốt dời sang 21h45 nhé.", "19:10"),
+            ("Dũng", "Ok chốt 21h45 và nhắc trước 30 phút nha.", "19:12"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T21:45", "relative_reminder_minutes": "30"},
+        theme="dark",
+        rotate_deg=-3.8,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_35_diagonal_watermark_pattern_bg",
+        header_title="Họp Giao Diện",
+        messages=[
+            ("Thủy", "Họp rà soát giao diện chốt lùi lại 30 phút thành 14h30 nhé.", "10:15"),
+            ("Minh", "Ok chốt 14h30 trên Google Meet.", "10:17"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-17T14:30", "location": "Google Meet"},
+        watermark=True,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_36_night_shift_blur_jpeg_multi_event",
+        header_title="Lịch Tuần Này",
+        messages=[
+            ("Minh", "Họp rà soát giao diện chốt dời sang 16h nhé.", "08:50"),
+            ("Lan", "Còn Ăn tối nhóm sản phẩm giữ 19h đổi sang Quán Bến Sông nha.", "08:55"),
+        ],
+        expected_outcome="MULTI_EVENT_2",
+        expected_field_contains={},
+        theme="night_shift",
+        blur_px=0.6,
+        jpeg_quality=32,
+        bottom_input_bar=True,
+        expected_multi_count=2,
+    ),
 ]
 
 
@@ -438,6 +513,11 @@ def _render_chat_html(
             bubbles.append(
                 '<div class="msg left"><div class="sticker-card">🐱 [Sticker] OK!</div></div>'
             )
+        if case.recalled_after_first and idx == 0:
+            bubbles.append(
+                '<div class="msg left"><div class="recalled-card">Tin nhắn đã được thu hồi</div></div>'
+                '<div class="msg right"><div class="recalled-card">[Hình ảnh]</div></div>'
+            )
 
     if case.theme == "dark":
         body_bg, header_bg, header_fg = "#0f172a", "#1e293b", "#f8fafc"
@@ -458,6 +538,11 @@ def _render_chat_html(
         bub_l_bg, bub_r_bg, txt_fg, meta_fg = "#eef2f6", "#e6edf5", "#7b8794", "#9aa5b1"
         txt_r_fg, meta_r_fg = "#7b8794", "#9aa5b1"
         sep_bg, sep_fg = "#e2e8f0", "#94a3b8"
+    elif case.theme == "night_shift":
+        body_bg, header_bg, header_fg = "#f6e7c8", "#c28538", "#fffbeb"
+        bub_l_bg, bub_r_bg, txt_fg, meta_fg = "#fdf3dc", "#f7dfb0", "#5a4224", "#8c6d46"
+        txt_r_fg, meta_r_fg = "#5a4224", "#8c6d46"
+        sep_bg, sep_fg = "#e8d2a6", "#6b4f2d"
     else:
         body_bg, header_bg, header_fg = "#e8eef5", "#145da0", "#ffffff"
         bub_l_bg, bub_r_bg, txt_fg, meta_fg = "#ffffff", "#dbeafe", "#111827", "#64748b"
@@ -476,11 +561,12 @@ def _render_chat_html(
     if case.blur_px:
         frame_styles.append(f"filter: blur({case.blur_px}px);")
     wrap_style = " ".join(frame_styles)
-    bg_css = (
-        "linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #172554 100%)"
-        if case.wallpaper
-        else body_bg
-    )
+    if case.wallpaper:
+        bg_css = "linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #172554 100%)"
+    elif case.watermark:
+        bg_css = "repeating-linear-gradient(45deg, #e8eef5, #e8eef5 10px, #dce5f0 10px, #dce5f0 12px)"
+    else:
+        bg_css = body_bg
 
     return f"""<!DOCTYPE html>
 <html lang="vi"><head><meta charset="utf-8" />
@@ -499,6 +585,7 @@ def _render_chat_html(
   .msg.right .bubble {{ background: {bub_r_bg}; color: {txt_r_fg}; }}
   .reply-quote {{ font-size: 12px; border-left: 3px solid #38bdf8; padding-left: 8px; margin-bottom: 6px; color: {meta_fg}; }}
   .sticker-card {{ background: #fef3c7; color: #92400e; padding: 10px 14px; border-radius: 14px; font-weight: 700; font-size: 14px; }}
+  .recalled-card {{ background: #e2e8f0; color: #64748b; padding: 8px 12px; border-radius: 12px; font-style: italic; font-size: 13px; }}
   .txt {{ font-size: {font_px}px; line-height: 1.45; }}
   .meta {{ font-size: 10px; color: {meta_fg}; margin-top: 4px; text-align: right; }}
   .msg.right .meta {{ color: {meta_r_fg}; }}
