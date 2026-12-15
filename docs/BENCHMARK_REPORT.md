@@ -591,6 +591,49 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Kiểm thử E2E trình duyệt thật Playwright (`tests/test_e2e_playwright.py`) | 9/9 | **`11/11 PASS`** (thêm duyệt tách 2 cuộc hẹn trên UI & khứ hồi xuất/nhập iTIP + Hoàn tác) |
 | Gói đóng băng Windows `slotmend-windows-portable.zip` + sửa UTF-8 `cli.py` + `SHA256SUMS.txt` | `19.98 MB`, `13/13` (lỗi `cp1252` pipe tiếng Việt) | **`20.0 MB` (`1,147.4 ms` min / `1,151.6 ms` median), `15/15 PASS`** (gồm API & CLI iTIP + khóa `--yes` + `0` lỗi UTF-8) |
 
+## 48. Cải tiến hậu-1.0 #48 (`c5ef617`) — Bộ đo hội thoại tiếng Việt đời thực `v9_messy` (24 ca: không dấu, viết tắt, emoji/sticker, trích dẫn `>`/`Trả lời`, pha Anh–Việt, dời giờ dây chuyền qua nửa đêm & cộng dồn thời lượng)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_benchmark --dataset benchmarks/dataset_v9_messy.json --split all` và `pytest tests/test_v9_messy.py`.
+- **Kết quả đo trước → sau trên `v9_messy` (24 hội thoại, 6 họ kịch bản):**
+
+| Bộ phân tích (`v9_messy`, 24 ca) | `wrong_event` | `wrong_field` | `timely_ask` | `resolved` | Accuracy / Macro-F1 | Độ trễ TB |
+|---|---:|---:|---:|---:|---:|---:|
+| `last_message_baseline` | 20/24 | 17/21 | 3/3 | 4/21 | `0.292 / 0.400` | `1.20 ms` |
+| `rules_engine` Trước (`101cd50`) | 0/24 | 7/22 | 2/3 | 15/21 | `0.917 / 0.871` | `1.93 ms` |
+| **`rules_engine` Sau #48 (`c5ef617`)** | **`0/24`** | **`0/21`** | **`3/3 (100%)`** | **`21/21 (100%)`** | **`1.000 / 1.000`** | **`1.17 ms`** |
+
+- **Tổng 9 bộ benchmark tiếng Việt (`dev`..`v9`): `238/238 (100%, 0 hồi quy)`**.
+
+## 49. Cải tiến hậu-1.0 #49 (`e107323`) — OCR ảnh chụp di động cực khó (`26/26`: mờ Gaussian `0.9px`, emoji + `[Sticker]`, trích dẫn Zalo, nền hình nền tối, chữ `12px` không dấu & combo tối+nghiêng+mờ) + Vá lỗi an toàn `Huy.` gây hủy nhầm
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_ocr_benchmark` và `pytest tests/test_local_ocr.py`.
+- **Lỗi an toàn thực tế phát hiện & đã vá:** Khi OCR đọc nhầm dấu hai chấm trong `Huy:` thành `Huy.`, từ `Huy` rơi vào nội dung tin và khớp nhầm `huy` không dấu trong `CANCEL_POS_RE` gây đề xuất hủy lịch giả (`PROPOSE_CANCEL`). Đã siết `CANCEL_POS_RE` đòi hỏi ngữ cảnh hủy tường minh cho `huy` không dấu, thêm lọc thẻ `[Sticker]`, sửa `Tra Idi → Trả lời` & `20h d/0 Quan → 20h ở Quan`.
+- **Kết quả đo trước → sau (26 ảnh chụp hội thoại giả lập, chế độ offline `winrt` 0 MB tải thêm):**
+
+| Chỉ số | Trước (`c5ef617`) | Sau (`e107323`) |
+|---|---:|---:|
+| Khớp đề xuất đầu cuối (26 ảnh) | `24/26` (`92.3%`, 1 ca hủy nhầm `Huy.`) | **`26/26 (100%)`** (`0` hủy nhầm) |
+| Tập 18 ảnh khó (Dark / JPEG `q=35` / Blur / Tilt / Sticker / Quote / Wallpaper) | `16/18` (`88.9%`) | **`18/18 (100%)`** |
+| CER trung bình toàn tập / tập khó | `0.2021` / `0.2269` | **`0.1928` / `0.2134` (`715.0 ms`/ảnh)** |
+
+## 50. Cải tiến hậu-1.0 #50 (`3369d6f`) — Phát hiện trôi dạt lịch ngoài (`remote drift`) & Giải quyết xung đột đồng bộ 3 chiều (`POST /api/integrations/push/reconcile`, `34/34`)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_integrations_benchmark` và `pytest tests/test_calendar_providers.py` (100% máy chủ mock HTTP cục bộ, 0 kết nối tài khoản thật).
+- **Kết quả đo trước → sau:**
+
+| Chỉ số | Trước (`e107323`) | Sau (`3369d6f`) |
+|---|---:|---:|
+| Ma trận an toàn 3 nhà cung cấp (`CalDAV` + `Google` + `Outlook/Graph` + Batch Queue + 3-Way Drift) | 28/28 | **`34/34 (100%, 1,318.3 ms)`** |
+| Gộp 3 chiều khác trường (`SAFE_MERGE_AVAILABLE` + Dry-Run `0` ghi + `If-Match` + Hoàn tác lịch ngoài) | Chỉ báo `412` | **Đạt 100% (bảo toàn cả trường lịch ngoài & trường cục bộ, hoàn tác được)** |
+| Xung đột cùng trường (`CONFLICT_STOPPED`), chấp nhận bản lịch ngoài về `Proposal` (`accept_remote`) & dừng khi lịch ngoài bị xóa (`REMOTE_DELETED`) | Chưa có | **Đạt 100% (`0` ghi đè, hỗ trợ Hoàn tác cục bộ, `0` lộ token/PII trong log)** |
+
+## 51. Cải tiến hậu-1.0 #51 (Chốt Đợt 12) — Đo hiệu năng `run_perf.py`, 2 hội thoại mẫu thực chiến & Tái kiểm chứng `slotmend.exe` (`16/16` smoke, `20.01 MB`, `1.16s`) + `SHA256SUMS.txt`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_perf`, `.\scripts\build-windows-exe.ps1 -Mode onedir`, `python -m benchmarks.run_packaging_smoke`, và `python scripts/prepare_release.py`.
+- **Kết quả đo cuối Đợt 12:**
+  - **Hiệu năng API SQLite WAL (`run_perf.py`):** `list_events` **`3.62 ms`** p50 · `analyze` **`5.96 ms`** p50 · `apply+undo` **`7.99 ms`** p50 · `export` **`4.37 ms`** p50.
+  - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.01 MB`**, khởi động lạnh trung vị **`1,164.7 ms`** (`1,153.4 ms` min), **`16/16` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm kiểm thử `v9_messy` trích dẫn + `kém` + emoji & 7 hội thoại mẫu), xác minh `SHA256SUMS.txt` 100%.
+
 
 
 

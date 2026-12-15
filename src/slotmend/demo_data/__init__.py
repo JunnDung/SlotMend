@@ -66,6 +66,28 @@ DEMO_CHAT_PRESETS: list[dict[str, str]] = [
             "An: Điểm tin đầu ngày chốt dời sang 09:30 nha."
         ),
     },
+    {
+        "id": "demo-multi-event-batch",
+        "title": "Đa cuộc hẹn: Tách 2 lịch trong cùng 1 đoạn chat để duyệt từng mục",
+        "reference_date": "2026-12-15",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "chat_text": (
+            "Minh: Họp rà soát giao diện chốt dời sang thứ Sáu 15h30 nhé.\n"
+            "Lan: Còn Ăn tối nhóm sản phẩm vẫn giữ 19h nhưng đổi sang Quán Tre Xanh nha."
+        ),
+    },
+    {
+        "id": "demo-messy-idiom-quote",
+        "title": "Chat đời thực: Trích dẫn + giờ 'kém' + emoji/sticker + không dấu",
+        "reference_date": "2026-12-15",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "chat_text": (
+            "> Minh: Ăn tối nhóm sản phẩm tối thứ Sáu 19h tại Quán Phố Nhỏ\n"
+            "Lan: Chốt đổi sang 8h kém 15 tối ở Quán Hoa Mai nhé 🎉🍜\n"
+            "Huy: [Sticker]\n"
+            "An: ok chot"
+        ),
+    },
 ]
 
 
