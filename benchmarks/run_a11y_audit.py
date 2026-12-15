@@ -1,0 +1,417 @@
+"""Automated real-browser WCAG 2.1 AA, keyboard focus, and narrow-screen UX audit."""
+
+from __future__ import annotations
+
+import json
+import socket
+import tempfile
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import httpx
+import uvicorn
+from playwright.sync_api import Browser, Page, sync_playwright
+
+from slotmend.api.app import create_app
+
+
+@dataclass
+class A11yCheck:
+    check_id: str
+    passed: bool
+    detail: str
+
+
+class _SilentServer(uvicorn.Server):
+    def install_signal_handlers(self) -> None:
+        return
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def _launch_browser(pw: object) -> Browser:
+    chromium = pw.chromium  # type: ignore[attr-defined]
+    for kwargs in (
+        {"channel": "chrome", "headless": True},
+        {"channel": "msedge", "headless": True},
+        {"headless": True},
+    ):
+        try:
+            return chromium.launch(**kwargs)  # type: ignore[no-any-return]
+        except Exception:
+            continue
+    raise RuntimeError("No Chrome/Edge/Chromium browser found")
+
+
+CONTRAST_JS = """
+() => {
+  function parseColor(str) {
+    const m = str.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?\\)/);
+    if (!m) return null;
+    return { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] };
+  }
+  function lum({ r, g, b }) {
+    const a = [r, g, b].map((v) => {
+      v /= 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    });
+    return a[0] * 0.2126 + a[1] * 0.7152 + a[2] * 0.0722;
+  }
+  function ratio(c1, c2) {
+    const l1 = lum(c1), l2 = lum(c2);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  }
+  function effectiveBg(el) {
+    let cur = el;
+    while (cur && cur.nodeType === 1) {
+      const bg = parseColor(getComputedStyle(cur).backgroundColor);
+      if (bg && bg.a > 0.1) return bg;
+      cur = cur.parentElement;
+    }
+    return { r: 255, g: 255, b: 255, a: 1 };
+  }
+  const issues = [];
+  let checked = 0;
+  for (const el of document.querySelectorAll('*')) {
+    if (el.offsetParent === null && el.tagName !== 'DIALOG') continue;
+    const style = getComputedStyle(el);
+    if (style.visibility === 'hidden' || style.display === 'none' || parseFloat(style.opacity) === 0) continue;
+    const directText = Array.from(el.childNodes)
+      .filter((n) => n.nodeType === 3 && n.textContent.trim().length > 0)
+      .map((n) => n.textContent.trim())
+      .join(' ');
+    if (!directText) continue;
+    if (el.classList.contains('sr-only') || el.classList.contains('skip-link')) continue;
+    const fg = parseColor(style.color);
+    const bg = effectiveBg(el);
+    if (!fg || !bg) continue;
+    checked++;
+    const cr = ratio(fg, bg);
+    const fontSize = parseFloat(style.fontSize);
+    const bold = parseInt(style.fontWeight, 10) >= 700;
+    const minReq = (fontSize >= 24 || (fontSize >= 18.66 && bold)) ? 3.0 : 4.5;
+    if (cr < minReq) {
+      issues.push({
+        tag: el.tagName,
+        cls: el.className,
+        text: directText.slice(0, 40),
+        ratio: Number(cr.toFixed(2)),
+        required: minReq,
+      });
+    }
+  }
+  return { checked, issues };
+}
+"""
+
+
+def _audit_page(page: Page, base_url: str) -> list[A11yCheck]:
+    checks: list[A11yCheck] = []
+
+    # Load fresh page first to test skip link from top of document
+    page.goto(base_url, wait_until="networkidle")
+
+    # Check 9: Skip link is first keyboard Tab stop and jumps focus into #main-workspace
+    page.keyboard.press("Tab")
+    first_focus = page.evaluate("() => document.activeElement?.className || ''")
+    page.keyboard.press("Enter")
+    after_skip = page.evaluate("() => document.activeElement?.id || ''")
+    checks.append(
+        A11yCheck(
+            "a11y_09_skip_link_targets_main",
+            "skip-link" in first_focus and after_skip == "main-workspace",
+            f"first_tab={first_focus!r} after_enter={after_skip!r}",
+        )
+    )
+
+    # Check 11: Real keyboard Tab focus produces a visible >= 2px :focus-visible outline
+    page.keyboard.press("Tab")
+    outline_info = page.evaluate(
+        """() => {
+          const el = document.activeElement;
+          const s = getComputedStyle(el);
+          return { id: el?.id || el?.tagName, style: s.outlineStyle, width: parseFloat(s.outlineWidth) || 0 };
+        }"""
+    )
+    checks.append(
+        A11yCheck(
+            "a11y_11_focus_visible_outline",
+            outline_info["style"] != "none" and outline_info["width"] >= 2.0,
+            f"outline={outline_info}",
+        )
+    )
+
+    page.locator("#btn-load-demo").click()
+    page.locator("#event-list .event-item").first.wait_for(state="visible")
+
+    # Check 8 (early, before any edit): Undo button disabled when 0 revisions
+    undo_disabled_before = page.evaluate(
+        "() => { const b = document.getElementById('btn-undo'); return { disabled: b.disabled, aria: b.getAttribute('aria-disabled') }; }"
+    )
+    checks.append(
+        A11yCheck(
+            "a11y_08_undo_disabled_when_empty",
+            bool(undo_disabled_before["disabled"]) and undo_disabled_before["aria"] == "true",
+            f"before_edit={undo_disabled_before}",
+        )
+    )
+
+    # Check 5: Shortcuts dialog restores focus to #btn-shortcuts-help on Escape
+    page.locator("#btn-shortcuts-help").focus()
+    page.locator("#btn-shortcuts-help").click()
+    page.locator("#shortcuts-dialog").wait_for(state="visible")
+    page.keyboard.press("Escape")
+    page.locator("#shortcuts-dialog").wait_for(state="hidden")
+    restored_shortcuts = page.evaluate("() => document.activeElement?.id || document.activeElement?.tagName")
+    checks.append(
+        A11yCheck(
+            "a11y_05_focus_restoration_shortcuts_dialog",
+            restored_shortcuts == "btn-shortcuts-help",
+            f"active_after_esc={restored_shortcuts!r} (want 'btn-shortcuts-help')",
+        )
+    )
+
+    # Check 6: Edit dialog restores focus to its opener .btn-edit-ev button on Close/Esc
+    first_edit_btn = page.locator("#event-list .btn-edit-ev").first
+    target_id = first_edit_btn.get_attribute("data-id")
+    first_edit_btn.focus()
+    first_edit_btn.click()
+    page.locator("#edit-dialog").wait_for(state="visible")
+    page.keyboard.press("Escape")
+    page.locator("#edit-dialog").wait_for(state="hidden")
+    restored_edit = page.evaluate(
+        "() => ({ cls: document.activeElement?.className || '', id: document.activeElement?.dataset?.id || '' })"
+    )
+    checks.append(
+        A11yCheck(
+            "a11y_06_focus_restoration_edit_dialog",
+            "btn-edit-ev" in restored_edit["cls"] and restored_edit["id"] == target_id,
+            f"active_after_esc={restored_edit} (want btn-edit-ev data-id={target_id})",
+        )
+    )
+
+    # Trigger active proposal with ĐỔI + GIỮ + Conflict alert
+    page.locator("#chat-textarea").fill(
+        "Minh: Chốt dời Ăn tối nhóm sản phẩm sang 20h30 tối thứ Sáu, đổi sang Quán Bếp Xanh nhé."
+    )
+    page.locator("#ref-date-input").fill("2026-12-15")
+    page.locator("#btn-analyze").click()
+    page.locator("#proposal-conflicts").wait_for(state="visible")
+
+    # Check 1: WCAG AA contrast on active proposal + conflict + tags
+    c1 = page.evaluate(CONTRAST_JS)
+    checks.append(
+        A11yCheck(
+            "a11y_01_wcag_aa_contrast_active_proposal",
+            len(c1["issues"]) == 0,
+            f"checked={c1['checked']} low_contrast={len(c1['issues'])} sample={c1['issues'][:3]}",
+        )
+    )
+
+    # Check 3: Every visible interactive control has an accessible name
+    unnamed = page.evaluate(
+        """() => {
+          const bad = [];
+          for (const el of document.querySelectorAll('button, a, input:not([type=hidden]), select, textarea, [role=button]')) {
+            if (el.offsetParent === null) continue;
+            const aria = (el.getAttribute('aria-label') || '').trim();
+            const labelled = el.getAttribute('aria-labelledby');
+            const labelFor = el.id ? document.querySelector(`label[for="${el.id}"]`) : null;
+            const parentLabel = el.closest('label');
+            const text = (el.textContent || '').trim();
+            if (!aria && !labelled && !(labelFor && labelFor.textContent.trim()) && !(parentLabel && parentLabel.textContent.trim()) && !text) {
+              bad.push({ tag: el.tagName, id: el.id, cls: el.className });
+            }
+          }
+          return bad;
+        }"""
+    )
+    checks.append(
+        A11yCheck(
+            "a11y_03_all_interactive_controls_named",
+            len(unnamed) == 0,
+            f"unnamed_count={len(unnamed)} items={unnamed[:3]}",
+        )
+    )
+
+    # Check 4: Touch targets >= 36px on buttons/inputs
+    small_targets = page.evaluate(
+        """() => {
+          const bad = [];
+          for (const el of document.querySelectorAll('button, [role=button]')) {
+            if (el.offsetParent === null) continue;
+            const r = el.getBoundingClientRect();
+            if (r.height < 36) {
+              bad.push({ id: el.id, text: (el.textContent || '').trim().slice(0, 30), h: Math.round(r.height) });
+            }
+          }
+          return bad;
+        }"""
+    )
+    checks.append(
+        A11yCheck(
+            "a11y_04_touch_targets_ge_36px",
+            len(small_targets) == 0,
+            f"small_count={len(small_targets)} items={small_targets[:3]}",
+        )
+    )
+
+    # Check 13: Unchecking all field checkboxes disables Apply button with aria-disabled="true"
+    cbs = page.locator(".approve-field-cb")
+    cb_count = cbs.count()
+    for i in range(cb_count):
+        cbs.nth(i).uncheck()
+    disabled_zero = page.evaluate(
+        "() => { const b = document.getElementById('btn-apply'); return { disabled: b.disabled, aria: b.getAttribute('aria-disabled'), text: b.textContent.trim() }; }"
+    )
+    for i in range(cb_count):
+        cbs.nth(i).check()
+    enabled_back = page.evaluate(
+        "() => { const b = document.getElementById('btn-apply'); return { disabled: b.disabled, aria: b.getAttribute('aria-disabled'), text: b.textContent.trim() }; }"
+    )
+    checks.append(
+        A11yCheck(
+            "a11y_13_apply_tracks_checked_fields",
+            cb_count >= 1
+            and bool(disabled_zero["disabled"])
+            and disabled_zero["aria"] == "true"
+            and (not bool(enabled_back["disabled"]))
+            and str(cb_count) in enabled_back["text"],
+            f"zero={disabled_zero} restored={enabled_back}",
+        )
+    )
+
+    # Check 12: Heading hierarchy & landmarks
+    structure = page.evaluate(
+        """() => {
+          const h1s = document.querySelectorAll('h1').length;
+          const main = document.querySelectorAll('main').length;
+          const header = document.querySelectorAll('header').length;
+          const lang = document.documentElement.lang;
+          const live = document.querySelectorAll('[aria-live]').length;
+          return { h1s, main, header, lang, live };
+        }"""
+    )
+    checks.append(
+        A11yCheck(
+            "a11y_12_landmarks_lang_live_regions",
+            structure["h1s"] == 1
+            and structure["main"] == 1
+            and structure["header"] == 1
+            and structure["lang"] == "vi"
+            and structure["live"] >= 3,
+            f"structure={structure}",
+        )
+    )
+
+    # Trigger 3-way merge panel so we can test Checks 2, 7, and 10 on open merge panel!
+    dinner_card = page.locator("#event-list .event-item", has_text="Ăn tối nhóm sản phẩm")
+    dinner_card.locator(".btn-edit-ev").click()
+    page.locator("#edit-dialog").wait_for(state="visible")
+    page.locator("#edit-notes").fill("Ghi chú audit A11y")
+    page.locator("#btn-save-manual-edit").click()
+    page.locator("#edit-dialog").wait_for(state="hidden")
+
+    page.locator("#btn-apply").click()
+    page.locator("#merge-panel").wait_for(state="visible")
+
+    # Check 2: Contrast inside 3-way merge table
+    c2 = page.evaluate(CONTRAST_JS)
+    checks.append(
+        A11yCheck(
+            "a11y_02_wcag_aa_contrast_3way_merge",
+            len(c2["issues"]) == 0,
+            f"checked={c2['checked']} low_contrast={len(c2['issues'])} sample={c2['issues'][:3]}",
+        )
+    )
+
+    # Check 10: Narrow-screen 360px and 375px zero horizontal overflow even with open merge table!
+    overflows: dict[str, int] = {}
+    for w in (360, 375):
+        page.set_viewport_size({"width": w, "height": 800})
+        page.wait_for_timeout(80)
+        overflows[str(w)] = int(
+            page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth")
+        )
+    page.set_viewport_size({"width": 1280, "height": 860})
+    checks.append(
+        A11yCheck(
+            "a11y_10_narrow_360px_375px_zero_overflow",
+            all(v <= 0 for v in overflows.values()),
+            f"overflow_px={overflows}",
+        )
+    )
+
+    # Check 7: Esc/Cancel inside merge panel restores focus to #btn-apply
+    page.locator("#btn-cancel-merge").click()
+    page.locator("#merge-panel").wait_for(state="hidden")
+    restored_merge = page.evaluate("() => document.activeElement?.id || document.activeElement?.tagName")
+    checks.append(
+        A11yCheck(
+            "a11y_07_focus_restoration_merge_cancel",
+            restored_merge == "btn-apply",
+            f"active_after_cancel={restored_merge!r} (want 'btn-apply')",
+        )
+    )
+
+    return checks
+
+
+def run_a11y_audit() -> dict[str, object]:
+    port = _free_port()
+    with tempfile.TemporaryDirectory() as tmp:
+        app = create_app(db_path=Path(tmp) / "a11y.db")
+        server = _SilentServer(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
+        thread = threading.Thread(target=server.run, daemon=True)
+        thread.start()
+        base_url = f"http://127.0.0.1:{port}"
+        deadline = time.time() + 10.0
+        while time.time() < deadline:
+            try:
+                if httpx.get(f"{base_url}/", timeout=2.0, trust_env=False).status_code == 200:
+                    break
+            except Exception:
+                time.sleep(0.05)
+        try:
+            pw = sync_playwright().start()
+            browser = _launch_browser(pw)
+            ctx = browser.new_context(viewport={"width": 1280, "height": 860})
+            pg = ctx.new_page()
+            pg.set_default_timeout(10000)
+            try:
+                checks = _audit_page(pg, base_url)
+            finally:
+                ctx.close()
+                browser.close()
+                pw.stop()
+        finally:
+            server.should_exit = True
+            thread.join(timeout=5.0)
+
+    passed = sum(1 for c in checks if c.passed)
+    failures = [
+        {"check_id": c.check_id, "detail": c.detail}
+        for c in checks
+        if not c.passed
+    ]
+    return {
+        "total": len(checks),
+        "passed": passed,
+        "failed": len(failures),
+        "failures": failures,
+        "checks": [{"check_id": c.check_id, "passed": c.passed, "detail": c.detail} for c in checks],
+    }
+
+
+if __name__ == "__main__":
+    report = run_a11y_audit()
+    print(json.dumps(report, indent=2, ensure_ascii=False))
+    out = Path("D:/temp/a11y_audit_last.json")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")

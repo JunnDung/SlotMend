@@ -5,6 +5,8 @@ const state = {
   searchQuery: "",
   currentProposal: null,
   lastAnalyzePayload: null,
+  lastShortcutsTrigger: null,
+  lastEditEventId: null,
 };
 
 const FIELD_LABELS = {
@@ -39,9 +41,19 @@ function escapeHtml(text) {
 
 function formatVnDateTime(iso) {
   if (!iso) return "";
+  const days = ["Chủ Nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"];
+  // Preserve the event's own wall-clock date/time from ISO-8601 (timezone-independent across OS locales)
+  const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+  if (m) {
+    const yyyy = Number(m[1]);
+    const mm = Number(m[2]);
+    const dd = Number(m[3]);
+    const utcDate = new Date(Date.UTC(yyyy, mm - 1, dd));
+    const wd = days[utcDate.getUTCDay()];
+    return `${wd}, ${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}`;
+  }
   const dt = new Date(iso);
   if (Number.isNaN(dt.getTime())) return iso;
-  const days = ["Chủ Nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"];
   const wd = days[dt.getDay()];
   const dd = String(dt.getDate()).padStart(2, "0");
   const mm = String(dt.getMonth() + 1).padStart(2, "0");
@@ -191,6 +203,15 @@ function renderEvents() {
 function renderRevisions() {
   const active = state.revisions.filter((r) => !r.undone && r.action !== "UNDO");
   $("revision-count").textContent = String(active.length);
+  const undoBtn = $("btn-undo");
+  if (undoBtn) {
+    const hasUndo = active.length > 0;
+    undoBtn.disabled = !hasUndo;
+    undoBtn.setAttribute("aria-disabled", hasUndo ? "false" : "true");
+    undoBtn.textContent = hasUndo
+      ? `Hoàn tác (${active.length}) (Alt+Z)`
+      : "Hoàn tác (Alt+Z)";
+  }
   const list = $("revision-list");
   if (!state.revisions.length) {
     list.innerHTML = `<li class="event-meta">Chưa có bản ghi sửa đổi.</li>`;
@@ -209,6 +230,7 @@ function renderRevisions() {
 function openEditModal(eventId) {
   const ev = state.events.find((e) => e.id === eventId);
   if (!ev) return;
+  state.lastEditEventId = ev.id;
   $("edit-event-id").value = ev.id;
   $("edit-event-version").value = String(ev.version);
   $("edit-summary").value = ev.summary;
@@ -216,6 +238,25 @@ function openEditModal(eventId) {
   $("edit-notes").value = ev.notes || "";
   $("edit-dialog").showModal();
   $("edit-notes").focus();
+}
+
+function syncApplyButtonState() {
+  const applyBtn = $("btn-apply");
+  if (!applyBtn) return;
+  const cbs = Array.from(document.querySelectorAll(".approve-field-cb"));
+  if (!cbs.length) {
+    applyBtn.disabled = false;
+    applyBtn.setAttribute("aria-disabled", "false");
+    applyBtn.textContent = "Duyệt & Lưu vào bản lịch (Alt+A)";
+    return;
+  }
+  const checkedCount = cbs.filter((cb) => cb.checked).length;
+  applyBtn.disabled = checkedCount === 0;
+  applyBtn.setAttribute("aria-disabled", checkedCount === 0 ? "true" : "false");
+  applyBtn.textContent =
+    checkedCount === 0
+      ? "Chọn ít nhất 1 trường để lưu"
+      : `Duyệt & Lưu (${checkedCount} thay đổi) (Alt+A)`;
 }
 
 function renderProposal(proposal) {
@@ -366,9 +407,14 @@ function renderProposal(proposal) {
       .join("");
   }
 
+  for (const cb of list.querySelectorAll(".approve-field-cb")) {
+    cb.addEventListener("change", syncApplyButtonState);
+  }
+
   const canApply =
     proposal.outcome === "PROPOSE_UPDATE" || proposal.outcome === "PROPOSE_CANCEL";
   $("proposal-actions").classList.toggle("hidden", !canApply);
+  syncApplyButtonState();
   $("proposal-title").focus();
 }
 
@@ -578,12 +624,22 @@ function wireEvents() {
     renderEvents();
   });
 
-  // Keyboard shortcuts help dialog
-  $("btn-shortcuts-help").addEventListener("click", () => {
+  // Keyboard shortcuts help dialog with deterministic focus restoration
+  function openShortcutsDialog(triggerEl) {
+    state.lastShortcutsTrigger = triggerEl || document.activeElement;
     $("shortcuts-dialog").showModal();
     $("btn-close-shortcuts").focus();
+  }
+  $("btn-shortcuts-help").addEventListener("click", () => {
+    openShortcutsDialog($("btn-shortcuts-help"));
   });
   $("btn-close-shortcuts").addEventListener("click", () => $("shortcuts-dialog").close());
+  $("shortcuts-dialog").addEventListener("close", () => {
+    if (state.lastShortcutsTrigger && typeof state.lastShortcutsTrigger.focus === "function") {
+      state.lastShortcutsTrigger.focus();
+    }
+    state.lastShortcutsTrigger = null;
+  });
 
   // Global daily-use keyboard shortcuts (Alt+A apply, Alt+Z undo, / search, ? help, Esc close)
   document.addEventListener("keydown", (e) => {
@@ -591,23 +647,25 @@ function wireEvents() {
     const inTextField = tag === "input" || tag === "textarea" || tag === "select";
 
     if (e.altKey && e.key.toLowerCase() === "a") {
-      if (!$("proposal-actions").classList.contains("hidden")) {
+      if (!$("proposal-actions").classList.contains("hidden") && !$("btn-apply").disabled) {
         e.preventDefault();
         applyCurrentProposal(false);
       }
     } else if (e.altKey && e.key.toLowerCase() === "z") {
-      e.preventDefault();
-      $("btn-undo").click();
+      if (!$("btn-undo").disabled) {
+        e.preventDefault();
+        $("btn-undo").click();
+      }
     } else if (!inTextField && e.key === "/") {
       e.preventDefault();
       $("event-search-input").focus();
     } else if (!inTextField && e.key === "?") {
       e.preventDefault();
-      $("shortcuts-dialog").showModal();
-      $("btn-close-shortcuts").focus();
+      openShortcutsDialog(document.activeElement);
     } else if (e.key === "Escape") {
       if (!$("merge-panel").classList.contains("hidden")) {
         $("merge-panel").classList.add("hidden");
+        $("btn-apply").focus();
       }
     }
   });
@@ -621,7 +679,10 @@ function wireEvents() {
 
   $("btn-apply").addEventListener("click", () => applyCurrentProposal(false));
   $("btn-confirm-merge").addEventListener("click", () => applyCurrentProposal(true));
-  $("btn-cancel-merge").addEventListener("click", () => $("merge-panel").classList.add("hidden"));
+  $("btn-cancel-merge").addEventListener("click", () => {
+    $("merge-panel").classList.add("hidden");
+    $("btn-apply").focus();
+  });
 
   $("btn-undo").addEventListener("click", async () => {
     try {
@@ -691,6 +752,14 @@ function wireEvents() {
   });
 
   $("btn-close-edit").addEventListener("click", () => $("edit-dialog").close());
+  $("edit-dialog").addEventListener("close", () => {
+    if (state.lastEditEventId) {
+      const btn = document.querySelector(`.btn-edit-ev[data-id="${CSS.escape(state.lastEditEventId)}"]`);
+      if (btn && typeof btn.focus === "function") {
+        btn.focus();
+      }
+    }
+  });
 
   $("caldav-form").addEventListener("submit", async (e) => {
     e.preventDefault();
