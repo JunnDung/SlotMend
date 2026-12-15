@@ -326,6 +326,18 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Độ chính xác phân loại (`outcome_accuracy`) / `outcome_macro_f1` | `0.875` / `0.920` | `0.708` / `0.625` | **`1.000` / `1.000` (`0.58 ms`/ca)** |
 | Tổng 6 bộ benchmark tiếng Việt (`dev` 30 + `eval` 30 + `v2` 18 + `v3` 24 + `v4` 24 + `v5` 24) | — | 138/150 | **`150/150` (100%, 0 hồi quy)** |
 
+## 27. Cải tiến hậu-1.0 #25 (`feat/multi-format-csv-json-vcard-codec`) — Nhập/xuất đa định dạng (`CSV` Excel UTF-8 BOM, `JSON` có phiên bản, `vCard .vcf` RFC 6350) & kiểm định khứ hồi
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_formats_benchmark` và `pytest tests/test_multi_format_codecs.py`.
+- **Kết quả đo trước → sau:**
+
+| Chỉ số | Trước (`b6051ff`) | Sau (`feat/multi-format-csv-json-vcard-codec`) |
+|---|---:|---:|
+| Ma trận khứ hồi & cô lập dòng lỗi (`CSV`, `JSON`, `vCard`, API) | Chỉ có `.ics` (`0/14` cho định dạng mới) | **`14/14 (100%, 83.7 ms)`**, 0 mất dấu tiếng Việt, 0 rơi dòng lỗi âm thầm |
+| Tương thích Excel tiếng Việt (UTF-8 BOM, tiêu đề tiếng Việt/Anh, trích dẫn RFC 4180) | Chưa có | **Đạt 100% + nhập lại cùng CSV idempotent (`unchanged=5`, `imported=0`)** |
+| Khứ hồi JSON bảo toàn đầy đủ (`RRULE`, `EXDATE`, nhắc tương đối & cố định) | Chưa có | **Đạt 100% (`5/5` sự kiện mẫu giữ nguyên toàn bộ trường)** |
+| vCard `.vcf` RFC 6350 (dòng gập, tiếng Việt, cô lập thẻ thiếu `FN`, 0 lộ PII trong log) | Chưa có | **Đạt 100% (`POST /api/contacts/parse-vcard` & `/export-vcard`)** |
+
 
 
 

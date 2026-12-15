@@ -278,6 +278,44 @@ class ExportResult(BaseModel):
     warning: str
 
 
+class MultiFormatExportResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    format: Literal["ics", "csv", "json", "vcf"]
+    content: str
+    filename: str
+    media_type: str
+    item_count: int
+    warning: str
+
+
+class VCardContact(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    uid: str = ""
+    full_name: str
+    organization: str = ""
+    phone: str = ""
+    email: str = ""
+    address: str = ""
+    note: str = ""
+
+
+class VCardParseResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    contacts: list[VCardContact] = Field(default_factory=list)
+    issues: list[ImportIssue] = Field(default_factory=list)
+    imported_count: int = 0
+    malformed_count: int = 0
+
+
+class VCardExportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    contacts: list[VCardContact] = Field(default_factory=list)
+
+
 class OcrExtractResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

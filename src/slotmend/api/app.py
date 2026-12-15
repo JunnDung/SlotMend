@@ -25,6 +25,12 @@ from slotmend.calendar_core.backup import (
     decrypt_backup_payload,
     encrypt_backup_payload,
 )
+from slotmend.calendar_core.formats import (
+    export_calendar_copy_by_format,
+    export_vcard_copy,
+    parse_calendar_file_bytes,
+    parse_vcard_bytes,
+)
 from slotmend.calendar_core.ics_codec import export_ics_copy, parse_ics_bytes
 from slotmend.calendar_core.store import CalendarStore
 from slotmend.contracts import (
@@ -46,6 +52,7 @@ from slotmend.contracts import (
     ExportResult,
     HealthResponse,
     ImportResult,
+    MultiFormatExportResult,
     OcrExtractResult,
     Proposal,
     RemoteDiffField,
@@ -58,6 +65,8 @@ from slotmend.contracts import (
     SnapshotValue,
     UndoRequest,
     UndoResult,
+    VCardExportRequest,
+    VCardParseResult,
 )
 from slotmend.demo_data import DEMO_CHAT_PRESETS, load_demo_ics_bytes
 from slotmend.detection.llm_provider import is_ollama_available
@@ -212,7 +221,11 @@ def create_app(
         default_timezone: str = "Asia/Ho_Chi_Minh",
     ) -> ImportResult:
         raw = await file.read()
-        events, issues = parse_ics_bytes(raw, default_timezone=default_timezone)
+        events, issues = parse_calendar_file_bytes(
+            raw,
+            filename=file.filename or "calendar.ics",
+            default_timezone=default_timezone,
+        )
         result = store.import_events(events, issues)
         logger.info(
             "calendar_import imported=%d updated=%d unchanged=%d unsupported=%d malformed=%d",
@@ -237,6 +250,29 @@ def create_app(
         events = store.list_events()
         res = export_ics_copy(events)
         logger.info("calendar_export count=%d", res.event_count)
+        return res
+
+    @app.get("/api/calendar/export-copy", response_model=MultiFormatExportResult)
+    def export_calendar_copy_fmt(fmt: str = "ics") -> MultiFormatExportResult:
+        selected = fmt.lower() if fmt.lower() in ("ics", "csv", "json") else "ics"
+        events = store.list_events()
+        res = export_calendar_copy_by_format(events, fmt=selected)
+        logger.info("calendar_export_copy format=%s count=%d", selected, res.item_count)
+        return res
+
+    @app.post("/api/contacts/parse-vcard", response_model=VCardParseResult)
+    async def parse_vcard_contacts(
+        file: Annotated[UploadFile, File(...)],
+    ) -> VCardParseResult:
+        raw = await file.read()
+        res = parse_vcard_bytes(raw)
+        logger.info("vcard_parse imported=%d malformed=%d", res.imported_count, res.malformed_count)
+        return res
+
+    @app.post("/api/contacts/export-vcard", response_model=MultiFormatExportResult)
+    def export_vcard_contacts(req: VCardExportRequest) -> MultiFormatExportResult:
+        res = export_vcard_copy(req.contacts)
+        logger.info("vcard_export count=%d", res.item_count)
         return res
 
     @app.delete("/api/calendar/wipe")

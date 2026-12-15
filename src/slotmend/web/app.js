@@ -746,8 +746,9 @@ function wireEvents() {
 
   $("btn-export-ics").addEventListener("click", async () => {
     try {
-      const res = await apiJson("/api/calendar/export");
-      const blob = new Blob([res.ics_content], { type: "text/calendar;charset=utf-8" });
+      const fmt = $("export-format-select")?.value || "ics";
+      const res = await apiJson(`/api/calendar/export-copy?fmt=${encodeURIComponent(fmt)}`);
+      const blob = new Blob([res.content], { type: res.media_type });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
