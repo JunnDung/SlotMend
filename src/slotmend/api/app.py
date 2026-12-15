@@ -8,8 +8,10 @@ import sys
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
@@ -28,6 +30,8 @@ from slotmend.contracts import (
     CalDavPushRequest,
     CalDavPushResult,
     CalendarEvent,
+    CheckRemindersRequest,
+    CheckRemindersResult,
     EngineMode,
     EventManualUpdateRequest,
     ExportResult,
@@ -41,6 +45,7 @@ from slotmend.contracts import (
     RemotePushPreviewRequest,
     RemotePushRequest,
     RevisionRecord,
+    ScheduledReminder,
     SnapshotValue,
     UndoRequest,
     UndoResult,
@@ -55,6 +60,7 @@ from slotmend.integrations.providers import (
     push_remote_event,
 )
 from slotmend.ocr.vision_ocr import extract_chat_from_image, is_vision_ocr_available
+from slotmend.reminders.scheduler import compute_upcoming_reminders, notify_windows_toast
 
 logger = logging.getLogger("slotmend.api")
 
@@ -459,6 +465,80 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             event_id=req.event_id,
             new_etag=out.new_etag,
             message=out.message,
+        )
+
+    @app.get("/api/reminders/upcoming", response_model=list[ScheduledReminder])
+    def list_upcoming_reminders(
+        within_minutes: int = 1440,
+        now_iso: str | None = None,
+    ) -> list[ScheduledReminder]:
+        now = (
+            datetime.fromisoformat(now_iso)
+            if now_iso
+            else datetime.now(ZoneInfo("Asia/Ho_Chi_Minh"))
+        )
+        fired = store.get_fired_reminder_keys()
+        return compute_upcoming_reminders(
+            store.list_events(),
+            now,
+            window_minutes=max(0, min(within_minutes, 43200)),
+            lookback_minutes=5,
+            fired_keys=fired,
+        )
+
+    @app.post("/api/reminders/check-due", response_model=CheckRemindersResult)
+    def check_due_reminders(req: CheckRemindersRequest) -> CheckRemindersResult:
+        try:
+            now = (
+                datetime.fromisoformat(req.now_iso)
+                if req.now_iso
+                else datetime.now(ZoneInfo("Asia/Ho_Chi_Minh"))
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400, detail="now_iso không đúng định dạng ISO-8601."
+            ) from exc
+
+        fired = store.get_fired_reminder_keys()
+        due_all = compute_upcoming_reminders(
+            store.list_events(),
+            now,
+            window_minutes=0,
+            lookback_minutes=max(0, min(req.lookback_minutes, 120)),
+            fired_keys=fired,
+        )
+        newly_due: list[ScheduledReminder] = []
+        suppressed = 0
+        dispatched = 0
+        for rem in due_all:
+            if rem.already_fired:
+                suppressed += 1
+                continue
+            inserted = store.mark_reminder_fired(rem.reminder_key, rem.event_id)
+            if not inserted:
+                suppressed += 1
+                continue
+            if req.dispatch_system_notification:
+                body = f"Sắp diễn ra trong {rem.offset_minutes} phút" + (
+                    f" · {rem.location}" if rem.location else ""
+                )
+                if notify_windows_toast(f"SlotMend: {rem.summary}", body):
+                    dispatched += 1
+            else:
+                dispatched += 1
+            newly_due.append(rem.model_copy(update={"already_fired": True}))
+
+        logger.info(
+            "reminders_check due=%d suppressed=%d dispatched=%d",
+            len(newly_due),
+            suppressed,
+            dispatched,
+        )
+        return CheckRemindersResult(
+            checked_at=now.isoformat(),
+            due_reminders=newly_due,
+            dispatched_count=dispatched,
+            suppressed_duplicate_count=suppressed,
         )
 
     return app

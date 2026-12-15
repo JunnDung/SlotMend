@@ -1,0 +1,294 @@
+"""Timing accuracy, deduplication, and wall-clock jitter benchmark for local reminders."""
+
+from __future__ import annotations
+
+import json
+import threading
+from datetime import datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from slotmend.contracts import CalendarEvent, EventStatus, FixedReminder, ScheduledReminder
+from slotmend.reminders.scheduler import LocalReminderWorker, compute_upcoming_reminders
+
+
+def _ev(
+    uid: str,
+    summary: str,
+    start_at: str,
+    end_at: str,
+    *,
+    tz: str = "Asia/Ho_Chi_Minh",
+    rel_min: int | None = None,
+    fixed: list[FixedReminder] | None = None,
+    status: EventStatus = EventStatus.CONFIRMED,
+    is_recurring: bool = False,
+    rrule: str | None = None,
+    exdates: list[str] | None = None,
+    parent_uid: str | None = None,
+    recurrence_id: str | None = None,
+) -> CalendarEvent:
+    return CalendarEvent(
+        id=f"id-{uid}",
+        uid=uid,
+        summary=summary,
+        start_at=start_at,
+        end_at=end_at,
+        timezone=tz,
+        status=status,
+        relative_reminder_minutes=rel_min,
+        fixed_reminders=fixed or [],
+        is_recurring=is_recurring,
+        rrule=rrule,
+        exdates=exdates or [],
+        parent_uid=parent_uid,
+        recurrence_id=recurrence_id,
+    )
+
+
+def run_reminder_benchmark() -> dict[str, object]:
+    results: list[dict[str, object]] = []
+
+    def record(cid: str, ok: bool, detail: str) -> None:
+        results.append({"case_id": cid, "passed": ok, "detail": detail})
+
+    # 1. Exact relative reminder fire time (30m before 19:00 -> 18:30)
+    ev1 = _ev("e1", "Ăn tối", "2026-04-10T19:00:00+07:00", "2026-04-10T21:00:00+07:00", rel_min=30)
+    now1 = datetime.fromisoformat("2026-04-10T18:30:00+07:00")
+    r1 = compute_upcoming_reminders([ev1], now1, window_minutes=0, lookback_minutes=1)
+    record(
+        "rem_01_exact_relative_30m",
+        len(r1) == 1 and r1[0].fire_at == "2026-04-10T18:30:00+07:00" and r1[0].seconds_until_fire == 0,
+        f"count={len(r1)} fire={r1[0].fire_at if r1 else None}",
+    )
+
+    # 2. Not yet due (18:29 -> window_minutes=0 must NOT fire)
+    now2 = datetime.fromisoformat("2026-04-10T18:29:00+07:00")
+    r2 = compute_upcoming_reminders([ev1], now2, window_minutes=0, lookback_minutes=1)
+    record("rem_02_not_premature_1m_early", len(r2) == 0, f"count={len(r2)}")
+
+    # 3. Rescheduling event shifts relative reminder fire time automatically (19:00 -> 20:00 => fire 19:30)
+    ev1_moved = ev1.model_copy(
+        update={"start_at": "2026-04-10T20:00:00+07:00", "end_at": "2026-04-10T22:00:00+07:00"}
+    )
+    r3_old = compute_upcoming_reminders([ev1_moved], now1, window_minutes=0, lookback_minutes=5)
+    r3_new = compute_upcoming_reminders(
+        [ev1_moved], datetime.fromisoformat("2026-04-10T19:30:00+07:00"), window_minutes=0, lookback_minutes=1
+    )
+    record(
+        "rem_03_reschedule_updates_fire_time",
+        len(r3_old) == 0 and len(r3_new) == 1 and r3_new[0].fire_at == "2026-04-10T19:30:00+07:00",
+        f"old={len(r3_old)} new={len(r3_new)}",
+    )
+
+    # 4. Cancelled event suppresses reminder completely
+    ev_cancel = ev1.model_copy(update={"status": EventStatus.CANCELLED})
+    r4 = compute_upcoming_reminders([ev_cancel], now1, window_minutes=60, lookback_minutes=5)
+    record("rem_04_cancelled_suppressed", len(r4) == 0, f"count={len(r4)}")
+
+    # 5. Fixed VALARM duration (-PT15M) evaluated read-only
+    ev_fix = _ev(
+        "e5",
+        "Họp đối tác",
+        "2026-04-10T10:00:00+07:00",
+        "2026-04-10T11:00:00+07:00",
+        fixed=[FixedReminder(trigger="-PT15M", description="Nhắc cố định")],
+    )
+    r5 = compute_upcoming_reminders(
+        [ev_fix], datetime.fromisoformat("2026-04-10T09:45:00+07:00"), window_minutes=0, lookback_minutes=1
+    )
+    record(
+        "rem_05_fixed_valarm_duration",
+        len(r5) == 1 and r5[0].kind == "FIXED" and r5[0].offset_minutes == 15,
+        f"count={len(r5)} kind={r5[0].kind if r5 else None}",
+    )
+
+    # 6. Fixed VALARM absolute UTC trigger evaluated cleanly
+    ev_abs = _ev(
+        "e6",
+        "Chuyến bay",
+        "2026-04-10T15:00:00+07:00",
+        "2026-04-10T17:00:00+07:00",
+        fixed=[FixedReminder(trigger="20260410T060000Z", description="Ra sân bay")],
+    )
+    r6 = compute_upcoming_reminders(
+        [ev_abs], datetime.fromisoformat("2026-04-10T13:00:00+07:00"), window_minutes=0, lookback_minutes=1
+    )
+    record(
+        "rem_06_fixed_valarm_absolute_utc",
+        len(r6) == 1 and r6[0].fire_at == "2026-04-10T13:00:00+07:00",
+        f"count={len(r6)} fire={r6[0].fire_at if r6 else None}",
+    )
+
+    # 7. Recurring RRULE fires on Week +3 occurrence
+    ev_rr = _ev(
+        "rr1",
+        "Standup Tuần",
+        "2026-04-01T09:00:00+07:00",
+        "2026-04-01T09:30:00+07:00",
+        rel_min=15,
+        is_recurring=True,
+        rrule="FREQ=WEEKLY;BYDAY=WE",
+        exdates=["2026-04-15T09:00:00+07:00"],
+    )
+    r7 = compute_upcoming_reminders(
+        [ev_rr], datetime.fromisoformat("2026-04-22T08:45:00+07:00"), window_minutes=0, lookback_minutes=1
+    )
+    record(
+        "rem_07_rrule_future_occurrence_fires",
+        len(r7) == 1 and r7[0].event_start_at == "2026-04-22T09:00:00+07:00",
+        f"count={len(r7)}",
+    )
+
+    # 8. EXDATE excluded occurrence does NOT fire reminder
+    r8 = compute_upcoming_reminders(
+        [ev_rr], datetime.fromisoformat("2026-04-15T08:45:00+07:00"), window_minutes=0, lookback_minutes=1
+    )
+    record("rem_08_exdate_suppresses_reminder", len(r8) == 0, f"count={len(r8)}")
+
+    # 9. RECURRENCE-ID moved occurrence suppresses old fire time and fires at new time
+    ev_override = _ev(
+        "rr1#rec=2026-04-08T09:00:00+07:00",
+        "Standup Tuần (Dời)",
+        "2026-04-08T11:00:00+07:00",
+        "2026-04-08T11:30:00+07:00",
+        rel_min=15,
+        parent_uid="rr1",
+        recurrence_id="2026-04-08T09:00:00+07:00",
+    )
+    r9_old = compute_upcoming_reminders(
+        [ev_rr, ev_override],
+        datetime.fromisoformat("2026-04-08T08:45:00+07:00"),
+        window_minutes=0,
+        lookback_minutes=1,
+    )
+    r9_new = compute_upcoming_reminders(
+        [ev_rr, ev_override],
+        datetime.fromisoformat("2026-04-08T10:45:00+07:00"),
+        window_minutes=0,
+        lookback_minutes=1,
+    )
+    record(
+        "rem_09_recurrence_id_shifts_reminder",
+        len(r9_old) == 0 and len(r9_new) == 1 and r9_new[0].fire_at == "2026-04-08T10:45:00+07:00",
+        f"old={len(r9_old)} new={len(r9_new)}",
+    )
+
+    # 10. DST spring-forward accuracy (America/New_York weekly 09:00 -> fires 08:30 EDT after DST)
+    ev_ny = _ev(
+        "ny1",
+        "NY Sync",
+        "2026-03-02T09:00:00-05:00",
+        "2026-03-02T10:00:00-05:00",
+        tz="America/New_York",
+        rel_min=30,
+        is_recurring=True,
+        rrule="FREQ=WEEKLY;BYDAY=MO",
+    )
+    r10 = compute_upcoming_reminders(
+        [ev_ny], datetime.fromisoformat("2026-03-16T08:30:00-04:00"), window_minutes=0, lookback_minutes=1
+    )
+    record(
+        "rem_10_dst_spring_forward_wall_clock",
+        len(r10) == 1 and r10[0].fire_at == "2026-03-16T08:30:00-04:00",
+        f"count={len(r10)} fire={r10[0].fire_at if r10 else None}",
+    )
+
+    # 11. Deduplication: fired_keys marks already_fired=True and worker never double-notifies
+    fired_events: list[ScheduledReminder] = []
+    worker = LocalReminderWorker(
+        events_provider=lambda: [ev1],
+        notifier=fired_events.append,
+        clock=lambda: now1,
+    )
+    d1 = worker.tick()
+    d2 = worker.tick()
+    record(
+        "rem_11_worker_zero_duplicate_fires",
+        len(d1) == 1 and len(d2) == 0 and len(fired_events) == 1,
+        f"tick1={len(d1)} tick2={len(d2)} total={len(fired_events)}",
+    )
+
+    # 12. Sorting order by earliest fire_at across multiple events
+    ev_late = _ev("el", "Tối muộn", "2026-04-10T22:00:00+07:00", "2026-04-10T23:00:00+07:00", rel_min=30)
+    ev_early = _ev("ee", "Sáng sớm", "2026-04-10T08:00:00+07:00", "2026-04-10T09:00:00+07:00", rel_min=15)
+    r12 = compute_upcoming_reminders(
+        [ev_late, ev_early], datetime.fromisoformat("2026-04-10T07:00:00+07:00"), window_minutes=1440
+    )
+    record(
+        "rem_12_sorted_chronologically",
+        len(r12) == 2 and r12[0].event_uid == "ee" and r12[1].event_uid == "el",
+        f"order={[r.event_uid for r in r12]}",
+    )
+
+    # 13. Long-lead reminder (-P1D = 1440m) caught cleanly
+    ev_1d = _ev(
+        "e1d",
+        "Hạn nộp hồ sơ",
+        "2026-04-12T09:00:00+07:00",
+        "2026-04-12T10:00:00+07:00",
+        fixed=[FixedReminder(trigger="-P1D", description="Trước 1 ngày")],
+    )
+    r13 = compute_upcoming_reminders(
+        [ev_1d], datetime.fromisoformat("2026-04-11T09:00:00+07:00"), window_minutes=0, lookback_minutes=1
+    )
+    record("rem_13_long_lead_1day_trigger", len(r13) == 1 and r13[0].offset_minutes == 1440, f"count={len(r13)}")
+
+    # 14. Live wall-clock worker timing accuracy (target fire 150ms ahead, 10ms poll)
+    tz_vn = ZoneInfo("Asia/Ho_Chi_Minh")
+    now_real = datetime.now(tz_vn)
+    target_fire = now_real + timedelta(milliseconds=150)
+    live_ev = _ev(
+        "live-1",
+        "Live Timing Test",
+        (target_fire + timedelta(minutes=10)).isoformat(),
+        (target_fire + timedelta(minutes=40)).isoformat(),
+        rel_min=10,
+    )
+    fired_at_holder: list[datetime] = []
+    done_evt = threading.Event()
+
+    def _on_live_fire(_rem: ScheduledReminder) -> None:
+        fired_at_holder.append(datetime.now(tz_vn))
+        done_evt.set()
+
+    live_worker = LocalReminderWorker(
+        events_provider=lambda: [live_ev],
+        notifier=_on_live_fire,
+        poll_interval_seconds=0.01,
+        lookback_minutes=1,
+    )
+    live_worker.start()
+    try:
+        fired_ok = done_evt.wait(timeout=2.0)
+    finally:
+        live_worker.stop()
+
+    jitter_ms = (
+        round((fired_at_holder[0] - target_fire).total_seconds() * 1000.0, 2)
+        if fired_at_holder
+        else -1.0
+    )
+    record(
+        "rem_14_live_wallclock_jitter_under_150ms",
+        fired_ok and 0.0 <= jitter_ms < 150.0,
+        f"fired={fired_ok} jitter_ms={jitter_ms}",
+    )
+
+    passed = sum(1 for r in results if r["passed"])
+    failures = [r for r in results if not r["passed"]]
+    return {
+        "total": len(results),
+        "passed": passed,
+        "failed": len(failures),
+        "live_jitter_ms": jitter_ms,
+        "failures": failures,
+    }
+
+
+if __name__ == "__main__":
+    report = run_reminder_benchmark()
+    print(json.dumps(report, indent=2, ensure_ascii=False))
+    out = Path("D:/temp/reminder_bench_last.json")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
