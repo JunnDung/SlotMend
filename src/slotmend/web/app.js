@@ -129,6 +129,9 @@ function renderEvents() {
       if (ev.is_recurring) {
         tags.push(`<span class="tag tag-recurring">Lặp lại · Chỉ đọc</span>`);
       }
+      if (ev.recurrence_id) {
+        tags.push(`<span class="tag tag-reminder">Ngoại lệ 1 buổi (RECURRENCE-ID)</span>`);
+      }
       if (ev.status === "CANCELLED") {
         tags.push(`<span class="tag tag-cancelled">Đã hủy</span>`);
       }
@@ -239,7 +242,7 @@ function renderProposal(proposal) {
     clarBox.classList.add("hidden");
   }
 
-  // Candidate picker when ambiguous
+  // Candidate picker when ambiguous, OR opt-in single-occurrence detach when recurring
   const candWrap = $("candidate-picker");
   const candList = $("candidate-list");
   if (
@@ -264,6 +267,22 @@ function renderProposal(proposal) {
         }
       });
     }
+  } else if (
+    proposal.outcome === "NEEDS_CLARIFICATION" &&
+    proposal.clarification_reasons.includes("RECURRING_UNSUPPORTED") &&
+    proposal.target_event_id
+  ) {
+    candWrap.classList.remove("hidden");
+    candList.innerHTML = `<button type="button" id="btn-detach-recurring" class="btn btn-secondary">Tách ngoại lệ 1 buổi (RECURRENCE-ID · giữ nguyên chuỗi lặp gốc)</button>`;
+    $("btn-detach-recurring").addEventListener("click", () => {
+      if (state.lastAnalyzePayload) {
+        runAnalyze({
+          ...state.lastAnalyzePayload,
+          target_event_id: proposal.target_event_id,
+          detach_recurring_occurrence: true,
+        });
+      }
+    });
   } else {
     candWrap.classList.add("hidden");
   }

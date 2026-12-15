@@ -335,7 +335,9 @@ def export_ics_copy(events: list[CalendarEvent]) -> ExportResult:
 
     for ev in events:
         vevent = Event()
-        vevent.add("uid", ev.uid)
+        vevent.add("uid", ev.parent_uid or ev.uid)
+        if ev.recurrence_id:
+            vevent.add("recurrence-id", datetime.fromisoformat(ev.recurrence_id))
         vevent.add("summary", ev.summary)
         vevent.add("dtstart", datetime.fromisoformat(ev.start_at))
         vevent.add("dtend", datetime.fromisoformat(ev.end_at))
