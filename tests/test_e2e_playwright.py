@@ -1856,15 +1856,20 @@ def test_e2e_manual_create_event_full_edit_and_undo_ui(
     page.locator("#btn-save-manual-edit").click()
     page.locator("#edit-dialog").wait_for(state="hidden")
     page.wait_for_function(
-        "() => (document.getElementById('event-list').textContent || '').includes('09:00')"
+        "() => Array.from(document.querySelectorAll('#event-list .event-item')).some("
+        "el => (el.textContent || '').includes('Khám tổng quát E2E') && (el.textContent || '').includes('-60p'))"
     )
-    assert "60" in (ev_card.text_content() or "")
+    updated_txt = ev_card.text_content() or ""
+    assert "09:00" in updated_txt and "-60p" in updated_txt
 
     # 3. LIFO Undo #1 reverts the full edit back to 08:30 / 45m
     page.locator("#btn-undo").click()
     page.wait_for_function(
-        "() => (document.getElementById('event-list').textContent || '').includes('08:30')"
+        "() => Array.from(document.querySelectorAll('#event-list .event-item')).some("
+        "el => (el.textContent || '').includes('Khám tổng quát E2E') && (el.textContent || '').includes('-45p'))"
     )
+    reverted_txt = ev_card.text_content() or ""
+    assert "08:30" in reverted_txt and "-45p" in reverted_txt
 
     # 4. LIFO Undo #2 deletes the manually created event cleanly
     page.locator("#btn-undo").click()
