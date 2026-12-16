@@ -25,6 +25,7 @@ class FieldKind(StrEnum):
 
 
 class ProposalOutcome(StrEnum):
+    PROPOSE_CREATE = "PROPOSE_CREATE"
     PROPOSE_UPDATE = "PROPOSE_UPDATE"
     PROPOSE_CANCEL = "PROPOSE_CANCEL"
     NO_CHANGE = "NO_CHANGE"
@@ -270,6 +271,7 @@ class AnalyzeChatRequest(BaseModel):
     engine_mode: Literal["rules", "ollama"] = "rules"
     target_event_id: str | None = None
     detach_recurring_occurrence: bool = False
+    allow_create_new: bool = False
 
 
 class Proposal(BaseModel):
@@ -876,6 +878,82 @@ class StorageRecoveryResult(BaseModel):
     links_restored: int = 0
     fired_reminders_restored: int = 0
     integrity_healthy: bool = False
+    message: str = ""
+
+
+class ChatWatcherConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    watch_clipboard: bool = True
+    watch_file_path: str | None = None
+    auto_create_new: bool = True
+    auto_apply: bool = False
+    auto_apply_cancel: bool = False
+    reference_date: str | None = None
+    timezone: str = "Asia/Ho_Chi_Minh"
+    poll_interval_seconds: float = Field(default=1.5, ge=0.5, le=30.0)
+
+
+class ChatWatchActivityItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    activity_id: str
+    detected_at: str
+    source: Literal["clipboard", "file", "image", "manual_stream"]
+    preview: str
+    outcome: str
+    action_taken: Literal[
+        "AUTO_CREATED",
+        "AUTO_UPDATED",
+        "AUTO_CANCELLED",
+        "NEEDS_REVIEW",
+        "SKIPPED_NO_CHANGE",
+        "ALREADY_APPLIED",
+    ]
+    proposal_id: str | None = None
+    event_id: str | None = None
+    revision_id: str | None = None
+    target_summary: str | None = None
+    message: str
+    undone: bool = False
+
+
+class ChatWatcherStatus(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    running: bool
+    config: ChatWatcherConfig
+    items_processed: int = 0
+    auto_applied_count: int = 0
+    pending_review_count: int = 0
+    last_checked_at: str | None = None
+    last_error: str | None = None
+    activity_seq: int = 0
+    recent_activities: list[ChatWatchActivityItem] = Field(default_factory=list)
+
+
+class ChatIngestRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    chat_text: str = Field(min_length=1)
+    source: Literal["clipboard", "file", "image", "manual_stream"] = "manual_stream"
+    reference_date: str | None = None
+    timezone: str | None = None
+    engine_mode: Literal["rules", "ollama"] = "rules"
+    allow_create_new: bool = True
+    auto_apply: bool = False
+    auto_apply_cancel: bool = False
+
+
+class ChatIngestResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    is_multi_event: bool = False
+    auto_applied_count: int = 0
+    pending_review_count: int = 0
+    proposals: list[Proposal] = Field(default_factory=list)
+    activities: list[ChatWatchActivityItem] = Field(default_factory=list)
     message: str = ""
 
 

@@ -110,11 +110,11 @@ def analyze_multi_event_chat(
     Falls back seamlessly to single-event `analyze_chat_against_calendar` when 0 or 1 actionable
     event is detected, or when `target_event_id` is explicitly provided.
     """
-    if request.target_event_id or len(events) < 2:
+    if request.target_event_id or (len(events) < 2 and not request.allow_create_new):
         single = analyze_chat_against_calendar(request, events)
         return MultiEventAnalysisResult(
             is_multi_event=False,
-            event_count=1 if single.target_event_id else 0,
+            event_count=1 if (single.target_event_id or single.outcome == ProposalOutcome.PROPOSE_CREATE) else 0,
             proposals=[single],
             message="Phân tích đơn sự kiện.",
         )
@@ -160,10 +160,48 @@ def analyze_multi_event_chat(
     ]
 
     if len(actionable_ids) < 2 or (saw_ambiguous_clause and len(actionable_ids) < 2):
+        # When allow_create_new=True, also support numbered multi-item lists ("1) ... 2) ...") creating/updating 2+ events
+        if request.allow_create_new:
+            raw_clauses: list[str] = []
+            for turn in turns:
+                pfx = f"{turn.speaker}: " if turn.speaker else ""
+                for cl in _split_turn_into_clauses(turn.text):
+                    if _has_actionable_calendar_signal(cl):
+                        raw_clauses.append(f"{pfx}{cl}")
+            if len(raw_clauses) >= 2 and any(
+                re.search(r"(?:^|\s)[1-9][.)]\s+", t.text) for t in turns
+            ):
+                created_or_updated: list[Proposal] = []
+                for seg_text in raw_clauses:
+                    sub_req = AnalyzeChatRequest(
+                        chat_text=seg_text,
+                        reference_date=request.reference_date,
+                        timezone=request.timezone,
+                        engine_mode=request.engine_mode,
+                        detach_recurring_occurrence=request.detach_recurring_occurrence,
+                        allow_create_new=True,
+                    )
+                    sub_prop = analyze_chat_against_calendar(sub_req, events)
+                    if sub_prop.outcome in (
+                        ProposalOutcome.PROPOSE_CREATE,
+                        ProposalOutcome.PROPOSE_UPDATE,
+                        ProposalOutcome.PROPOSE_CANCEL,
+                    ):
+                        created_or_updated.append(sub_prop)
+                if len(created_or_updated) >= 2:
+                    return MultiEventAnalysisResult(
+                        is_multi_event=True,
+                        event_count=len(created_or_updated),
+                        proposals=created_or_updated,
+                        message=(
+                            f"Đã tách hội thoại thành {len(created_or_updated)} đề xuất độc lập "
+                            "(tạo mới / cập nhật từng cuộc hẹn)."
+                        ),
+                    )
         single = analyze_chat_against_calendar(request, events)
         return MultiEventAnalysisResult(
             is_multi_event=False,
-            event_count=1 if single.target_event_id else 0,
+            event_count=1 if (single.target_event_id or single.outcome == ProposalOutcome.PROPOSE_CREATE) else 0,
             proposals=[single],
             message="Phát hiện một cuộc hẹn đích trong hội thoại.",
         )
@@ -179,6 +217,7 @@ def analyze_multi_event_chat(
             engine_mode=request.engine_mode,
             target_event_id=eid,
             detach_recurring_occurrence=request.detach_recurring_occurrence,
+            allow_create_new=request.allow_create_new,
         )
         prop = analyze_chat_against_calendar(sub_req, events)
         if (

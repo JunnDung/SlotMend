@@ -6,6 +6,11 @@ const state = {
   presets: [],
   searchQuery: "",
   activeFilter: "all",
+  calendarView: "list",
+  recentHighlightIds: new Set(),
+  watcherStatus: null,
+  watcherPollTimer: null,
+  lastWatcherSeq: -1,
   currentProposal: null,
   batchProposals: [],
   activeBatchIndex: 0,
@@ -32,10 +37,27 @@ const FIELD_LABELS = {
 };
 
 const OUTCOME_META = {
+  PROPOSE_CREATE: { label: "Tạo lịch mới", cls: "pill-create" },
   PROPOSE_UPDATE: { label: "Đề xuất cập nhật", cls: "pill-change" },
   PROPOSE_CANCEL: { label: "Đề xuất hủy lịch", cls: "pill-cancel" },
   NO_CHANGE: { label: "Không đổi", cls: "pill-keep" },
   NEEDS_CLARIFICATION: { label: "Cần hỏi lại", cls: "pill-ask" },
+};
+
+const ACTIVITY_ACTION_META = {
+  AUTO_CREATED: { label: "TỰ TẠO LỊCH", cls: "pill-create" },
+  AUTO_UPDATED: { label: "TỰ CẬP NHẬT", cls: "pill-change" },
+  AUTO_CANCELLED: { label: "TỰ HỦY", cls: "pill-cancel" },
+  NEEDS_REVIEW: { label: "CHỜ DUYỆT", cls: "pill-ask" },
+  SKIPPED_NO_CHANGE: { label: "KHÔNG ĐỔI", cls: "pill-keep" },
+  ALREADY_APPLIED: { label: "ĐÃ ÁP DỤNG", cls: "pill-keep" },
+};
+
+const WATCHER_SOURCE_LABELS = {
+  clipboard: "Clipboard",
+  file: "Tệp chat",
+  image: "Ảnh OCR",
+  manual_stream: "Khung chat",
 };
 
 const THEME_STORAGE_KEY = "slotmend_theme";
@@ -345,43 +367,80 @@ function renderEvents() {
     return;
   }
 
-  list.innerHTML = visible
-    .map((ev) => {
-      const tags = [];
-      if (ev.is_recurring) {
-        tags.push(`<span class="tag tag-recurring">Lặp lại · Chỉ đọc</span>`);
-      }
-      if (ev.recurrence_id) {
-        tags.push(`<span class="tag tag-reminder">Ngoại lệ 1 buổi (RECURRENCE-ID)</span>`);
-      }
-      if (ev.status === "CANCELLED") {
-        tags.push(`<span class="tag tag-cancelled">Đã hủy</span>`);
-      }
-      if (ev.relative_reminder_minutes !== null && ev.relative_reminder_minutes !== undefined) {
-        tags.push(`<span class="tag tag-reminder">Nhắc tương đối: -${ev.relative_reminder_minutes}p</span>`);
-      }
-      if (ev.fixed_reminders && ev.fixed_reminders.length > 0) {
-        tags.push(`<span class="tag tag-fixed-reminder">${ev.fixed_reminders.length} nhắc cố định (giữ nguyên)</span>`);
-      }
-      const editBtn = ev.is_recurring
-        ? ""
-        : `<div class="event-actions"><button type="button" class="btn btn-secondary btn-small btn-edit-ev" data-id="${escapeHtml(ev.id)}" aria-label="Sửa cuộc hẹn ${escapeHtml(ev.summary)}">Sửa</button><button type="button" class="btn btn-secondary btn-small btn-itip-ev" data-id="${escapeHtml(ev.id)}" aria-label="Xuất tệp cập nhật iTIP RFC 5546 cho ${escapeHtml(ev.summary)}">iTIP</button></div>`;
-      return `
-        <li class="event-item ${ev.status === "CANCELLED" ? "is-cancelled" : ""}" data-uid="${escapeHtml(ev.uid)}">
-          <div class="event-top">
-            <div>
-              <div class="event-title">${escapeHtml(ev.summary)}</div>
-              <div class="event-meta">${escapeHtml(formatVnDateTime(ev.start_at))}</div>
-              ${ev.location ? `<div class="event-meta">Địa điểm: ${escapeHtml(ev.location)}</div>` : ""}
-              ${ev.notes ? `<div class="event-meta">Ghi chú: ${escapeHtml(ev.notes)}</div>` : ""}
-            </div>
-            ${editBtn}
+  function renderEventLi(ev) {
+    const tags = [];
+    if (ev.is_recurring) {
+      tags.push(`<span class="tag tag-recurring">Lặp lại · Chỉ đọc</span>`);
+    }
+    if (ev.recurrence_id) {
+      tags.push(`<span class="tag tag-reminder">Ngoại lệ 1 buổi (RECURRENCE-ID)</span>`);
+    }
+    if (ev.source_calendar === "chat-auto") {
+      tags.push(`<span class="tag tag-auto">Tạo từ chat</span>`);
+    }
+    if (ev.status === "CANCELLED") {
+      tags.push(`<span class="tag tag-cancelled">Đã hủy</span>`);
+    }
+    if (ev.relative_reminder_minutes !== null && ev.relative_reminder_minutes !== undefined) {
+      const extras =
+        Array.isArray(ev.extra_relative_reminders) && ev.extra_relative_reminders.length
+          ? ` (+${ev.extra_relative_reminders.map((m) => `-${m}p`).join(", ")})`
+          : "";
+      tags.push(
+        `<span class="tag tag-reminder">Nhắc tương đối: -${ev.relative_reminder_minutes}p${escapeHtml(extras)}</span>`
+      );
+    }
+    if (ev.fixed_reminders && ev.fixed_reminders.length > 0) {
+      tags.push(`<span class="tag tag-fixed-reminder">${ev.fixed_reminders.length} nhắc cố định (giữ nguyên)</span>`);
+    }
+    const editBtn = ev.is_recurring
+      ? ""
+      : `<div class="event-actions"><button type="button" class="btn btn-secondary btn-small btn-edit-ev" data-id="${escapeHtml(ev.id)}" aria-label="Sửa cuộc hẹn ${escapeHtml(ev.summary)}">Sửa</button><button type="button" class="btn btn-secondary btn-small btn-itip-ev" data-id="${escapeHtml(ev.id)}" aria-label="Xuất tệp cập nhật iTIP RFC 5546 cho ${escapeHtml(ev.summary)}">iTIP</button></div>`;
+    const hiCls = state.recentHighlightIds.has(ev.id) ? "is-recently-updated" : "";
+    const endClock = (ev.end_at || "").slice(11, 16);
+    const timeDisplay = endClock
+      ? `${formatVnDateTime(ev.start_at)} – ${endClock}`
+      : formatVnDateTime(ev.start_at);
+    return `
+      <li class="event-item ${ev.status === "CANCELLED" ? "is-cancelled" : ""} ${hiCls}" data-uid="${escapeHtml(ev.uid)}">
+        <div class="event-top">
+          <div>
+            <div class="event-title">${escapeHtml(ev.summary)}</div>
+            <div class="event-meta">${escapeHtml(timeDisplay)}</div>
+            ${ev.location ? `<div class="event-meta">Địa điểm: ${escapeHtml(ev.location)}</div>` : ""}
+            ${ev.notes ? `<div class="event-meta">Ghi chú: ${escapeHtml(ev.notes)}</div>` : ""}
           </div>
-          ${tags.length ? `<div class="btn-row">${tags.join("")}</div>` : ""}
-        </li>
-      `;
-    })
-    .join("");
+          ${editBtn}
+        </div>
+        ${tags.length ? `<div class="btn-row">${tags.join("")}</div>` : ""}
+      </li>
+    `;
+  }
+
+  if (state.calendarView === "agenda") {
+    const grouped = new Map();
+    for (const ev of visible) {
+      const dayKey = (ev.start_at || "").slice(0, 10) || "unknown";
+      if (!grouped.has(dayKey)) grouped.set(dayKey, []);
+      grouped.get(dayKey).push(ev);
+    }
+    const parts = [];
+    for (const [dayKey, dayEvents] of grouped.entries()) {
+      const label =
+        dayKey !== "unknown"
+          ? formatVnDateTime(dayEvents[0].start_at).replace(/\s+\d{2}:\d{2}$/, "")
+          : "Chưa rõ ngày";
+      parts.push(
+        `<li class="agenda-day-header" role="presentation">${escapeHtml(label)} (${dayEvents.length})</li>`
+      );
+      for (const ev of dayEvents) {
+        parts.push(renderEventLi(ev));
+      }
+    }
+    list.innerHTML = parts.join("");
+  } else {
+    list.innerHTML = visible.map(renderEventLi).join("");
+  }
 
   for (const btn of list.querySelectorAll(".btn-edit-ev")) {
     btn.addEventListener("click", () => openEditModal(btn.dataset.id));
@@ -466,10 +525,13 @@ function syncApplyButtonState() {
   const checkedCount = cbs.filter((cb) => cb.checked).length;
   applyBtn.disabled = checkedCount === 0;
   applyBtn.setAttribute("aria-disabled", checkedCount === 0 ? "true" : "false");
+  const isCreate = state.currentProposal?.outcome === "PROPOSE_CREATE";
   applyBtn.textContent =
     checkedCount === 0
       ? "Chọn ít nhất 1 trường để lưu"
-      : `Duyệt & Lưu (${checkedCount} thay đổi) (Alt+A)`;
+      : isCreate
+        ? `Tạo lịch mới (${checkedCount} trường) (Alt+A)`
+        : `Duyệt & Lưu (${checkedCount} thay đổi) (Alt+A)`;
 }
 
 function renderProposal(proposal) {
@@ -484,7 +546,9 @@ function renderProposal(proposal) {
   badge.className = `pill ${meta.cls}`;
 
   $("proposal-title").textContent = proposal.target_summary
-    ? `Cuộc hẹn: ${proposal.target_summary}`
+    ? proposal.outcome === "PROPOSE_CREATE"
+      ? `Lịch mới: ${proposal.target_summary}`
+      : `Cuộc hẹn: ${proposal.target_summary}`
     : "Chưa xác định được cuộc hẹn đích";
   const modeLabel = proposal.engine_mode === "itip" ? "iTIP (RFC 5546)" : proposal.engine_mode;
   $("proposal-mode-tag").textContent = `Nguồn: ${modeLabel}`;
@@ -663,7 +727,9 @@ function renderProposal(proposal) {
   }
 
   const canApply =
-    proposal.outcome === "PROPOSE_UPDATE" || proposal.outcome === "PROPOSE_CANCEL";
+    proposal.outcome === "PROPOSE_CREATE" ||
+    proposal.outcome === "PROPOSE_UPDATE" ||
+    proposal.outcome === "PROPOSE_CANCEL";
   $("proposal-actions").classList.toggle("hidden", !canApply);
   syncApplyButtonState();
   $("proposal-title").focus();
@@ -873,6 +939,10 @@ async function applyCurrentProposal(confirmMerge = false) {
     showToast(res.message);
     await refreshEventsAndRevisions();
     if (res.status === "APPLIED" || res.status === "ALREADY_APPLIED") {
+      if (res.event && res.event.id) {
+        state.recentHighlightIds.add(res.event.id);
+        renderEvents();
+      }
       state.appliedProposalIds.add(state.currentProposal.proposal_id);
       if (state.batchProposals.length > 1) {
         renderBatchProposalTabs();
@@ -1042,15 +1112,36 @@ function wireEvents() {
     $("tz-input").value = preset.timezone;
   });
 
-  $("analyze-form").addEventListener("submit", (e) => {
+  $("analyze-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const chatText = $("chat-textarea").value.trim();
     if (!chatText) return;
+    const allowCreate = Boolean($("toggle-allow-create")?.checked);
+    const autoApply = Boolean($("toggle-auto-apply")?.checked);
+    const refDate = $("ref-date-input").value || null;
+    const tz = $("tz-input").value.trim() || null;
+    const engineMode = $("engine-select").value;
+
+    if (autoApply) {
+      await runAutoIngest({
+        chat_text: chatText,
+        source: "manual_stream",
+        reference_date: refDate,
+        timezone: tz,
+        engine_mode: engineMode,
+        allow_create_new: allowCreate,
+        auto_apply: true,
+        auto_apply_cancel: false,
+      });
+      return;
+    }
+
     runAnalyze({
       chat_text: chatText,
-      reference_date: $("ref-date-input").value || null,
-      timezone: $("tz-input").value.trim() || null,
-      engine_mode: $("engine-select").value,
+      reference_date: refDate,
+      timezone: tz,
+      engine_mode: engineMode,
+      allow_create_new: allowCreate,
     });
   });
 
@@ -1202,8 +1293,10 @@ function wireEvents() {
       $("proposal-section").classList.add("hidden");
       $("import-report").classList.add("hidden");
       state.currentProposal = null;
+      state.recentHighlightIds.clear();
       showToast(res.message);
       await refreshEventsAndRevisions();
+      await refreshWatcherStatus(false);
     } catch (err) {
       showToast(`Lỗi xóa dữ liệu: ${err.message}`);
     }
@@ -1928,12 +2021,310 @@ function wireEvents() {
       showToast(`Lỗi tải lịch sử đẩy lịch ngoài: ${err.message}`);
     }
   });
+
+  // Calendar List vs Agenda View switcher
+  function setCalendarView(mode) {
+    state.calendarView = mode === "agenda" ? "agenda" : "list";
+    const isList = state.calendarView === "list";
+    $("btn-view-list")?.classList.toggle("is-active", isList);
+    $("btn-view-list")?.setAttribute("aria-pressed", isList ? "true" : "false");
+    $("btn-view-agenda")?.classList.toggle("is-active", !isList);
+    $("btn-view-agenda")?.setAttribute("aria-pressed", !isList ? "true" : "false");
+    renderEvents();
+  }
+  $("btn-view-list")?.addEventListener("click", () => setCalendarView("list"));
+  $("btn-view-agenda")?.addEventListener("click", () => setCalendarView("agenda"));
+
+  // Auto-Pilot & Local Chat Watcher controls
+  $("btn-watcher-toggle")?.addEventListener("click", async () => {
+    const nextEnabled = !Boolean(state.watcherStatus?.running);
+    await pushWatcherConfig(nextEnabled);
+  });
+
+  for (const id of ["toggle-allow-create", "toggle-auto-apply", "toggle-watch-clipboard"]) {
+    $(id)?.addEventListener("change", async () => {
+      if (state.watcherStatus?.running) {
+        await pushWatcherConfig(true);
+      }
+      if (id === "toggle-auto-apply") {
+        const autoOn = Boolean($("toggle-auto-apply")?.checked);
+        const btn = $("btn-analyze");
+        if (btn) {
+          btn.textContent = autoOn
+            ? "Phân tích & Tự lên lịch (Ctrl+Enter)"
+            : "Phân tích đề xuất (Ctrl+Enter)";
+        }
+      }
+    });
+  }
+
+  $("btn-watcher-advanced")?.addEventListener("click", () => {
+    const panel = $("watcher-advanced-panel");
+    const btn = $("btn-watcher-advanced");
+    if (!panel || !btn) return;
+    const willShow = panel.classList.contains("hidden");
+    panel.classList.toggle("hidden", !willShow);
+    btn.setAttribute("aria-expanded", willShow ? "true" : "false");
+  });
+
+  $("btn-watcher-save-path")?.addEventListener("click", async () => {
+    const isRunning = Boolean(state.watcherStatus?.running);
+    await pushWatcherConfig(isRunning || true);
+  });
+
+  $("btn-toggle-activity-feed")?.addEventListener("click", async () => {
+    const panel = $("watcher-activity-panel");
+    const btn = $("btn-toggle-activity-feed");
+    if (!panel || !btn) return;
+    const willShow = panel.classList.contains("hidden");
+    panel.classList.toggle("hidden", !willShow);
+    btn.setAttribute("aria-expanded", willShow ? "true" : "false");
+    if (willShow) {
+      await refreshWatcherStatus(false);
+    }
+  });
+
+  $("btn-watcher-clear-activities")?.addEventListener("click", async () => {
+    try {
+      const st = await apiJson("/api/watcher/activities/clear", { method: "POST" });
+      renderWatcherStatus(st);
+      showToast("Đã dọn nhật ký luồng theo dõi.");
+    } catch (err) {
+      showToast(`Lỗi xóa nhật ký luồng: ${err.message}`);
+    }
+  });
+}
+
+function buildWatcherConfigPayload(enabled) {
+  return {
+    enabled: Boolean(enabled),
+    watch_clipboard: Boolean($("toggle-watch-clipboard")?.checked ?? true),
+    watch_file_path: ($("watcher-path-input")?.value || "").trim() || null,
+    auto_create_new: Boolean($("toggle-allow-create")?.checked ?? true),
+    auto_apply: Boolean($("toggle-auto-apply")?.checked ?? false),
+    auto_apply_cancel: false,
+    reference_date: $("ref-date-input")?.value || null,
+    timezone: ($("tz-input")?.value || "").trim() || "Asia/Ho_Chi_Minh",
+    poll_interval_seconds: 1.5,
+  };
+}
+
+function syncWatcherPolling(isRunning) {
+  if (isRunning && !state.watcherPollTimer) {
+    state.watcherPollTimer = window.setInterval(() => {
+      refreshWatcherStatus(true);
+    }, 2000);
+  } else if (!isRunning && state.watcherPollTimer) {
+    window.clearInterval(state.watcherPollTimer);
+    state.watcherPollTimer = null;
+  }
+}
+
+async function pushWatcherConfig(enabled) {
+  try {
+    const st = await apiJson("/api/watcher/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(buildWatcherConfigPayload(enabled)),
+    });
+    renderWatcherStatus(st);
+    showToast(
+      st.running
+        ? "Đã bật tự theo dõi đoạn chat cục bộ (copy Ctrl+C hoặc tệp/ảnh mới sẽ tự phân tích)."
+        : "Đã tắt tự theo dõi đoạn chat."
+    );
+  } catch (err) {
+    showToast(`Lỗi cấu hình theo dõi chat: ${err.message}`);
+  }
+}
+
+async function runAutoIngest(payload) {
+  try {
+    const res = await apiJson("/api/watcher/ingest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    for (const act of res.activities || []) {
+      if (act.event_id && (act.action_taken === "AUTO_CREATED" || act.action_taken === "AUTO_UPDATED")) {
+        state.recentHighlightIds.add(act.event_id);
+      }
+    }
+    await refreshEventsAndRevisions();
+    await refreshWatcherStatus(false);
+
+    if (res.pending_review_count > 0 && Array.isArray(res.proposals) && res.proposals.length) {
+      const pendingProp =
+        res.proposals.find(
+          (p) =>
+            p.outcome === "NEEDS_CLARIFICATION" ||
+            (p.conflicts && p.conflicts.length > 0) ||
+            p.outcome === "PROPOSE_CANCEL"
+        ) || res.proposals[0];
+      if (res.proposals.length > 1) {
+        state.batchProposals = res.proposals;
+        state.activeBatchIndex = Math.max(0, res.proposals.indexOf(pendingProp));
+        renderBatchProposalTabs(res.message);
+      } else {
+        state.batchProposals = [];
+        renderBatchProposalTabs();
+      }
+      renderProposal(pendingProp);
+    } else if (Array.isArray(res.proposals) && res.proposals.length) {
+      // Show summary of the auto-applied proposal & reveal live activity drawer for 1-click Undo
+      state.batchProposals = [];
+      renderBatchProposalTabs();
+      renderProposal(res.proposals[0]);
+      $("watcher-activity-panel")?.classList.remove("hidden");
+      $("btn-toggle-activity-feed")?.setAttribute("aria-expanded", "true");
+    }
+    showToast(res.message || "Đã xử lý hội thoại tự động.");
+  } catch (err) {
+    showToast(`Lỗi tự lên lịch: ${err.message}`);
+  }
+}
+
+function renderWatcherStatus(st) {
+  state.watcherStatus = st;
+  const bar = $("watcher-bar");
+  const btn = $("btn-watcher-toggle");
+  const title = $("watcher-status-title");
+  const sub = $("watcher-status-sub");
+  const countEl = $("watcher-activity-count");
+  const statsEl = $("watcher-stats-summary");
+  const listEl = $("watcher-activity-list");
+
+  const running = Boolean(st && st.running);
+  bar?.classList.toggle("is-live", running);
+  if (btn) {
+    btn.setAttribute("aria-pressed", running ? "true" : "false");
+    btn.textContent = running ? "Đang theo dõi · Tắt" : "Bật tự theo dõi chat";
+    btn.classList.toggle("btn-primary", !running);
+    btn.classList.toggle("btn-secondary", running);
+  }
+  if (title) {
+    title.textContent = running
+      ? "Theo dõi chat tự động: ĐANG HOẠT ĐỘNG (cục bộ)"
+      : "Theo dõi chat tự động: Đang tắt";
+  }
+  if (sub && st) {
+    const parts = [];
+    if (st.config?.watch_clipboard) parts.push("Clipboard Ctrl+C");
+    if (st.config?.watch_file_path) parts.push("Tệp/Ảnh cục bộ");
+    const modeTxt = st.config?.auto_apply ? "Tự lưu khi rõ ràng" : "Tự phân tích · Chờ duyệt";
+    sub.textContent = running
+      ? `Nguồn: ${parts.join(" + ") || "Thủ công"} · Chế độ: ${modeTxt}.`
+      : "Bật để tự bắt đoạn chat khi copy (Ctrl+C) hoặc từ tệp/thư mục ảnh cục bộ.";
+  }
+
+  const acts = Array.isArray(st?.recent_activities) ? st.recent_activities : [];
+  if (countEl) countEl.textContent = String(acts.length);
+  if (statsEl && st) {
+    statsEl.textContent = `Đã tự lưu: ${st.auto_applied_count || 0} · Chờ duyệt: ${st.pending_review_count || 0} · Tổng xử lý: ${st.items_processed || 0}`;
+  }
+
+  if (listEl) {
+    if (!acts.length) {
+      listEl.innerHTML = `<li class="event-meta">Chưa có tin nhắn nào được theo dõi trong phiên này.</li>`;
+    } else {
+      listEl.innerHTML = acts
+        .map((a) => {
+          const meta = ACTIVITY_ACTION_META[a.action_taken] || { label: a.action_taken, cls: "pill-ask" };
+          const srcLabel = WATCHER_SOURCE_LABELS[a.source] || a.source;
+          const undoBtn =
+            a.revision_id && !a.undone
+              ? `<button type="button" class="btn btn-secondary btn-small btn-watcher-undo" data-rev="${escapeHtml(a.revision_id)}">Hoàn tác ngay</button>`
+              : a.undone
+                ? `<span class="tag tag-cancelled">Đã hoàn tác</span>`
+                : "";
+          const inspectBtn = a.proposal_id
+            ? `<button type="button" class="btn btn-secondary btn-small btn-watcher-open" data-prop="${escapeHtml(a.proposal_id)}">Xem chi tiết</button>`
+            : "";
+          return `
+            <li class="watcher-activity-item">
+              <div class="watcher-activity-main">
+                <div>
+                  <span class="pill ${meta.cls}">${escapeHtml(meta.label)}</span>
+                  <span class="event-meta"> · ${escapeHtml(srcLabel)}</span>
+                  ${a.target_summary ? ` <strong>${escapeHtml(a.target_summary)}</strong>` : ""}
+                </div>
+                <div class="watcher-activity-preview">"${escapeHtml(a.preview)}"</div>
+                <div class="event-meta">${escapeHtml(a.message)}</div>
+              </div>
+              <div class="btn-row">${inspectBtn}${undoBtn}</div>
+            </li>
+          `;
+        })
+        .join("");
+
+      for (const b of listEl.querySelectorAll(".btn-watcher-undo")) {
+        b.addEventListener("click", async () => {
+          try {
+            const res = await apiJson("/api/revisions/undo", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ revision_id: b.dataset.rev }),
+            });
+            showToast(res.message);
+            await refreshEventsAndRevisions();
+            await refreshWatcherStatus(false);
+          } catch (err) {
+            showToast(`Lỗi hoàn tác: ${err.message}`);
+          }
+        });
+      }
+      for (const b of listEl.querySelectorAll(".btn-watcher-open")) {
+        b.addEventListener("click", async () => {
+          try {
+            const prop = await apiJson(`/api/proposals/${encodeURIComponent(b.dataset.prop)}`);
+            state.batchProposals = [];
+            renderBatchProposalTabs();
+            renderProposal(prop);
+          } catch (err) {
+            showToast(`Không mở được đề xuất: ${err.message}`);
+          }
+        });
+      }
+    }
+  }
+
+  syncWatcherPolling(running);
+}
+
+async function refreshWatcherStatus(fromPoll = false) {
+  try {
+    const st = await apiJson("/api/watcher/status");
+    const prevSeq = state.lastWatcherSeq;
+    state.lastWatcherSeq = st.activity_seq;
+    renderWatcherStatus(st);
+    if (fromPoll && prevSeq >= 0 && st.activity_seq > prevSeq) {
+      const latest = st.recent_activities?.[0];
+      if (latest?.event_id && (latest.action_taken === "AUTO_CREATED" || latest.action_taken === "AUTO_UPDATED")) {
+        state.recentHighlightIds.add(latest.event_id);
+      }
+      await refreshEventsAndRevisions();
+      if (latest) {
+        showToast(`[Tự theo dõi] ${latest.message}`);
+        if (latest.action_taken === "NEEDS_REVIEW" && latest.proposal_id) {
+          const prop = await apiJson(`/api/proposals/${encodeURIComponent(latest.proposal_id)}`);
+          renderProposal(prop);
+        }
+      }
+    }
+  } catch {
+    // Ignore transient poll errors on shutdown
+  }
 }
 
 async function init() {
   initTheme();
   wireEvents();
-  await Promise.all([refreshHealth(), loadPresets(), refreshEventsAndRevisions()]);
+  await Promise.all([
+    refreshHealth(),
+    loadPresets(),
+    refreshEventsAndRevisions(),
+    refreshWatcherStatus(false),
+  ]);
 }
 
 init();

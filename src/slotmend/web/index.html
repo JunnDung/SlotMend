@@ -12,8 +12,21 @@
 
   <header class="topbar">
     <div class="brand">
-      <h1>SlotMend</h1>
-      <p class="slogan">Plans change. Your calendar should keep up.</p>
+      <div class="brand-row">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect width="32" height="32" rx="8" fill="currentColor" opacity="0.14"/>
+            <rect x="6" y="8" width="20" height="18" rx="4" stroke="currentColor" stroke-width="2.2"/>
+            <path d="M6 14H26" stroke="currentColor" stroke-width="2.2"/>
+            <path d="M11 6V10M21 6V10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M12.5 20L15 22.5L20 17.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <div>
+          <h1>SlotMend</h1>
+          <p class="slogan">Plans change. Your calendar should keep up.</p>
+        </div>
+      </div>
     </div>
     <div class="topbar-badges" aria-label="Trạng thái riêng tư và chế độ phân tích">
       <span class="badge badge-local">Cục bộ 100% (localhost)</span>
@@ -26,6 +39,69 @@
       </button>
     </div>
   </header>
+
+  <!-- Live Auto-Pilot & Chat Watcher Command Bar -->
+  <section id="watcher-bar" class="watcher-bar" aria-label="Tự theo dõi đoạn chat và tự động lên lịch cục bộ">
+    <div class="watcher-bar-inner">
+      <div class="watcher-status-group">
+        <span id="watcher-dot" class="watcher-dot" aria-hidden="true"></span>
+        <div>
+          <strong id="watcher-status-title" class="watcher-title">Theo dõi chat tự động: Đang tắt</strong>
+          <div id="watcher-status-sub" class="watcher-sub">Bật để tự bắt đoạn chat khi copy (Ctrl+C) hoặc từ tệp/thư mục ảnh cục bộ.</div>
+        </div>
+      </div>
+
+      <div class="watcher-controls">
+        <button id="btn-watcher-toggle" type="button" class="btn btn-primary btn-small" aria-pressed="false">
+          Bật tự theo dõi chat
+        </button>
+
+        <label class="switch-pill" for="toggle-allow-create" title="Tự đề xuất tạo lịch mới nếu chưa có cuộc hẹn khớp">
+          <input id="toggle-allow-create" type="checkbox" checked />
+          <span>Tự tạo lịch mới</span>
+        </label>
+
+        <label class="switch-pill" for="toggle-auto-apply" title="Tự động lưu lịch mới và chỉnh sửa khi câu chat rõ ràng, không trùng giờ (luôn có Hoàn tác)">
+          <input id="toggle-auto-apply" type="checkbox" />
+          <span>Tự động lưu khi rõ ràng</span>
+        </label>
+
+        <label class="switch-pill" for="toggle-watch-clipboard" title="Tự bắt câu chat mới khi bạn sao chép từ Zalo, Messenger, Teams, Slack">
+          <input id="toggle-watch-clipboard" type="checkbox" checked />
+          <span>Bắt Clipboard (Ctrl+C)</span>
+        </label>
+
+        <button id="btn-watcher-advanced" type="button" class="btn btn-secondary btn-small" aria-expanded="false" aria-controls="watcher-advanced-panel">
+          Nguồn tệp / ảnh
+        </button>
+
+        <button id="btn-toggle-activity-feed" type="button" class="btn btn-secondary btn-small" aria-expanded="false" aria-controls="watcher-activity-panel">
+          Luồng tự động (<span id="watcher-activity-count">0</span>)
+        </button>
+      </div>
+    </div>
+
+    <div id="watcher-advanced-panel" class="watcher-drawer hidden" role="region" aria-label="Cấu hình theo dõi tệp chat hoặc thư mục ảnh chụp cục bộ">
+      <div class="watcher-path-row">
+        <label for="watcher-path-input" class="field-label">Tệp chat (.txt/.log) hoặc thư mục ảnh chụp màn hình cục bộ (tùy chọn)</label>
+        <div class="watcher-path-inputs">
+          <input id="watcher-path-input" type="text" placeholder="Ví dụ: D:\ChatLogs\nhom.txt hoặc D:\Pictures\Screenshots" autocomplete="off" />
+          <button id="btn-watcher-save-path" type="button" class="btn btn-secondary btn-small">Áp dụng nguồn</button>
+        </div>
+        <small class="field-hint">100% chạy cục bộ trên máy; chỉ đọc phần mới thêm từ sau lúc bật, không bao giờ gửi dữ liệu ra ngoài.</small>
+      </div>
+    </div>
+
+    <div id="watcher-activity-panel" class="watcher-drawer hidden" role="region" aria-label="Nhật ký hoạt động tự theo dõi và tự động lên lịch">
+      <div class="watcher-feed-head">
+        <span id="watcher-stats-summary" class="event-meta" aria-live="polite">Đã tự lưu: 0 · Chờ duyệt: 0</span>
+        <button id="btn-watcher-clear-activities" type="button" class="btn btn-secondary btn-small">Xóa nhật ký luồng</button>
+      </div>
+      <ul id="watcher-activity-list" class="watcher-activity-list">
+        <li class="event-meta">Chưa có tin nhắn nào được theo dõi trong phiên này.</li>
+      </ul>
+    </div>
+  </section>
 
   <main id="main-workspace" class="layout" tabindex="-1">
     <!-- Column 1: Working Calendar -->
@@ -62,7 +138,13 @@
           <button type="button" class="btn btn-secondary btn-small filter-chip" data-filter="recurring" aria-pressed="false">Lặp lại</button>
           <button type="button" class="btn btn-secondary btn-small filter-chip" data-filter="cancelled" aria-pressed="false">Đã hủy</button>
         </div>
-        <span id="event-count-status" class="event-meta" aria-live="polite"></span>
+        <div class="view-and-count-row">
+          <span id="event-count-status" class="event-meta" aria-live="polite"></span>
+          <div class="view-switch" role="group" aria-label="Chế độ hiển thị lịch làm việc">
+            <button id="btn-view-list" type="button" class="btn btn-secondary btn-small is-active" aria-pressed="true">Danh sách</button>
+            <button id="btn-view-agenda" type="button" class="btn btn-secondary btn-small" aria-pressed="false">Theo ngày</button>
+          </div>
+        </div>
       </div>
 
       <ul id="event-list" class="event-list" aria-label="Danh sách cuộc hẹn">
@@ -230,7 +312,7 @@
     <!-- Column 2: Chat Input + Review -->
     <section class="panel" aria-labelledby="chat-heading">
       <div class="panel-header">
-        <h2 id="chat-heading">2. Dán hội thoại tiếng Việt</h2>
+        <h2 id="chat-heading">2. Hội thoại &amp; Tự lên lịch</h2>
         <select id="demo-preset-select" class="select-input preset-select" aria-label="Chọn hội thoại minh họa">
           <option value="">-- Chọn hội thoại mẫu --</option>
         </select>

@@ -58,6 +58,10 @@ from slotmend.contracts import (
     CalDavPushResult,
     CalendarEvent,
     CalendarStats,
+    ChatIngestRequest,
+    ChatIngestResult,
+    ChatWatcherConfig,
+    ChatWatcherStatus,
     CheckRemindersRequest,
     CheckRemindersResult,
     EngineMode,
@@ -138,6 +142,7 @@ from slotmend.reminders.scheduler import (
     compute_upcoming_reminders,
     notify_windows_toast,
 )
+from slotmend.watcher.chat_watcher import LocalChatWatcher
 
 logger = logging.getLogger("slotmend.api")
 
@@ -231,6 +236,8 @@ def create_app(
             poll_interval_seconds=max(5.0, reminder_interval_seconds),
         )
 
+    chat_watcher = LocalChatWatcher(store)
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         if reminder_worker is not None:
@@ -238,6 +245,7 @@ def create_app(
         try:
             yield
         finally:
+            chat_watcher.stop()
             if reminder_worker is not None:
                 reminder_worker.stop()
             store.close()
@@ -250,6 +258,7 @@ def create_app(
     )
     app.state.store = store
     app.state.reminder_worker = reminder_worker
+    app.state.chat_watcher = chat_watcher
 
     @app.middleware("http")
     async def privacy_safe_logging(request: Request, call_next: object) -> Response:
@@ -517,6 +526,7 @@ def create_app(
     @app.delete("/api/calendar/wipe")
     def wipe_local_data() -> dict[str, str]:
         store.wipe_all()
+        chat_watcher.reset_state()
         logger.info("calendar_wipe completed=true")
         return {"status": "wiped", "message": "Đã xóa toàn bộ dữ liệu lịch và lịch sử cục bộ."}
 
@@ -644,10 +654,19 @@ def create_app(
     def list_revisions() -> list[RevisionRecord]:
         return store.list_revisions()
 
+    @app.get("/api/proposals/{proposal_id}", response_model=Proposal)
+    def get_proposal_by_id(proposal_id: str) -> Proposal:
+        prop = store.get_proposal(proposal_id)
+        if prop is None:
+            raise HTTPException(status_code=404, detail="Không tìm thấy đề xuất yêu cầu.")
+        return prop
+
     @app.post("/api/revisions/undo", response_model=UndoResult)
     def undo_revision(req: UndoRequest | None = None) -> UndoResult:
         rev_id = req.revision_id if req is not None else None
         res = store.undo_revision(rev_id)
+        if res.status.value == "UNDONE" and res.revision_id:
+            chat_watcher.mark_revision_undone(res.revision_id)
         logger.info("revision_undo status=%s", res.status.value)
         return res
 
@@ -2364,6 +2383,26 @@ def create_app(
             res.revisions_restored,
         )
         return res
+
+    @app.get("/api/watcher/status", response_model=ChatWatcherStatus)
+    def watcher_status() -> ChatWatcherStatus:
+        return chat_watcher.get_status()
+
+    @app.post("/api/watcher/config", response_model=ChatWatcherStatus)
+    def watcher_configure(cfg: ChatWatcherConfig) -> ChatWatcherStatus:
+        try:
+            return chat_watcher.configure(cfg)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/watcher/ingest", response_model=ChatIngestResult)
+    def watcher_ingest(req: ChatIngestRequest) -> ChatIngestResult:
+        return chat_watcher.ingest_chat(req)
+
+    @app.post("/api/watcher/activities/clear", response_model=ChatWatcherStatus)
+    def watcher_clear_activities() -> ChatWatcherStatus:
+        chat_watcher.reset_state()
+        return chat_watcher.get_status()
 
     return app
 

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import uuid
 from datetime import UTC, date, datetime, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from slotmend.calendar_core.free_slots import find_alternative_free_slots
@@ -175,6 +177,629 @@ def _find_schedule_conflicts(
     return conflicts
 
 
+_CREATE_SUMMARY_STRIP_PATTERNS: tuple[re.Pattern[str], ...] = (
+    # Reminder clauses
+    re.compile(
+        r"(?:,?\s*(?:và|va|nhớ|nho)?\s*(?:nhắc|nhac|báo|bao)\s*(?:trước|truoc|sớm|som|lại|lai)?\s*"
+        r"(?:[^\n,;!?]{1,42}?(?:phút|phut|tiếng|tieng|giờ|gio|ngày|ngay|p\b|h\b)))",
+        re.IGNORECASE,
+    ),
+    # Explicit online/venue location clauses at end
+    re.compile(
+        r"\b(?:ở|o|tại|tai|trên|tren|qua|sang|về|ve)\s+"
+        r"(?:quán|quan|phòng|phong|nhà\s*hàng|nha\s*hang|tiệm|tiem|cà\s*phê|ca\s*phe|cafe|"
+        r"tòa|toa|sảnh|sanh|cơ\s*sở|co\s*so|hẻm|hem|ngõ|ngo|sân|san|trung\s*tâm|trung\s*tam|"
+        r"bệnh\s*viện|benh\s*vien|phòng\s*khám|phong\s*kham|google\s*meet|microsoft\s*teams|ms\s*teams|zoom|teams)\b"
+        r"[^.!?\n]*",
+        re.IGNORECASE,
+    ),
+    # Time ranges & explicit times
+    re.compile(
+        r"\b(?:từ|tu|from)\s+\d{1,2}\s*(?:giờ|gio|:|h|g)\s*(?:kém\s*\d{1,2}|rưỡi|ruoi|\d{1,2})?"
+        r"(?:\s*(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi|đêm|dem|am|pm))?\s*"
+        r"(?:[-–—~]|đến|den|tới|toi|to)\s*\d{1,2}\s*(?:giờ|gio|:|h|g)\s*(?:kém\s*\d{1,2}|rưỡi|ruoi|\d{1,2})?"
+        r"(?:\s*(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi|đêm|dem|am|pm))?\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:lúc|luc|vào|vao|tầm|tam|khoảng|khoang)?\s*\d{1,2}\s*(?:giờ|gio|:|h|g)\s*"
+        r"(?:kém\s*\d{1,2}|rưỡi|ruoi|\d{1,2})?"
+        r"(?:\s*(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi|đêm|dem|am|pm))?\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\b(?:đúng\s*|dung\s*)?(?:nửa\s*đêm|nua\s*dem|giữa\s*trưa|giua\s*trua|đúng\s*trưa)\b", re.IGNORECASE),
+    # Duration clauses
+    re.compile(
+        r"\b(?:trong|khoảng|kéo\s*dài|keo\s*dai)\s*\d{1,2}\s*(?:tiếng|tieng|giờ|gio|phút|phut)(?:\s*rưỡi|\s*\d{1,2}\s*(?:phút|phut))?\b",
+        re.IGNORECASE,
+    ),
+    # Dates & weekdays
+    re.compile(
+        r"\b(?:vào|vao|sang|qua|ngày|ngay)?\s*(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi)?\s*"
+        r"(?:thứ\s*(?:hai|ba|tư|tu|năm|nam|sáu|sau|bảy|bay|[2-7])|thu\s*(?:hai|ba|tu|nam|sau|bay|[2-7])|t[2-7]|chủ\s*nhật|chu\s*nhat|cn)"
+        r"(?:\s*(?:tuần\s*(?:này|nay|sau\s*nữa|sau\s*nua|sau|tới|toi)|này|nay|tới|toi|sau))?\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:ngày|ngay|mùng|mung|mồng|mong)?\s*\d{1,2}\s*/\s*\d{1,2}(?:\s*/\s*\d{2,4})?\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:mùng|mung|mồng|mong|ngày|ngay)\s*\d{1,2}\s*(?:tháng\s*(?:sau|tới|này|\d{1,2}))?\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi)?\s*(?:hôm\s*nay|hom\s*nay|ngày\s*mai|ngay\s*mai|ngày\s*kia|ngay\s*kia|ngày\s*mốt|ngay\s*mot|bữa\s*mốt|mai|mốt|mot|hôm\s*sau|hom\s*sau)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\b(?:giờ\s*(?:nhật|hàn|singapore|vn|việt\s*nam|anh|pháp|đức|sydney)|jst|kst|sgt|utc|gmt)\b", re.IGNORECASE),
+)
+
+_CREATE_LEADIN_RE = re.compile(
+    r"^(?:(?:ok(?:e|ay)?|uhm?|ừ|ờ|rồi|vậy|thế|nha|nhé|mọi\s*người\s*ơi|cả\s*nhà\s*ơi|anh\s*em\s*ơi|bạn\s*ơi|"
+    r"chốt(?:\s*nha|\s*nhé|\s*luôn|\s*lịch)?|lên\s*lịch|đặt\s*lịch|tạo\s*lịch|thêm\s*lịch|note\s*lịch|"
+    r"nhớ|nho|mình|tôi|chúng\s*ta|bọn\s*mình|nhóm\s*mình|tui|em|anh|chị)\b[\s,:-]*)+",
+    re.IGNORECASE,
+)
+
+_CREATE_TRAIL_RE = re.compile(
+    r"[\s,.:;!?-]*(?:\b(?:nhé|nhe|nha|nhaa|nhỉ|nhi|ạ|a|đi|di|luôn|luon|ha|hen|nhé\s*mọi\s*người|nha\s*mọi\s*người|mọi\s*người|cả\s*nhà|các\s*bạn|với|voi|nào|nao|cho\s*kịp|cho\s*tiện|được\s*không|ok\s*không|nhé\s*bạn)\b[\s,.:;!?-]*)+$",
+    re.IGNORECASE,
+)
+
+
+def _extract_new_event_summary(extraction: ChatExtraction, location: str) -> str:
+    """Derive a clean, human-readable Vietnamese title for a newly created event from confirmed chat turns."""
+    # Prefer the most informative non-acknowledgement turn (often the first substantive turn or latest with words)
+    candidates: list[str] = []
+    for turn in extraction.turns:
+        txt = turn.text.strip()
+        if not txt:
+            continue
+        cleaned = txt
+        for pat in _CREATE_SUMMARY_STRIP_PATTERNS:
+            cleaned = pat.sub(" ", cleaned)
+        cleaned = re.sub(r"\s+", " ", cleaned).strip(" ,.;:!?-\"'()[]")
+        # Iteratively strip leading filler and trailing particles
+        for _ in range(3):
+            prev = cleaned
+            cleaned = _CREATE_LEADIN_RE.sub("", cleaned).strip(" ,.;:!?-\"'()[]")
+            cleaned = _CREATE_TRAIL_RE.sub("", cleaned).strip(" ,.;:!?-\"'()[]")
+            if cleaned == prev:
+                break
+        cleaned = re.sub(
+            r"^(?:có|co|sẽ|se|để|de|vào|vao|tại|tai|ở|o|lúc|luc|sang|qua|dời|doi|đổi|chuyển|chuyen|lùi|lui)\s+",
+            "",
+            cleaned,
+            flags=re.IGNORECASE,
+        ).strip(" ,.;:!?-")
+        cleaned = re.sub(
+            r"\s+(?:ở|o|tại|tai|trên|tren|vào|vao|lúc|luc|sang|qua|từ|tu|đến|den|tới|toi|và|va|dời|doi|đổi|chuyển|chuyen)$",
+            "",
+            cleaned,
+            flags=re.IGNORECASE,
+        ).strip(" ,.;:!?-")
+        cleaned = re.sub(r"\s+", " ", cleaned).strip()
+        if len(cleaned) >= 4 and not re.fullmatch(
+            r"(?:dời|doi|đổi|chuyển|chuyen|sang|qua|lùi|lui|sớm|som|muộn|muon|trễ|tre|lại|lai|thành|thanh|lên|len|xuống|xuong|\s)+",
+            cleaned,
+            re.IGNORECASE,
+        ):
+            candidates.append(cleaned)
+
+    if candidates:
+        # Pick longest clear summary candidate (capped at 72 chars cleanly)
+        best = max(candidates, key=lambda s: (len(s.split()), len(s)))
+        if len(best) > 72:
+            best = best[:72].rsplit(" ", 1)[0].strip(" ,.;:-")
+        return best[0].upper() + best[1:] if best else ""
+
+    if location:
+        return f"Hẹn tại {location}"
+    return ""
+
+
+_CREATE_VENUE_RE = re.compile(
+    r"\b(?:ở|o|tại|tai|trên|tren|qua)\s+"
+    r"((?:quán|quan|phòng\s*khám|phong\s*kham|phòng|phong|nhà\s*hàng|nha\s*hang|tiệm|tiem|"
+    r"cà\s*phê|ca\s*phe|cafe|tòa|toa|sảnh|sanh|cơ\s*sở|co\s*so|hẻm|hem|ngõ|ngo|sân|san|"
+    r"trung\s*tâm|trung\s*tam|bệnh\s*viện|benh\s*vien|google\s*meet|microsoft\s*teams|ms\s*teams|zoom|teams)"
+    r"[^,.;!?\n]{0,55}?)"
+    r"(?=\s+(?:và|va|nhớ|nho|nhắc|nhac|báo|bao|nhé|nhe|nha|nhaa|ạ|nhỉ|lúc|luc|vào|vao|từ|tu|cho)\b|[.,;!?]|$)",
+    re.IGNORECASE,
+)
+
+
+def _enrich_extraction_for_create(extraction: ChatExtraction) -> tuple[
+    ExtractedDate | None,
+    Any,
+    Any,
+    Any,
+    str,
+]:
+    """Extract natural scheduling date/time/end_time/duration/location from turns when creating a brand-new event."""
+    from slotmend.detection.extractor import (
+        TIME_RANGE_RE,
+        _detect_source_timezone,
+        _extract_duration,
+        _extract_location_from_turn,
+        _has_confirm_signal,
+        _is_tentative,
+        _parse_date_in_segment,
+        _parse_times_in_text,
+    )
+    from slotmend.detection.models import ExtractedTime
+
+    date_intent = extraction.date_intent
+    time_intent = extraction.time_intent
+    end_time_intent = extraction.end_time_intent
+    duration_intent = extraction.duration_intent
+    location = extraction.location_intent.value.strip() if extraction.location_intent else ""
+
+    for turn in extraction.turns:
+        txt = turn.text.strip()
+        if not txt or (_is_tentative(txt) and not _has_confirm_signal(txt)):
+            continue
+        ev = ChatEvidence(turn_index=turn.turn_index, speaker=turn.speaker, quote=turn.raw_line)
+        source_tz, _ = _detect_source_timezone(txt)
+
+        if date_intent is None:
+            d_found = _parse_date_in_segment(txt)
+            if d_found is not None:
+                d_found.confirmed = True
+                d_found.evidence = ev
+                date_intent = d_found
+
+        if time_intent is None:
+            m_rng = TIME_RANGE_RE.search(txt)
+            if m_rng:
+                rtimes = _parse_times_in_text(m_rng.group(0))
+                if len(rtimes) >= 2:
+                    sh, sm, samb, sraw, _ = rtimes[0]
+                    eh, em, eamb, eraw, _ = rtimes[1]
+                    if not samb and eamb:
+                        if sh >= 12 and 1 <= eh <= 11 and (eh + 12, em) > (sh, sm):
+                            eh += 12
+                            eamb = False
+                        elif sh < 12 and (eh, em) > (sh, sm):
+                            eamb = False
+                    elif samb and not eamb:
+                        if eh >= 12 and 1 <= sh <= 11 and (sh + 12, sm) < (eh, em):
+                            sh += 12
+                            samb = False
+                        elif eh < 12 and (sh, sm) < (eh, em):
+                            samb = False
+                    time_intent = ExtractedTime(
+                        hour=sh,
+                        minute=sm,
+                        ambiguous_12h=samb,
+                        raw_phrase=sraw,
+                        confirmed=True,
+                        source_timezone=source_tz,
+                        evidence=ev,
+                    )
+                    end_time_intent = ExtractedTime(
+                        hour=eh,
+                        minute=em,
+                        ambiguous_12h=eamb,
+                        raw_phrase=eraw,
+                        confirmed=True,
+                        source_timezone=source_tz,
+                        evidence=ev,
+                    )
+            if time_intent is None:
+                times = _parse_times_in_text(txt)
+                if times:
+                    th, tm, tamb, traw, _ = times[-1]
+                    time_intent = ExtractedTime(
+                        hour=th,
+                        minute=tm,
+                        ambiguous_12h=tamb,
+                        raw_phrase=traw,
+                        confirmed=True,
+                        source_timezone=source_tz,
+                        evidence=ev,
+                    )
+
+        if duration_intent is None:
+            dur = _extract_duration(txt, ev, confirmed=True)
+            if dur is not None and not dur.is_delta and dur.minutes > 0:
+                duration_intent = dur
+
+        if not location:
+            loc_found = _extract_location_from_turn(txt)
+            if loc_found:
+                location = loc_found.strip()
+            else:
+                m_v = _CREATE_VENUE_RE.search(txt)
+                if m_v:
+                    cand = m_v.group(1).strip(" ,.;:!?-")
+                    low = cand.lower()
+                    if "google" in low and "meet" in low:
+                        location = "Google Meet"
+                    elif "teams" in low:
+                        location = "Microsoft Teams"
+                    elif low == "zoom":
+                        location = "Zoom"
+                    else:
+                        location = cand
+
+    return date_intent, time_intent, end_time_intent, duration_intent, location
+
+
+def _build_create_proposal(
+    *,
+    proposal_id: str,
+    extraction: ChatExtraction,
+    all_events: list[CalendarEvent],
+    ref_date: date | None,
+    effective_tz: str | None,
+    engine_mode: EngineMode,
+    warnings: list[str],
+) -> Proposal:
+    """Build a PROPOSE_CREATE Proposal when allow_create_new=True and chat clearly schedules a new event."""
+    # Never create an event from a cancel-only message
+    if extraction.cancel_intent is not None and extraction.cancel_intent.cancelled:
+        return Proposal(
+            proposal_id=proposal_id,
+            proposal_fingerprint=f"ask-cancel-not-found-{proposal_id[:8]}",
+            outcome=ProposalOutcome.NEEDS_CLARIFICATION,
+            engine_mode=engine_mode,
+            clarification_question="Tin nhắn yêu cầu hủy lịch nhưng không tìm thấy cuộc hẹn nào khớp trong bản lịch làm việc.",
+            clarification_reasons=["EVENT_NOT_FOUND"],
+            warnings=warnings,
+        )
+
+    # Guardrails: invalid range / ambiguous timezone / conflicting unconfirmed / ambiguous time / tentative only
+    if extraction.invalid_time_range_reason:
+        return Proposal(
+            proposal_id=proposal_id,
+            proposal_fingerprint=f"ask-range-create-{proposal_id[:8]}",
+            outcome=ProposalOutcome.NEEDS_CLARIFICATION,
+            engine_mode=engine_mode,
+            clarification_question=extraction.invalid_time_range_reason,
+            clarification_reasons=["INVALID_TIME_RANGE"],
+            warnings=warnings,
+        )
+    if extraction.ambiguous_timezone_phrase:
+        return Proposal(
+            proposal_id=proposal_id,
+            proposal_fingerprint=f"ask-tz-create-{proposal_id[:8]}",
+            outcome=ProposalOutcome.NEEDS_CLARIFICATION,
+            engine_mode=engine_mode,
+            clarification_question=(
+                f"Tin nhắn nhắc '{extraction.ambiguous_timezone_phrase}' nhưng chưa rõ múi giờ cụ thể. "
+                "Bạn muốn lên lịch theo múi giờ nào?"
+            ),
+            clarification_reasons=["AMBIGUOUS_TIMEZONE"],
+            warnings=warnings,
+        )
+    if extraction.conflict_question:
+        return Proposal(
+            proposal_id=proposal_id,
+            proposal_fingerprint=f"ask-conflict-create-{proposal_id[:8]}",
+            outcome=ProposalOutcome.NEEDS_CLARIFICATION,
+            engine_mode=engine_mode,
+            clarification_question=extraction.conflict_question,
+            clarification_reasons=["CONFLICTING_UNCONFIRMED"],
+            warnings=warnings,
+        )
+    if extraction.ambiguous_time_phrase:
+        return Proposal(
+            proposal_id=proposal_id,
+            proposal_fingerprint=f"ask-ambig-time-create-{proposal_id[:8]}",
+            outcome=ProposalOutcome.NEEDS_CLARIFICATION,
+            engine_mode=engine_mode,
+            clarification_question=(
+                f"Tin nhắn ghi '{extraction.ambiguous_time_phrase}' chưa phải mốc giờ cụ thể. "
+                "Bạn muốn lên lịch vào mấy giờ chính xác?"
+            ),
+            clarification_reasons=["AMBIGUOUS_TIME_PHRASE"],
+            warnings=warnings,
+        )
+    if extraction.tentative_only:
+        return Proposal(
+            proposal_id=proposal_id,
+            proposal_fingerprint=f"ask-tentative-create-{proposal_id[:8]}",
+            outcome=ProposalOutcome.NEEDS_CLARIFICATION,
+            engine_mode=engine_mode,
+            clarification_question=(
+                "Tin nhắn mới đang hỏi/đề xuất thăm dò, chưa chốt lịch mới. Bạn muốn lên lịch chính thức không?"
+            ),
+            clarification_reasons=["TENTATIVE_ONLY"],
+            warnings=warnings,
+        )
+
+    date_intent, time_intent, end_time_intent, duration_intent, location = _enrich_extraction_for_create(extraction)
+
+    # Require a concrete clock time to create a brand-new calendar event
+    if time_intent is None:
+        return Proposal(
+            proposal_id=proposal_id,
+            proposal_fingerprint=f"ask-create-time-{proposal_id[:8]}",
+            outcome=ProposalOutcome.NEEDS_CLARIFICATION,
+            engine_mode=engine_mode,
+            clarification_question="Chưa tìm thấy cuộc hẹn có sẵn nào khớp và tin nhắn chưa nêu rõ giờ để tạo lịch mới. Bạn muốn tạo lịch vào mấy giờ?",
+            clarification_reasons=["EVENT_NOT_FOUND", "MISSING_TIME_FOR_CREATE"],
+            warnings=warnings,
+        )
+
+    if time_intent.ambiguous_12h:
+        h12 = time_intent.hour
+        m12 = time_intent.minute
+        am_s = f"{h12:02d}:{m12:02d}"
+        pm_s = f"{(h12 + 12) % 24:02d}:{m12:02d}"
+        return Proposal(
+            proposal_id=proposal_id,
+            proposal_fingerprint=f"ask-12h-create-{proposal_id[:8]}",
+            outcome=ProposalOutcome.NEEDS_CLARIFICATION,
+            engine_mode=engine_mode,
+            clarification_question=(
+                f"Tin nhắn ghi '{time_intent.raw_phrase}' nhưng chưa rõ buổi sáng hay tối. "
+                f"Bạn muốn tạo lịch lúc {am_s} hay {pm_s}?"
+            ),
+            clarification_reasons=["AMBIGUOUS_12H_TIME"],
+            warnings=warnings,
+        )
+
+    # Resolve target timezone (default Asia/Ho_Chi_Minh for new local events if unspecified)
+    tz_name = effective_tz or "Asia/Ho_Chi_Minh"
+    zone = ZoneInfo(tz_name)
+
+    # Resolve date for the new event
+    if date_intent is not None:
+        if date_intent.kind != "explicit" and ref_date is None:
+            return Proposal(
+                proposal_id=proposal_id,
+                proposal_fingerprint=f"ask-refdate-create-{proposal_id[:8]}",
+                outcome=ProposalOutcome.NEEDS_CLARIFICATION,
+                engine_mode=engine_mode,
+                clarification_question=(
+                    f"Tin nhắn nhắc ngày tương đối ('{date_intent.raw_phrase}') nhưng chưa có ngày gửi tin làm mốc. "
+                    "Vui lòng chọn ngày gửi tin để tính chính xác ngày tạo lịch."
+                ),
+                clarification_reasons=["MISSING_ANCHOR_DATE"],
+                warnings=warnings,
+            )
+        anchor = ref_date or date.today()
+        try:
+            new_date = _resolve_date(date_intent, anchor, anchor)
+        except _InvalidCalendarDateError as exc:
+            return Proposal(
+                proposal_id=proposal_id,
+                proposal_fingerprint=f"ask-invalid-date-create-{proposal_id[:8]}",
+                outcome=ProposalOutcome.NEEDS_CLARIFICATION,
+                engine_mode=engine_mode,
+                clarification_question=str(exc),
+                clarification_reasons=["INVALID_CALENDAR_DATE"],
+                warnings=warnings,
+            )
+        # Weekday-date mismatch guard
+        if date_intent.stated_weekday is not None and new_date.weekday() != date_intent.stated_weekday:
+            actual_wd = VN_WEEKDAYS[new_date.weekday()]
+            stated_wd = VN_WEEKDAYS[date_intent.stated_weekday]
+            return Proposal(
+                proposal_id=proposal_id,
+                proposal_fingerprint=f"ask-wd-mismatch-create-{proposal_id[:8]}",
+                outcome=ProposalOutcome.NEEDS_CLARIFICATION,
+                engine_mode=engine_mode,
+                clarification_question=(
+                    f"Ngày {new_date.strftime('%d/%m/%Y')} thực tế là {actual_wd}, không phải {stated_wd}. "
+                    "Vui lòng xác nhận lại ngày đúng trước khi tạo lịch."
+                ),
+                clarification_reasons=["DATE_WEEKDAY_MISMATCH"],
+                warnings=warnings,
+            )
+    elif ref_date is not None:
+        new_date = ref_date
+        warnings.append(
+            f"Tin nhắn không nêu ngày cụ thể; tạm dùng ngày mốc {format_vn_date(ref_date)} để đề xuất lịch mới."
+        )
+    else:
+        return Proposal(
+            proposal_id=proposal_id,
+            proposal_fingerprint=f"ask-date-create-{proposal_id[:8]}",
+            outcome=ProposalOutcome.NEEDS_CLARIFICATION,
+            engine_mode=engine_mode,
+            clarification_question="Tin nhắn chưa nêu rõ ngày diễn ra cuộc hẹn mới. Bạn muốn lên lịch vào ngày nào?",
+            clarification_reasons=["MISSING_DATE_FOR_CREATE"],
+            warnings=warnings,
+        )
+
+    # Compute start_dt (converting source_timezone if specified, e.g. JST -> Asia/Ho_Chi_Minh)
+    ti = time_intent
+    src_zone = ZoneInfo(ti.source_timezone) if ti.source_timezone else zone
+    start_dt = datetime(new_date.year, new_date.month, new_date.day, ti.hour, ti.minute, tzinfo=src_zone).astimezone(zone)
+
+    # Compute end_dt from explicit end_time_intent, duration_intent, or default 60 minutes
+    if end_time_intent is not None and not end_time_intent.ambiguous_12h:
+        ei = end_time_intent
+        end_src_zone = ZoneInfo(ei.source_timezone) if ei.source_timezone else src_zone
+        end_dt = datetime(new_date.year, new_date.month, new_date.day, ei.hour, ei.minute, tzinfo=end_src_zone).astimezone(zone)
+        if end_dt <= start_dt:
+            end_dt = start_dt + timedelta(hours=1)
+    elif duration_intent is not None and duration_intent.minutes > 0:
+        end_dt = start_dt + timedelta(minutes=duration_intent.minutes)
+    else:
+        end_dt = start_dt + timedelta(hours=1)
+
+    start_iso = start_dt.isoformat()
+    end_iso = end_dt.isoformat()
+    summary = _extract_new_event_summary(extraction, location)
+    if not summary:
+        # Message only says e.g. "Chốt đổi sang 16h30 nhé" without a new event topic or venue -> ask which event!
+        return Proposal(
+            proposal_id=proposal_id,
+            proposal_fingerprint=f"ask-create-topic-{proposal_id[:8]}",
+            outcome=ProposalOutcome.NEEDS_CLARIFICATION,
+            engine_mode=engine_mode,
+            clarification_question=(
+                "Tin nhắn chỉ nêu thay đổi giờ mà không có tên cuộc hẹn hoặc nội dung lịch mới. "
+                "Vui lòng chọn cuộc hẹn cần cập nhật hoặc ghi rõ tên cuộc hẹn muốn tạo."
+            ),
+            clarification_reasons=["EVENT_NOT_FOUND", "MISSING_TOPIC_FOR_CREATE"],
+            warnings=warnings,
+        )
+
+    # Reminders
+    rem_primary: int | None = None
+    rem_extras: list[int] = []
+    if extraction.reminder_intent is not None and extraction.reminder_intent.minutes_before is not None:
+        all_r = sorted({x for x in [extraction.reminder_intent.minutes_before, *extraction.reminder_intent.extra_minutes_before] if x > 0})
+        if all_r:
+            rem_primary = all_r[0]
+            rem_extras = sorted(all_r[1:], reverse=True)
+    extra_csv = ",".join(str(m) for m in rem_extras)
+
+    # Gather primary evidence
+    primary_ev: list[ChatEvidence] = []
+    if ti.evidence is not None:
+        primary_ev.append(ti.evidence)
+    elif extraction.turns:
+        t0 = extraction.turns[0]
+        primary_ev.append(ChatEvidence(turn_index=t0.turn_index, speaker=t0.speaker, quote=t0.raw_line))
+    date_ev = [date_intent.evidence] if (date_intent and date_intent.evidence) else primary_ev
+    loc_ev = [extraction.location_intent.evidence] if (extraction.location_intent and extraction.location_intent.evidence) else primary_ev
+
+    field_changes: list[FieldChange] = [
+        FieldChange(
+            field="summary",
+            kind=FieldKind.CHANGE,
+            before=None,
+            after=summary,
+            display_before="(Lịch mới)",
+            display_after=summary,
+            evidence=primary_ev,
+            reason="Tạo cuộc hẹn mới từ nội dung hội thoại (chưa có trong bản lịch làm việc).",
+        ),
+        FieldChange(
+            field="start_at",
+            kind=FieldKind.CHANGE,
+            before=None,
+            after=start_iso,
+            display_before="(Chưa có)",
+            display_after=format_vn_datetime(start_iso),
+            evidence=date_ev,
+            reason=f"Đặt thời gian bắt đầu: {format_vn_datetime(start_iso)}.",
+        ),
+        FieldChange(
+            field="end_at",
+            kind=FieldKind.CHANGE,
+            before=None,
+            after=end_iso,
+            display_before="(Chưa có)",
+            display_after=format_vn_datetime(end_iso),
+            evidence=primary_ev,
+            reason=f"Đặt thời gian kết thúc: {format_vn_datetime(end_iso)}.",
+        ),
+    ]
+    if location:
+        field_changes.append(
+            FieldChange(
+                field="location",
+                kind=FieldKind.CHANGE,
+                before=None,
+                after=location,
+                display_before="(Chưa có)",
+                display_after=location,
+                evidence=loc_ev,
+                reason=f"Đặt địa điểm: {location}.",
+            )
+        )
+    if rem_primary is not None:
+        rem_ev = [extraction.reminder_intent.evidence] if (extraction.reminder_intent and extraction.reminder_intent.evidence) else primary_ev
+        field_changes.append(
+            FieldChange(
+                field="relative_reminder_minutes",
+                kind=FieldKind.CHANGE,
+                before=None,
+                after=rem_primary,
+                display_before="(Chưa có)",
+                display_after=f"Trước {rem_primary} phút",
+                evidence=rem_ev,
+                reason=f"Thêm nhắc việc trước {rem_primary} phút.",
+            )
+        )
+    if extra_csv:
+        rem_ev = [extraction.reminder_intent.evidence] if (extraction.reminder_intent and extraction.reminder_intent.evidence) else primary_ev
+        field_changes.append(
+            FieldChange(
+                field="extra_relative_reminders_csv",
+                kind=FieldKind.CHANGE,
+                before=None,
+                after=extra_csv,
+                display_before="(Chưa có)",
+                display_after=f"Nhắc phụ trước {', '.join(str(m) + ' phút' for m in rem_extras)}",
+                evidence=rem_ev,
+                reason="Thêm tầng nhắc việc phụ theo hội thoại.",
+            )
+        )
+
+    # Check conflicts against all existing events using a synthetic placeholder event
+    synthetic_target = CalendarEvent(
+        id=f"new-{proposal_id[:8]}",
+        uid=f"new-{proposal_id[:8]}@slotmend.local",
+        summary=summary,
+        start_at=start_iso,
+        end_at=end_iso,
+        timezone=tz_name,
+        location=location,
+    )
+    conflicts = _find_schedule_conflicts(synthetic_target, start_iso, end_iso, all_events)
+    alt_slots = []
+    if conflicts:
+        dur_mins = max(15, int((end_dt - start_dt).total_seconds() // 60))
+        fs_res = find_alternative_free_slots(
+            all_events,
+            start_iso,
+            dur_mins,
+            timezone_name=tz_name,
+            exclude_event_id=None,
+            max_suggestions=3,
+        )
+        alt_slots = fs_res.suggestions
+    if conflicts:
+        warnings.append(
+            f"Lịch mới bị trùng giờ với {len(conflicts)} cuộc hẹn hiện có. "
+            "Vui lòng xem cảnh báo xung đột hoặc chọn khung giờ trống gợi ý."
+        )
+
+    loc_part = f" tại {location}" if location else ""
+    suggested_reply_vi = f"Đã lên lịch '{summary}' vào {format_vn_datetime(start_iso)}{loc_part}."
+
+    fp_raw = json.dumps(
+        {
+            "op": "CREATE",
+            "summary": summary.lower(),
+            "start_at": start_iso,
+            "end_at": end_iso,
+            "location": location.lower(),
+            "rem": rem_primary,
+            "extra": extra_csv,
+        },
+        sort_keys=True,
+        ensure_ascii=False,
+    )
+    fingerprint = "create-" + hashlib.sha256(fp_raw.encode("utf-8")).hexdigest()[:24]
+
+    return Proposal(
+        proposal_id=proposal_id,
+        proposal_fingerprint=fingerprint,
+        outcome=ProposalOutcome.PROPOSE_CREATE,
+        engine_mode=engine_mode,
+        target_event_id=None,
+        target_event_uid=None,
+        target_summary=summary,
+        base_version=0,
+        base_snapshot={"timezone": tz_name},
+        field_changes=field_changes,
+        conflicts=conflicts,
+        alternative_slots=alt_slots,
+        suggested_reply_vi=suggested_reply_vi,
+        warnings=warnings,
+    )
+
+
 def build_validated_proposal(
     extraction: ChatExtraction,
     match: MatchDecision,
@@ -183,6 +808,7 @@ def build_validated_proposal(
     timezone_str: str | None,
     engine_mode: EngineMode = EngineMode.RULES,
     detach_recurring_occurrence: bool = False,
+    allow_create_new: bool = False,
 ) -> Proposal:
     """Step 3: Validate anchor date, timezone, ambiguity, conflicts, and produce a Proposal."""
     proposal_id = str(uuid.uuid4())
@@ -247,6 +873,16 @@ def build_validated_proposal(
         )
 
     if match.ambiguous or match.no_match or match.selected_event is None:
+        if allow_create_new and not match.ambiguous:
+            return _build_create_proposal(
+                proposal_id=proposal_id,
+                extraction=extraction,
+                all_events=all_events,
+                ref_date=ref_date,
+                effective_tz=effective_tz,
+                engine_mode=engine_mode,
+                warnings=warnings,
+            )
         return Proposal(
             proposal_id=proposal_id,
             proposal_fingerprint=f"ask-match-{proposal_id[:8]}",
