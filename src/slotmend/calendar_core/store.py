@@ -153,6 +153,7 @@ class CalendarStore:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._local = threading.local()
         self._conn_lock = threading.Lock()
+        self._write_lock = threading.RLock()
         self._open_conns: list[sqlite3.Connection] = []
         with self._connect() as conn:
             self.schema_version = apply_migrations(conn)
@@ -175,6 +176,7 @@ class CalendarStore:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA journal_mode = WAL;")
         conn.execute("PRAGMA synchronous = NORMAL;")
+        conn.execute("PRAGMA busy_timeout = 10000;")
         conn.execute("PRAGMA foreign_keys = ON;")
         conn.execute("PRAGMA temp_store = MEMORY;")
         self._local.conn = conn
@@ -199,13 +201,20 @@ class CalendarStore:
     @contextmanager
     def _connect(self, *, write: bool = True) -> Iterator[sqlite3.Connection]:
         conn = self._get_thread_conn()
-        try:
-            yield conn
-            if write:
-                conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
+        if write:
+            with self._write_lock:
+                try:
+                    yield conn
+                    conn.commit()
+                except Exception:
+                    conn.rollback()
+                    raise
+        else:
+            try:
+                yield conn
+            except Exception:
+                conn.rollback()
+                raise
 
     def _row_to_event(self, row: sqlite3.Row) -> CalendarEvent:
         fixed_raw = json.loads(row["fixed_reminders_json"] or "[]")
