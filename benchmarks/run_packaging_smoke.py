@@ -526,6 +526,73 @@ def _measure_single_launch(exe_path: Path, db_path: Path, run_smoke: bool) -> tu
                     and "ArrowRight" in r_app_js.text
                     and "ArrowLeft" in r_app_js.text
                 )
+
+                # Verify #84 v16 written-time ('tám giờ tối') + self-correction ('*19h30, nhầm quán, ý mình là ...') inside frozen exe
+                r_v16 = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": (
+                            "An: Ăn tối nhóm sản phẩm dời sang tám giờ tối tại Quán Mây Xanh nhé.\n"
+                            "An: *19h30, nhầm quán, ý mình là Quán Mây Trắng nha."
+                        ),
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                v16_ok = False
+                if r_v16.status_code == 200:
+                    p16 = r_v16.json()
+                    ch16 = {
+                        fc["field"]: str(fc["after"] or "")
+                        for fc in p16.get("field_changes", [])
+                        if fc.get("kind") == "CHANGE"
+                    }
+                    v16_ok = (
+                        p16.get("outcome") == "PROPOSE_UPDATE"
+                        and ch16.get("start_at", "").startswith("2026-12-18T19:30")
+                        and ch16.get("location") == "Quán Mây Trắng"
+                    )
+                smoke_checks["v16_written_time_and_self_correction_api"] = v16_ok
+
+                # Verify #86 HTTP 503 Retry-After safe rejection + storage integrity v8 inside frozen exe
+                g503_state = _GoogleState()
+                g503_srv, g503_url = _start_mock_google(g503_state)
+                sync_503_ok = False
+                try:
+                    rp = client.post(
+                        f"{base}/api/integrations/pull",
+                        json={"provider": "google_calendar", "endpoint_url": g503_url, "bearer_token": "ya29.SMOKE503"},
+                    )
+                    if rp.status_code == 200:
+                        evs_now = client.get(f"{base}/api/events").json()
+                        g_ev = next((e for e in evs_now if e["uid"] == "g-evt-1@slotmend.local"), None)
+                        if g_ev:
+                            client.patch(f"{base}/api/events/{g_ev['id']}", json={"location": "Phòng Smoke 503"})
+                            g503_state.force_next_patch_status = 503
+                            g503_state.force_next_patch_retry_after = "18"
+                            r503 = client.post(
+                                f"{base}/api/integrations/push",
+                                json={
+                                    "event_id": g_ev["id"],
+                                    "allow_write": True,
+                                    "confirm_push": True,
+                                    "bearer_token": "ya29.SMOKE503",
+                                },
+                            )
+                            r_int = client.get(f"{base}/api/storage/integrity")
+                            sync_503_ok = (
+                                r503.status_code == 200
+                                and r503.json().get("status") == "REJECTED"
+                                and "503" in r503.json().get("message", "")
+                                and "18" in r503.json().get("message", "")
+                                and r_int.status_code == 200
+                                and r_int.json().get("healthy") is True
+                                and int(r_int.json().get("schema_version", 0)) >= 8
+                            )
+                finally:
+                    g503_srv.shutdown()
+                    g503_srv.server_close()
+                smoke_checks["sync_503_retry_after_and_scale_integrity_api"] = sync_503_ok
         return cold_ms, smoke_checks
     finally:
         proc.terminate()

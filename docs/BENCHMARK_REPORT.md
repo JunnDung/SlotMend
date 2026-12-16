@@ -982,6 +982,45 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
   - **Property-based & Fuzz đột biến (`seed=20261216`):** **`2,500/2,500 → 3,000/3,000 PASS (0 lỗi trong 3.32s)`** (thêm `250` ca dịch giờ ghép + mâu thuẫn thứ-ngày `v14` & `250` ca đồng thuận `+1`/viết tắt/phủ định `v15`).
   - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.04 MB`** (`668` file), khởi động lạnh trung vị **`1,177.8 ms`** (`1,163.3 ms` min), **`28/28 → 30/30` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm `v15` viết tắt + nhắc `"với"` & tài nguyên UI Copy Summary / WAI-ARIA tablist), xác minh `SHA256SUMS.txt` 100% (`privacy_scan_clean: true`).
 
+## 84. Cải tiến hậu-1.0 #84 (`119adf7`) — Bộ đo giờ viết bằng chữ tiếng Việt, tự sửa lỗi gõ & chuyển đổi trực tiếp ↔ trực tuyến `v16_written_time` (24 ca) + Đối đầu `qwen3:1.7b`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_benchmark --dataset benchmarks/dataset_v16_written_time_and_corrections.json --split all [--include-ollama]` và `pytest tests/test_v16_written_time_and_corrections.py`.
+- **Kết quả đo trước → sau (24 hội thoại — 6 họ kịch bản: giờ nói bằng chữ thuần, dịch giờ/thời lượng bằng chữ, tự sửa lỗi `*19h30`/`nhầm, ...`, chuyển đổi Google Meet/Zoom/Teams ↔ phòng họp, kết hợp nhắc bằng chữ & 4 ca mơ hồ phải hỏi lại):**
+
+| Phương án | Chọn sai | Đổi sai trường | Hỏi đúng lúc | Giải quyết | Acc / Macro-F1 | Độ trễ TB |
+|---|---:|---:|---:|---:|---:|---:|
+| `rules_engine` Trước (`9217f10`) | 0/24 | 16/20 | 3/4 | 4/20 | `0.542 / 0.508` | `0.76 ms` |
+| `last_message_baseline` | 6/24 | 4/19 | 4/4 | 15/20 | `0.792 / 0.499` | `1.48 ms` |
+| `ollama_local` (`qwen3:1.7b`, `127.0.0.1:11434`) | 0/24 | 17/22 | 0/4 | 6/20 | `0.750 / 0.457` | `1,269.58 ms` |
+| **`rules_engine` Sau #84 (`119adf7`, Mặc định)** | **`0/24`** | **`0/19`** | **`4/4 (100%)`** | **`20/20 (100%)`** | **`1.000 / 1.000`** | **`0.89 ms`** |
+
+- **Quyết định:** `rules_engine` thắng áp đảo (`20/20` & `timely_ask=4/4` vs `6/20` & `0/4`, nhanh hơn **`1,426×`**; tổng 270 hội thoại khó đối đầu trên 11 tập: `rules_engine` `214/214` vs `qwen3:1.7b` `55/214`) → tiếp tục giữ `rules_engine` làm mặc định. Tổng **16 bộ NLP (`dev`..`v16`): `406/406 (100%, 0 hồi quy)`**.
+
+## 85. Cải tiến hậu-1.0 #85 (`d423cc1`) — OCR cục bộ mở rộng 66 ảnh chụp cực khó (`60/60 → 66/66`: tự sửa `*19h30`, giờ viết bằng chữ nghiêng `+3.5°`, watermark `q=24`, `+1` xuyên lượt Night Shift, Slack Dark `Google Meet` + `"với"` & thu hồi + hỏi lại)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_ocr_benchmark` và `pytest tests/test_local_ocr.py`.
+- **Kết quả đo trước → sau (100% offline trên Windows WinRT OCR):**
+
+| Chỉ số | Trước (`119adf7`) | Sau (`d423cc1`) |
+|---|---:|---:|
+| Khớp đề xuất đầu cuối (66 ảnh) | `62/66` (`93.9%`) | **`66/66 (100%)`** |
+| Tập 58 ảnh khó | `54/58` (`93.1%`) | **`58/58 (100%)`** |
+| CER trung bình toàn tập / tập khó | `0.1467` / `0.1476` | **`0.1444` / `0.1450` (kỷ lục thấp nhất mới)** |
+| CER `ocr_62` (giờ bằng chữ nghiêng) / `ocr_65` (Slack Dark) | `0.1720` / `0.0942` | **`0.1183` / `0.0725`** |
+
+## 86. Cải tiến hậu-1.0 #86 (`863c3fd`) — Ma trận an toàn 3 nhà cung cấp mock `78/78` (`412 → reconcile preview → SAFE_MERGE → 1-chạm Hoàn tác` trên cả 3 giao thức, `401` Pull & `503 Retry-After`)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_integrations_benchmark` và `pytest tests/test_calendar_providers.py`.
+- **Kết quả đo:** **`72/72 → 78/78 (100%, 3,911.7 ms)`** trên 3 mock HTTP server `127.0.0.1` (`0` tài khoản thật) — xác minh trọn vòng phục hồi xung đột `412 → reconcile preview (0 ghi) → SAFE_MERGE (expected_live_etag) → 1-chạm Hoàn tác` trên cả CalDAV, Google Calendar & Outlook, `401` Pull bảo toàn lịch cục bộ, và `503 Retry-After` trả `REJECTED` rõ thời gian thử lại với `0` bản ghi audit giả & `0` lộ secret.
+
+## 87. Cải tiến hậu-1.0 #87 (Chốt Đợt 21) — Tối ưu `CalendarStore._row_to_event`, WCAG `44/44`, Chrome E2E `21/21` & `slotmend.exe` (`32/32` smoke, `20.05 MB`, `1.18s`) + `SHA256SUMS.txt`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_perf`, `python -m benchmarks.run_scale_durability_benchmark`, `pytest tests/test_a11y_audit.py tests/test_e2e_playwright.py`, `.\scripts\prepare-release.ps1 -RebuildWindowsPortable`, và `python -m benchmarks.run_packaging_smoke`.
+- **Kết quả đo trước → sau cuối Đợt 21:**
+  - **Tối ưu đọc SQLite (`_row_to_event` short-circuit JSON `"[]"` + `model_construct`):** `list_events` **`3.96 → 3.74 ms`** p50, `analyze` **`7.02 → 6.59 ms`** p50 (`p95 9.46 → 7.80 ms`, `-17.5%`), `apply+undo` **`8.82 → 8.51 ms`** p50; trên lịch 500 sự kiện: `reimport_500_ms` **`29.47 → 26.95 ms`**, `concurrent_wal_8threads_ms` **`1,870.7 → 1,755.0 ms`**.
+  - **Trình duyệt thật Chrome:** WCAG 2.1 AA **`42/42 → 44/44 PASS`** (Light & Dark Mode + `0px` tràn ngang `360px`); Playwright Chrome E2E **`20/20 → 21/21 PASS`** (`0` lỗi console/page).
+  - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.05 MB`** (`668` file), khởi động lạnh trung vị **`1,184.6 ms`** (`1,171.2 ms` min), **`30/30 → 32/32` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm `v16` giờ bằng chữ + tự sửa lỗi & `HTTP 503 Retry-After` + integrity v8), xác minh `SHA256SUMS.txt` 100% (`privacy_scan_clean: true`).
+
 
 
 

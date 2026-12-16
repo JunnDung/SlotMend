@@ -1199,3 +1199,60 @@ def test_e2e_batch_tablist_keyboard_nav_and_copy_proposal_summary(
     assert tabs.first.get_attribute("aria-selected") == "true"
     assert page_errors == []
     assert console_errors == []
+
+
+@pytest.mark.e2e
+def test_e2e_written_time_self_correction_and_hybrid_meet_workflow(
+    page: Page, live_url: str
+) -> None:
+    """Real browser E2E #21: Vietnamese written-number clock time + instant '*19h30' / 'nhầm quán' self-correction -> Apply -> Undo -> Hybrid Google Meet switch + Copy Summary."""
+    page_errors: list[str] = []
+    console_errors: list[str] = []
+    page.on("pageerror", lambda err: page_errors.append(str(err)))
+    page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+
+    page.goto(live_url, wait_until="networkidle")
+    page.locator("#btn-load-demo").click()
+    page.locator("#event-list .event-item").first.wait_for(state="visible")
+
+    # 1. Written time + instant self-correction ('*19h30, nhầm quán, ý mình là Quán Mây Trắng')
+    page.locator("#chat-textarea").fill(
+        "An: Ăn tối nhóm sản phẩm dời sang tám giờ tối tại Quán Mây Xanh nhé.\n"
+        "An: *19h30, nhầm quán, ý mình là Quán Mây Trắng nha."
+    )
+    page.locator("#ref-date-input").fill("2026-12-15")
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => document.getElementById('field-changes-list').textContent.includes('Quán Mây Trắng')"
+    )
+    fc_text = page.locator("#field-changes-list").text_content() or ""
+    assert "19:30" in fc_text and "Quán Mây Trắng" in fc_text
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        "() => document.getElementById('event-list').textContent.includes('Quán Mây Trắng')"
+    )
+
+    # 2. Undo restores original venue cleanly
+    page.locator("#btn-undo").click()
+    page.wait_for_function(
+        "() => !document.getElementById('event-list').textContent.includes('Quán Mây Trắng')"
+    )
+
+    # 3. Hybrid switch to Google Meet + multi-tier reminder ('với') + Copy Summary
+    page.locator("#chat-textarea").fill(
+        "Thảo: Họp rà soát giao diện giữ 14h nhưng chuyển qua họp online Google Meet, nhắc trước 45 phút với 15 phút nha."
+    )
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => document.getElementById('field-changes-list').textContent.includes('Google Meet')"
+    )
+    page.locator("#btn-copy-proposal-summary").click()
+    page.wait_for_function(
+        "() => (document.getElementById('status-toast').textContent || '').includes('Google Meet')"
+    )
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        "() => document.getElementById('event-list').textContent.includes('Google Meet')"
+    )
+    assert page_errors == []
+    assert console_errors == []
