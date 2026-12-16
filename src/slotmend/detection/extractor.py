@@ -57,6 +57,16 @@ EXACT_NOON_RE = re.compile(
     re.IGNORECASE,
 )
 
+EXACT_MIDNIGHT_RE = re.compile(
+    r"\b(?:(?:đúng\s*|dung\s*)?nửa\s*đêm|(?:đúng\s*|dung\s*)?nua\s*dem|0\s*(?:h|giờ|gio)\s*(?:đêm|dem))\b",
+    re.IGNORECASE,
+)
+
+APPROX_UNCERTAIN_RE = re.compile(
+    r"\b(?:khoảng|khoang|tầm|tam)\b[^,.;!?\n]{1,32}\b(?:gì\s*đó|gi\s*do|gì\s*đấy|gi\s*day)\b",
+    re.IGNORECASE,
+)
+
 VAGUE_TIME_OR_DATE_RE = re.compile(
     r"\b(cuối\s*tuần(?:\s*này|\s*sau)?|cuoi\s*tuan(?:\s*nay|\s*sau)?|"
     r"(?:đầu|giữa|cuối|dau|giua|cuoi)\s*(?:tháng|thang)(?:\s*này|\s*nay|\s*sau|\s*tới|\s*toi)?|"
@@ -69,7 +79,7 @@ VAGUE_TIME_OR_DATE_RE = re.compile(
     r"(?:(?:tuần|tuan)\s*(?:sau|tới|toi)\s*)?(?:rảnh|ranh)\s*(?:hôm|hom|ngày|ngay|lúc|luc|giờ|gio)\s*(?:nào|nao)|"
     r"(?:hôm|hom|ngày|ngay|lúc|luc|giờ|gio)\s*(?:nào|nao)\s*(?:rảnh|ranh)|"
     r"(?:(?:sớm|som|lùi|lui|trễ|tre|dời|doi|đẩy|day)\s*(?:(?:lên|len|hơn|hon|lại|lai|thêm|them)\s*)?)?(?:mấy|may|vài|vai)\s*(?:ngày|ngay|hôm|hom|tuần|tuan)|"
-    r"(?:dời|đổi|chuyển|doi|chuyen)\s*(?:sang|qua)\s*(?:tuần\s*(?:sau|tới)\s*nữa|tuan\s*(?:sau|toi)\s*nua|(?:\d|hai|ba)\s*(?:tuần|tuan)\s*(?:nữa|nua)|tuần\s*sau|tuan\s*sau|tuần\s*tới|tuan\s*toi)(?=\s*(?:nhé|nha|đi|[,.;!?]|$)))\b",
+    r"(?:dời|đổi|chuyển|doi|chuyen)\s*(?:sang|qua)\s*(?:tuần\s*(?:sau|tới)\s*nữa|tuan\s*(?:sau|toi)\s*nua|(?:\d|hai|ba)\s*(?:tuần|tuan)\s*(?:nữa|nua)|tuần\s*sau|tuan\s*sau|tuần\s*tới|tuan\s*toi|tháng\s*(?:sau|tới)|thang\s*(?:sau|toi))(?=\s*(?:nhé|nha|đi|[,.;!?]|$)))\b",
     re.IGNORECASE,
 )
 
@@ -81,10 +91,10 @@ REMINDER_BILINGUAL_RE = re.compile(
 )
 
 REMINDER_RE = re.compile(
-    r"(?:rời\s*nhà|roi\s*nha|xuất\s*phát|xuat\s*phat|chuẩn\s*bị|chuan\s*bi|\bđi\b|"
-    r"nhắc(?:\s*nhở|\s*mình|\s*tui|\s*tụi\s*mình|\s*em|\s*anh|\s*chị|\s*mọi\s*người|\s*cả\s*nhà|\s*lịch|\s*rời\s*nhà)?|"
+    r"(?:(?:rời\s*nhà|roi\s*nha|xuất\s*phát|xuat\s*phat|chuẩn\s*bị|chuan\s*bi|\bđi\b)\s*(?:lại\s*|lai\s*)?(?:trước|truoc|trc)|"
+    r"(?:nhắc(?:\s*nhở|\s*mình|\s*tui|\s*tụi\s*mình|\s*em|\s*anh|\s*chị|\s*mọi\s*người|\s*cả\s*nhà|\s*lịch|\s*rời\s*nhà)?|"
     r"nhac(?:\s*nho|\s*minh|\s*tui|\s*tui\s*minh|\s*em|\s*anh|\s*chi|\s*moi\s*nguoi|\s*ca\s*nha|\s*lich|\s*roi\s*nha)?|báo|bao)\s*"
-    r"(?:lại\s*|lai\s*)?(?:trước|truoc|trc)\s*"
+    r"(?:lại\s*|lai\s*)?(?:trước|truoc|trc|sớm(?:\s*(?:hơn|trước))?|som(?:\s*(?:hon|truoc))?))\s*"
     r"(?:(nửa|nua)\s*(tiếng|tieng|giờ|gio)|"
     r"(\d{1,2})\s*(?:tiếng|tieng|giờ|gio)\s*(rưỡi|ruoi)|"
     r"(\d{1,2})\s*(?:h|giờ|gio|tiếng|tieng)\s*(\d{1,2})(?:\s*(?:phút|phut|p\b))?|"
@@ -142,16 +152,22 @@ DURATION_DELTA_SHORTEN_RE = re.compile(
     re.IGNORECASE,
 )
 
+_RANGE_TIME_ENDPOINT = (
+    r"\d{1,2}\s*(?:(?:h|g|giờ|gio)\s*(?:kém|kem)\s*\d{1,2}(?:\s*(?:phút|phut|p\b))?|"
+    r"(?::|h|g|giờ|gio)\s*(?:rưỡi|ruoi|\d{1,2})?|rưỡi|ruoi|r\b|(?=\s*(?:am|pm)\b))"
+    r"(?:\s*(?:sáng|trưa|trua|chiều|chieu|tối|đêm|dem|am|pm))?"
+)
+
 TIME_RANGE_RE = re.compile(
-    r"(?:từ\s+|tu\s+|from\s+)?(\d{1,2})\s*(?:(?::|h|g|giờ|gio)\s*(\d{1,2})?|rưỡi|ruoi|r\b|(?=\s*(?:am|pm)\b))\s*(?:am|pm)?\s*"
+    rf"(?:từ\s+|tu\s+|from\s+)?{_RANGE_TIME_ENDPOINT}\s*"
     r"(?:[-–—~]|đến|den|tới|toi|to)\s*"
-    r"(\d{1,2})\s*(?:(?::|h|g|giờ|gio)\s*(\d{1,2})?|rưỡi|ruoi|r\b|(?=\s*(?:am|pm)\b))\s*(?:am|pm)?",
+    rf"{_RANGE_TIME_ENDPOINT}",
     re.IGNORECASE,
 )
 
 EXTEND_END_ONLY_RE = re.compile(
     r"(?:kéo\s*dài|keo\s*dai|kết\s*thúc|ket\s*thuc)\s*(?:thêm\s*)?(?:đến|den|tới|toi|lúc|luc)\s*"
-    r"(\d{1,2})\s*(?:(?::|h|g|giờ|gio)\s*(\d{1,2})?|rưỡi|ruoi|r\b)",
+    rf"{_RANGE_TIME_ENDPOINT}",
     re.IGNORECASE,
 )
 
@@ -528,6 +544,8 @@ def _is_tentative(text: str) -> bool:
         return True
     if CONDITIONAL_RE.search(text):
         return True
+    if APPROX_UNCERTAIN_RE.search(text):
+        return True
     # If turn strongly asserts "chốt"/"chot" without question mark/conditional, treat as confirmed
     if re.search(r"\b(?:chốt|chot|xác nhận|đã đặt|quyết định)\b", low):
         return False
@@ -623,6 +641,11 @@ def _parse_times_in_text(text: str) -> list[tuple[int, int, bool, str, int]]:
     # Parse exact noon idioms ("giữa trưa", "đúng trưa", "đúng ngọ" -> 12:00)
     for m_noon in EXACT_NOON_RE.finditer(masked):
         results.append((12, 0, False, m_noon.group(0).strip(), m_noon.start()))
+
+    # Parse exact midnight idioms ("nửa đêm", "đúng nửa đêm", "0 giờ đêm" -> 00:00)
+    for m_mid in EXACT_MIDNIGHT_RE.finditer(masked):
+        results.append((0, 0, False, m_mid.group(0).strip(), m_mid.start()))
+    masked = EXACT_MIDNIGHT_RE.sub(lambda m: " " * len(m.group(0)), masked)
 
     for m in TIME_RE.finditer(masked):
         raw = m.group(0).strip()
@@ -777,6 +800,22 @@ def _parse_date_in_segment(text: str) -> ExtractedDate | None:
             )
 
     low = stripped.lower()
+    # Relative-month explicit day ("mùng 5 tháng sau", "ngày 10 tháng sau", "ngày 26 tháng này", "mồng 8 tháng tới")
+    m_rel_month_day = re.search(
+        r"\b(?:ngày|ngay|mùng|mung|mồng|mong)\s*(\d{1,2})\s*(?:tháng|thang)\s*(này|nay|sau|tới|toi)\b",
+        low,
+    )
+    if m_rel_month_day:
+        day_num = int(m_rel_month_day.group(1))
+        rel_tok = m_rel_month_day.group(2)
+        if 1 <= day_num <= 31:
+            return ExtractedDate(
+                kind="relative_month_day",
+                day=day_num,
+                month_offset=0 if rel_tok in ("này", "nay") else 1,
+                raw_phrase=m_rel_month_day.group(0).strip(),
+            )
+
     m_in_days = re.search(r"\b(\d{1,2})\s*(?:ngày|ngay)\s*(?:nữa|nua)\b", low)
     if m_in_days:
         days = int(m_in_days.group(1))
@@ -916,19 +955,23 @@ def _clean_location(raw_loc: str) -> str:
         r"tầm\s*(?:sáng|trưa|chiều|tối)(?:\s+(?:thứ|thu)\s*\w+)?|tam\s*(?:sang|trua|chieu|toi)(?:\s+(?:thứ|thu)\s*\w+)?|"
         r"(?:đầu|cuối|dau|cuoi)\s*(?:giờ|gio)\s*(?:sáng|sang|chiều|chieu)(?:\s+(?:thứ|thu)\s*\w+)?|"
         r"giữa\s*trưa(?:\s+thứ\s*\w+)?|đúng\s*(?:trưa|ngọ)(?:\s+thứ\s*\w+)?|"
+        r"(?:đúng\s*)?nửa\s*đêm|0\s*(?:h|giờ|gio)\s*(?:đêm|dem)|"
+        r"tháng\s*(?:này|nay|sau|tới|toi)|thang\s*(?:nay|sau|toi)|"
         r"(?:\d{1,2}|một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười)\s*ngày\s*nữa|"
         r"(?:quán|chỗ|phòng|địa\s*điểm|nơi)\s*cũ|"
-        r"(?:ngày|ngay|mùng|mung|mồng|mong)\s*\d{1,2}\s*(?:/|-|\s+th(?:á|a)ng\s+)\d{1,2}(?:\s*(?:/|-|\s+n(?:ă|a)m\s+)\d{4})?|"
+        r"(?:ngày|ngay|mùng|mung|mồng|mong)\s*\d{1,2}\s*(?:th(?:á|a)ng\s*(?:này|nay|sau|tới|toi)|(?:/|-|\s+th(?:á|a)ng\s+)\d{1,2}(?:\s*(?:/|-|\s+n(?:ă|a)m\s+)\d{4})?)|"
         r"\d{1,2}/\d{1,2}(?:/\d{4})?)",
         loc,
         re.IGNORECASE,
     ):
         return ""
+    if TIME_RANGE_RE.fullmatch(loc):
+        return ""
     if re.match(
-        r"^(?:thứ\s*\w+|thu\s*\w+|t[2-7]|chủ\s*nhật|chu\s*nhat|cn|ngày\s*\d|ngay\s*\d|mai|mốt|mot|hôm\s*nay|hom\s*nay|"
+        r"^(?:thứ\s*\w+|thu\s*\w+|t[2-7]|chủ\s*nhật|chu\s*nhat|cn|ngày\s*\d|ngay\s*\d|mùng\s*\d|mung\s*\d|mồng\s*\d|mong\s*\d|mai|mốt|mot|hôm\s*nay|hom\s*nay|"
         r"tomorrow|today|next\s+\w+|monday|mon|tuesday|tues?|wednesday|wed|thursday|thurs?|friday|fri|saturday|sat|sunday|sun|"
         r"(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi)\s+(?:nay|mai|mốt|mot|thứ|thu|t[2-7]|chủ\s*nhật|chu\s*nhat|cn)|"
-        r"\d{1,2}\s*(?:h|g|:|giờ|gio|rưỡi|ruoi|am\b|pm\b|o['’]?clock\b))",
+        r"(?:từ\s+|tu\s+|from\s+)?\d{1,2}\s*(?:h|g|:|giờ|gio|rưỡi|ruoi|am\b|pm\b|o['’]?clock\b))",
         loc,
         re.IGNORECASE,
     ):
@@ -1405,6 +1448,19 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
             if len(range_times) >= 2:
                 sh, sm, samb, sraw, _ = range_times[0]
                 eh, em, eamb, eraw, _ = range_times[1]
+                # Inherit AM/PM period across range endpoints ("8h rưỡi sáng đến 10h", "7h tối đến 9h", "8h đến 10h sáng")
+                if not samb and eamb:
+                    if sh >= 12 and 1 <= eh <= 11 and (eh + 12, em) > (sh, sm):
+                        eh += 12
+                        eamb = False
+                    elif sh < 12 and (eh, em) > (sh, sm):
+                        eamb = False
+                elif samb and not eamb:
+                    if eh >= 12 and 1 <= sh <= 11 and (sh + 12, sm) < (eh, em):
+                        sh += 12
+                        samb = False
+                    elif eh < 12 and (sh, sm) < (eh, em):
+                        samb = False
                 if (eh, em) <= (sh, sm) and not (samb or eamb):
                     extraction.invalid_time_range_reason = (
                         f"Khoảng giờ '{m_range.group(0).strip()}' có giờ kết thúc không muộn hơn giờ bắt đầu. "
@@ -1525,7 +1581,7 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
                     ed.kind == "weekday"
                     and extraction.referenced_weekday is not None
                     and ed.weekday != extraction.referenced_weekday
-                ) or (ed.kind in ("explicit", "relative_days"))
+                ) or (ed.kind in ("explicit", "relative_days", "relative_month_day"))
                 if is_explicit_date_shift:
                     ed.confirmed = confirmed
                     ed.evidence = ev
