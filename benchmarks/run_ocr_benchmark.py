@@ -1260,6 +1260,77 @@ CASES: list[SyntheticOcrCase] = [
         theme="viber_purple",
         rotate_deg=3.2,
     ),
+    SyntheticOcrCase(
+        case_id="ocr_101_dark_tilted_lui_lai_1_tuan",
+        header_title="Nhóm Giao Diện",
+        messages=[
+            ("Nam", "Họp rà soát giao diện lùi lại 1 tuần nhé.", "09:20"),
+            ("Lan", "Ok chốt lùi lại 1 tuần.", "09:21"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-24T14:00"},
+        theme="dark",
+        rotate_deg=-3.5,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_102_whatsapp_q20_hom_truoc_15h",
+        header_title="Nhóm Giao Diện",
+        messages=[
+            ("Minh", "Họp rà soát giao diện dời lên hôm trước lúc 15h nhé.", "10:15"),
+            ("An", "Ok chốt hôm trước 15h.", "10:16"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-16T15:00"},
+        theme="whatsapp_green",
+        jpeg_quality=20,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_103_viber_purple_nhac_truoc_hai_tieng",
+        header_title="Nhóm Sản Phẩm",
+        messages=[
+            ("Vy", "Ăn tối nhóm sản phẩm vẫn 19h thứ Sáu, nhắc trước hai tiếng nha.", "16:40"),
+            ("Huy", "Ok chốt nhắc trước hai tiếng.", "16:41"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"relative_reminder_minutes": "120"},
+        theme="viber_purple",
+        jpeg_quality=24,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_104_slack_dark_q22_lui_lai_hai_ngay",
+        header_title="#design-review",
+        messages=[
+            ("Linh", "Họp rà soát giao diện lùi lại hai ngày nhé.", "13:30"),
+            ("Tuấn", "Ok chốt lùi lại hai ngày.", "13:31"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-19T14:00"},
+        theme="slack_dark",
+        jpeg_quality=22,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_105_telegram_dark_day_som_len_1_tuan_and_venue",
+        header_title="Nhóm Sản Phẩm",
+        messages=[
+            ("Huy", "Ăn tối nhóm sản phẩm đẩy sớm lên 1 tuần và đổi sang Quán Tre Việt nha.", "17:10"),
+            ("Mai", "Ok chốt Quán Tre Việt.", "17:11"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-11T19:00", "location": "Tre Việt"},
+        theme="telegram_dark",
+        rotate_deg=2.8,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_106_teams_blur_non_leap_29_02_2027_ask",
+        header_title="Nhóm Giao Diện",
+        messages=[
+            ("Minh", "Họp rà soát giao diện dời sang ngày 29/02/2027 lúc 14h nhé.", "11:05"),
+        ],
+        expected_outcome="NEEDS_CLARIFICATION",
+        expected_field_contains={},
+        theme="teams_light",
+        blur_px=0.5,
+    ),
 ]
 
 
