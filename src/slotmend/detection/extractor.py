@@ -759,6 +759,19 @@ def _extract_reminder(text: str, evidence: ChatEvidence, confirmed: bool) -> Ext
             continue
         if 0 < mins <= 1440:
             found.append((m.start(), mins, m.group(0).strip()))
+            # Check for chained secondary tier right after "và <N> phút/tiếng" (e.g., "nhắc trước 1 tiếng và 20 phút")
+            tail_seg = text[m.end() : m.end() + 36]
+            m_chain = re.match(
+                r"^\s*(?:và|va|,)\s*(?:trước\s*|truoc\s*)?(\d{1,3})\s*(phút|phut|p\b|mins?|tiếng|tieng|giờ|gio|h\b)",
+                tail_seg,
+                re.IGNORECASE,
+            )
+            if m_chain:
+                c_val = int(m_chain.group(1))
+                c_unit = m_chain.group(2).lower()
+                c_mins = c_val * 60 if c_unit in ("tiếng", "tieng", "giờ", "gio", "h") else c_val
+                if 0 < c_mins <= 1440:
+                    found.append((m.end() + m_chain.start(), c_mins, m_chain.group(0).strip()))
 
     for m_bi in REMINDER_BILINGUAL_RE.finditer(text):
         # Skip spans already covered by REMINDER_RE

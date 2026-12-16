@@ -51,6 +51,10 @@ class SyntheticOcrCase:
     bottom_input_bar: bool = False
     recalled_after_first: bool = False
     watermark: bool = False
+    shadow_vignette: bool = False
+    forwarded_header: str | None = None
+    ultra_compact: bool = False
+    wide_desktop: bool = False
     expected_multi_count: int | None = None
 
 
@@ -535,6 +539,74 @@ CASES: list[SyntheticOcrCase] = [
         screenshot_slices=((0, 2), (1, 3), (2, 4), (3, 5), (4, 6)),
         bottom_input_bar=True,
     ),
+    SyntheticOcrCase(
+        case_id="ocr_43_shadow_vignette_camera_photo",
+        header_title="Nhóm Sản Phẩm",
+        messages=[
+            ("Minh", "Ăn tối nhóm sản phẩm chốt đổi sang 20h15 tại Quán Vườn Trúc nhé.", "18:05"),
+            ("Lan", "Ok chốt 20h15 ở Quán Vườn Trúc nha.", "18:07"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T20:15", "location": "Vườn Trúc"},
+        shadow_vignette=True,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_44_tiny_10px_multi_tier_reminders",
+        header_title="Họp Giao Diện",
+        messages=[
+            ("Huy", "Họp rà soát giao diện giữ 14h nhé, nhắc trước 1 tiếng và rời nhà trước 20 phút.", "09:15"),
+            ("An", "Ok chốt nhắc trước 1 tiếng và 20 phút.", "09:17"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"relative_reminder_minutes": "20"},
+        ultra_compact=True,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_45_telegram_dark_forwarded_header",
+        header_title="Telegram · Kỹ Thuật",
+        messages=[
+            ("Lan", "Gọi điện đối tác kỹ thuật chốt dời sang 21h15 trên Google Meet nhé.", "19:30"),
+            ("Minh", "Ok confirmed 21h15 Google Meet.", "19:32"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T21:15", "location": "Google Meet"},
+        theme="telegram_dark",
+        forwarded_header="Forwarded from Minh",
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_46_all_caps_urgent_vietnamese",
+        header_title="THÔNG BÁO GẤP",
+        messages=[
+            ("Minh", "ĂN TỐI NHÓM SẢN PHẨM CHỐT DỜI SANG 20H30 TẠI QUÁN PHỐ MỚI NHÉ!", "17:50"),
+            ("Lan", "OK CHỐT 20H30 QUÁN PHỐ MỚI!", "17:51"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T20:30", "location": "PHỐ MỚI"},
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_47_wide_desktop_crop_address_and_g_hour",
+        header_title="Kênh Họp Dự Án — Desktop",
+        messages=[
+            ("Huy", "Họp rà soát giao diện chốt đổi sang 18g45 tại 125 Nguyễn Huệ, Quận 1 nhé mọi người.", "10:40"),
+            ("An", "Ok chốt 18g45 ở 125 Nguyễn Huệ, Quận 1.", "10:42"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-17T18:45", "location": "125"},
+        wide_desktop=True,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_48_extreme_tilt_4_2_deg_dark_jpeg_q28",
+        header_title="Họp Giao Diện",
+        messages=[
+            ("Lan", "Họp rà soát giao diện push back 30 mins nha mọi người.", "08:50"),
+            ("Minh", "Ok chốt 14h30 nhé.", "08:52"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-17T14:30"},
+        theme="dark",
+        rotate_deg=4.2,
+        jpeg_quality=28,
+    ),
 ]
 
 
@@ -575,10 +647,16 @@ def _render_chat_html(
             if case.reply_quote and idx == 0
             else ""
         )
+        fwd_html = (
+            f'<div class="fwd-hdr">{case.forwarded_header}</div>'
+            if case.forwarded_header and idx == 0
+            else ""
+        )
         bubbles.append(
             f"""
             <div class="msg {side}">
               <div class="bubble">
+                {fwd_html}
                 {quote_html}
                 <div class="txt">{speaker}: {text}</div>
                 <div class="meta">{btime} · Đã xem</div>
@@ -631,6 +709,11 @@ def _render_chat_html(
         bub_l_bg, bub_r_bg, txt_fg, meta_fg = "#ffffff", "#e8ebfa", "#242424", "#616161"
         txt_r_fg, meta_r_fg = "#242424", "#616161"
         sep_bg, sep_fg = "#e0e0e0", "#464775"
+    elif case.theme == "telegram_dark":
+        body_bg, header_bg, header_fg = "#0e1621", "#17212b", "#f5f5f5"
+        bub_l_bg, bub_r_bg, txt_fg, meta_fg = "#182533", "#2b5278", "#f5f5f5", "#7f91a4"
+        txt_r_fg, meta_r_fg = "#f5f5f5", "#a3c0dc"
+        sep_bg, sep_fg = "#182533", "#a3c0dc"
     else:
         body_bg, header_bg, header_fg = "#e8eef5", "#145da0", "#ffffff"
         bub_l_bg, bub_r_bg, txt_fg, meta_fg = "#ffffff", "#dbeafe", "#111827", "#64748b"
@@ -640,9 +723,9 @@ def _render_chat_html(
     if case.theme == "dark":
         txt_r_fg, meta_r_fg = txt_fg, meta_fg
 
-    width_px = 360 if case.compact else 460
-    font_px = 12 if case.compact else 18
-    pad_px = "7px 9px" if case.compact else "12px 14px"
+    width_px = 320 if case.ultra_compact else (760 if case.wide_desktop else (360 if case.compact else 460))
+    font_px = 10 if case.ultra_compact else (12 if case.compact else 18)
+    pad_px = "6px 8px" if case.ultra_compact else ("7px 9px" if case.compact else "12px 14px")
     frame_styles = []
     if case.rotate_deg:
         frame_styles.append(f"transform: rotate({case.rotate_deg}deg); transform-origin: center center; margin: 16px;")
@@ -674,6 +757,8 @@ def _render_chat_html(
   .reply-quote {{ font-size: 12px; border-left: 3px solid #38bdf8; padding-left: 8px; margin-bottom: 6px; color: {meta_fg}; }}
   .sticker-card {{ background: #fef3c7; color: #92400e; padding: 10px 14px; border-radius: 14px; font-weight: 700; font-size: 14px; }}
   .recalled-card {{ background: #e2e8f0; color: #64748b; padding: 8px 12px; border-radius: 12px; font-style: italic; font-size: 13px; }}
+  .fwd-hdr {{ font-size: 11px; color: #6ab2f2; margin-bottom: 4px; font-style: italic; }}
+  .vignette-overlay {{ position: fixed; inset: 0; pointer-events: none; background: linear-gradient(125deg, rgba(15,23,42,0.0) 35%, rgba(15,23,42,0.28) 100%); }}
   .txt {{ font-size: {font_px}px; line-height: 1.45; }}
   .meta {{ font-size: 10px; color: {meta_fg}; margin-top: 4px; text-align: right; }}
   .msg.right .meta {{ color: {meta_r_fg}; }}
@@ -687,6 +772,7 @@ def _render_chat_html(
     <div class="body">{"".join(bubbles)}</div>
     {('<div class="input-bar"><span>Nhập tin nhắn...</span><span>Gửi</span></div>' if case.bottom_input_bar else '')}
   </div>
+  {('<div class="vignette-overlay"></div>' if case.shadow_vignette else '')}
 </body></html>"""
 
 
@@ -713,8 +799,8 @@ def run_ocr_benchmark(engine: str = "winrt", use_batch_stitch: bool = True) -> d
         with sync_playwright() as pw:
             browser = _launch_browser(pw)
             for case in CASES:
-                scale = 1 if case.compact else 2
-                width = 360 if case.compact else 460
+                scale = 1 if (case.compact or case.ultra_compact) else 2
+                width = 320 if case.ultra_compact else (760 if case.wide_desktop else (360 if case.compact else 460))
                 ctx = browser.new_context(viewport={"width": width, "height": 520}, device_scale_factor=scale)
                 page = ctx.new_page()
                 slices = case.screenshot_slices or ((0, len(case.messages)),)

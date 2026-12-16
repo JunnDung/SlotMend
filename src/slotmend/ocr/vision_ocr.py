@@ -361,7 +361,14 @@ _OCR_GLITCH_REPLACEMENTS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bddi\s+(?=budi\b|buoi\b|buổi\b|họp\b|hop\b)", re.IGNORECASE), "dời "),
     (re.compile(r"\b(?:ch[oóố]t\s+)?[Il1]di\s+(?:l[aạ]i\s+)?(?=\d)", re.IGNORECASE), "chốt lùi lại "),
     (re.compile(r"\b[Il1]di\s+l[aạ]i\b", re.IGNORECASE), "lùi lại"),
-    (re.compile(r"\btr[duư][dđo]c\b", re.IGNORECASE), "trước"),
+    (re.compile(r"\btr[duưe][dđeo]c\b", re.IGNORECASE), "trước"),
+    (re.compile(r"(?<=\d\s)ph[eé]t\b", re.IGNORECASE), "phút"),
+    (re.compile(r"\bngddi\b", re.IGNORECASE), "người"),
+    (re.compile(r"\bVddn\b"), "Vườn"),
+    (re.compile(r"\bM[dđ][il1]\b"), "Mới"),
+    (re.compile(r"\bD[dđ][il1](?=\s+(?:sang|qua|v[eề])\b)", re.IGNORECASE), "dời"),
+    (re.compile(r"(?<!\d)(1\d|2[0-3]|0?[6-9])1-4([0-5]\d)(?!\d)"), r"\1h\2"),
+    (re.compile(r"\b(ti[eéế]ng|gi[oờ])\s+vi\s+(?=\d{1,2}\s*(?:ph[uú]t|p\b))", re.IGNORECASE), r"\1 và "),
     (re.compile(r"\bbudi\b", re.IGNORECASE), "buổi"),
     (re.compile(r"\brdi\s+nha\b", re.IGNORECASE), "rời nhà"),
     (re.compile(r"\bPhdng\b", re.IGNORECASE), "Phòng"),
@@ -400,7 +407,7 @@ _OCR_GLITCH_REPLACEMENTS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bTra\s+[Il1]di\b", re.IGNORECASE), "Trả lời"),
     (
         re.compile(
-            r"(\d{1,2}\s*(?:h|g|:)\s*\d{0,2}(?:\s*(?:am|pm))?)\s+[d0]\s+(?=qu[aá]n\b|ph[oò]ng\b|ti[eệ]m\b|nh[aà]\s*h[aà]ng\b|t[oò]a\b|s[aả]nh\b)",
+            r"(\d{1,2}\s*(?:h|g|:)\s*\d{0,2}(?:\s*(?:am|pm))?)\s+[d0]\s+(?=qu[aá]n\b|ph[oò]ng\b|ti[eệ]m\b|nh[aà]\s*h[aà]ng\b|t[oò]a\b|s[aả]nh\b|\d+\s+[A-ZÀ-Ỹ])",
             re.IGNORECASE,
         ),
         r"\1 ở ",
@@ -456,7 +463,11 @@ def _merge_wrapped_chat_lines(lines: list[str], *, strip_mobile_chrome: bool = T
             if has_speaker_lines and not seen_first_speaker:
                 if _SPEAKER_LINE_RE.match(line):
                     seen_first_speaker = True
-                elif _STATUS_BAR_LINE_RE.match(line) or len(line.split()) <= 5:
+                elif (
+                    _STATUS_BAR_LINE_RE.match(line)
+                    or re.match(r"^(?:forwarded\s+from|chuyển\s+tiếp\s+từ)\b", line, re.IGNORECASE)
+                    or len(line.split()) <= 8
+                ):
                     # Skip top phone status bar & chat room title header before first speaker turn
                     continue
         if not filtered or _SPEAKER_LINE_RE.match(line):
