@@ -342,10 +342,10 @@ GLOBAL_NO_CHANGE_RE = re.compile(
 )
 
 KEEP_TIME_RE = re.compile(
-    r"(?:(?:giữ|giu|keep)\s*(?:(?:nguyên|nguyen)\s*)?(?:(?:giờ|gio|monday|mon|tuesday|tue|wednesday|wed|thursday|thu|friday|fri|saturday|sat|sunday|sun)\s*)?|"
-    r"(?:vẫn|van)\s*(?:là\s*|la\s*|giữ\s*|giu\s*|keep\s*)?|"
+    r"(?:(?:giữ|giu|keep)\s*(?:(?:nguyên|nguyen)\s*)?(?:(?:giờ|gio|monday|mon|tuesday|tue|wednesday|wed|thursday|thu|friday|fri|saturday|sat|sunday|sun|thứ\s*(?:hai|ba|tư|tu|năm|nam|sáu|sau|bảy|bay|[2-7])|thu\s*(?:hai|ba|tu|nam|sau|bay|[2-7])|chủ\s*nhật|chu\s*nhat|t[2-7]|cn)\s*)?|"
+    r"(?:vẫn|van)\s*(?:(?:là|la|giữ|giu|keep)\s*)?(?:(?:nguyên|nguyen)\s*)?(?:(?:giờ|gio|thứ\s*(?:hai|ba|tư|tu|năm|nam|sáu|sau|bảy|bay|[2-7])|thu\s*(?:hai|ba|tu|nam|sau|bay|[2-7])|chủ\s*nhật|chu\s*nhat|t[2-7]|cn)\s*)?|"
     r"(?:vẫn|van)\s*(?:để|de)\s*|(?:không|ko|khong|khum)\s*(?:đổi|doi)\s*(?:giờ|gio))\s*"
-    r"(?:(?:lúc|luc|at)\s*)?(\d{1,2})\s*(?:(?::|h|g|giờ|gio)\s*(\d{1,2})?|rưỡi|ruoi|r\b|am|pm)?",
+    r"(?:(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi|lúc|luc|at)\s*)?(\d{1,2})\s*(?:(?::|h|g|giờ|gio)\s*(\d{1,2})?|rưỡi|ruoi|r\b|am|pm)?",
     re.IGNORECASE,
 )
 
@@ -619,11 +619,11 @@ def _parse_date_in_segment(text: str) -> ExtractedDate | None:
     if re.search(r"\b(?:ngày\s*mốt|ngay\s*mot|ngày\s*kia|ngay\s*kia|\bmốt\b)\b", low):
         return ExtractedDate(kind="relative_days", offset_days=2, raw_phrase="ngày mốt")
     if (
-        re.search(r"\b(?:ngày\s*mai|ngay\s*mai|tomorrow|(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi)\s*mai)\b", low)
+        re.search(r"\b(?:ngày\s*mai|ngay\s*mai|ngmai|tomorrow|(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi)\s*mai)\b", low)
         or re.match(r"^mai\b", stripped)
     ):
         return ExtractedDate(kind="relative_days", offset_days=1, raw_phrase="ngày mai")
-    if re.search(r"\b(?:hôm\s*nay|hom\s*nay|today|(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi)\s*nay)\b", low):
+    if re.search(r"\b(?:hôm\s*nay|hom\s*nay|hnay|today|(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi)\s*nay)\b", low):
         return ExtractedDate(kind="relative_days", offset_days=0, raw_phrase="hôm nay")
 
     next_week = bool(
@@ -1235,7 +1235,8 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
                     re.search(
                         r"\b(?:dời|zời|chuyển|chuyen|"
                         r"(?:đổi|doi)\s*(?:ngày|ngay|sang|qua|lịch|lich|buổi|buoi|cuộc\s*họp|cuoc\s*hop|hẹn|hen|kèo|keo)|"
-                        r"chốt\s*về|chot\s*ve|lùi|lui|đẩy|day)\b",
+                        r"(?:chốt|chot)\s+(?:về|ve|sang|qua|t[2-7]|cn|chủ\s*nhật|chu\s*nhat|thứ\s*\w+|thu\s*\w+|hnay|hôm\s*nay|hom\s*nay|ngmai|ngày\s*mai|ngay\s*mai)|"
+                        r"lùi|lui|đẩy|day)\b",
                         text,
                         re.IGNORECASE,
                     )
@@ -1475,6 +1476,30 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
                 extraction.conflict_evidence = []
     if confirmed_times:
         extraction.time_intent = confirmed_times[-1]
+        if extraction.time_intent.ambiguous_12h and not extraction.time_intent.is_keep:
+            # Inherit unambiguous AM/PM from an earlier turn that mentioned the exact same 12h clock time
+            # (e.g. Turn 1: "8h30 sáng nhé?" -> Turn 3: "Ai cũng ok 8h30 rồi, chốt luôn nha")
+            ti_turn = extraction.time_intent.evidence.turn_index if extraction.time_intent.evidence else 999999
+            matching_unamb_hours = {
+                prev.hour
+                for prev in (tentative_times + confirmed_times[:-1])
+                if not prev.ambiguous_12h
+                and (prev.hour % 12) == (extraction.time_intent.hour % 12)
+                and prev.minute == extraction.time_intent.minute
+                and (prev.evidence is None or prev.evidence.turn_index < ti_turn)
+            }
+            if len(matching_unamb_hours) == 1:
+                resolved_hour = next(iter(matching_unamb_hours))
+                extraction.time_intent = ExtractedTime(
+                    hour=resolved_hour,
+                    minute=extraction.time_intent.minute,
+                    ambiguous_12h=False,
+                    raw_phrase=extraction.time_intent.raw_phrase,
+                    is_keep=extraction.time_intent.is_keep,
+                    confirmed=extraction.time_intent.confirmed,
+                    source_timezone=extraction.time_intent.source_timezone,
+                    evidence=extraction.time_intent.evidence,
+                )
         if extraction.time_intent.ambiguous_12h and not extraction.time_intent.is_keep:
             extraction.ambiguous_time_phrase = extraction.time_intent.raw_phrase
             extraction.ambiguous_time_evidence = extraction.time_intent.evidence
