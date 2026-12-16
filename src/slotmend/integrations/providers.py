@@ -594,6 +594,7 @@ def push_remote_event(
     password: str | None = None,
     bearer_token: str | None = None,
     allow_insecure_http: bool = False,
+    approved_fields: list[str] | None = None,
     timeout_s: float = 15.0,
 ) -> CalDavPushOutput:
     """Provider-agnostic explicit Write-Second push with ETag If-Match optimistic locking."""
@@ -636,14 +637,22 @@ def push_remote_event(
         if remote_etag:
             headers["If-Match"] = remote_etag
 
-        body: dict[str, Any] = {
-            "summary": event.summary,
-            "location": event.location,
-            "description": event.notes,
-            "status": "cancelled" if event.status == EventStatus.CANCELLED else "confirmed",
-            "start": {"dateTime": event.start_at, "timeZone": event.timezone},
-            "end": {"dateTime": event.end_at, "timeZone": event.timezone},
+        allowed_g = set(approved_fields) if approved_fields is not None else None
+        full_body_g: dict[str, tuple[str, Any]] = {
+            "summary": ("summary", event.summary),
+            "location": ("location", event.location),
+            "notes": ("description", event.notes),
+            "status": ("status", "cancelled" if event.status == EventStatus.CANCELLED else "confirmed"),
+            "start_at": ("start", {"dateTime": event.start_at, "timeZone": event.timezone}),
+            "end_at": ("end", {"dateTime": event.end_at, "timeZone": event.timezone}),
         }
+        body: dict[str, Any] = {
+            g_key: g_val
+            for field_name, (g_key, g_val) in full_body_g.items()
+            if allowed_g is None or field_name in allowed_g
+        }
+        if not body:
+            body = {g_key: g_val for g_key, g_val in full_body_g.values()}
         with httpx.Client(trust_env=False, timeout=timeout_s, follow_redirects=False) as client:
             resp = client.patch(href, json=body, headers=headers)
 
@@ -686,8 +695,9 @@ def push_remote_event(
         if remote_etag:
             headers_ms["If-Match"] = remote_etag
 
+        allowed_ms = set(approved_fields) if approved_fields is not None else None
         with httpx.Client(trust_env=False, timeout=timeout_s, follow_redirects=False) as client:
-            if event.status == EventStatus.CANCELLED:
+            if event.status == EventStatus.CANCELLED and (allowed_ms is None or "status" in allowed_ms):
                 cancel_url = f"{href.rstrip('/')}/cancel"
                 resp = client.post(
                     cancel_url,
@@ -697,19 +707,32 @@ def push_remote_event(
             else:
                 start_dt = datetime.fromisoformat(event.start_at)
                 end_dt = datetime.fromisoformat(event.end_at)
-                body_ms: dict[str, Any] = {
-                    "subject": event.summary,
-                    "location": {"displayName": event.location},
-                    "body": {"contentType": "text", "content": event.notes},
-                    "start": {
-                        "dateTime": start_dt.replace(tzinfo=None).isoformat(),
-                        "timeZone": event.timezone,
-                    },
-                    "end": {
-                        "dateTime": end_dt.replace(tzinfo=None).isoformat(),
-                        "timeZone": event.timezone,
-                    },
+                full_body_ms: dict[str, tuple[str, Any]] = {
+                    "summary": ("subject", event.summary),
+                    "location": ("location", {"displayName": event.location}),
+                    "notes": ("body", {"contentType": "text", "content": event.notes}),
+                    "start_at": (
+                        "start",
+                        {
+                            "dateTime": start_dt.replace(tzinfo=None).isoformat(),
+                            "timeZone": event.timezone,
+                        },
+                    ),
+                    "end_at": (
+                        "end",
+                        {
+                            "dateTime": end_dt.replace(tzinfo=None).isoformat(),
+                            "timeZone": event.timezone,
+                        },
+                    ),
                 }
+                body_ms: dict[str, Any] = {
+                    ms_key: ms_val
+                    for field_name, (ms_key, ms_val) in full_body_ms.items()
+                    if allowed_ms is None or field_name in allowed_ms
+                }
+                if not body_ms:
+                    body_ms = {ms_key: ms_val for ms_key, ms_val in full_body_ms.values()}
                 resp = client.patch(href, json=body_ms, headers=headers_ms)
 
         if resp.status_code == 412:

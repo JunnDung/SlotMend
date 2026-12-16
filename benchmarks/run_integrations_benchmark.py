@@ -700,7 +700,9 @@ def run_benchmark() -> dict[str, Any]:
                         assert ok["status"] == "APPLIED" and ok["push_id"]
                         ms_box["push_id"] = ok["push_id"]
                         assert ms_state.events["ms-evt-1"]["location"]["displayName"] == "Quán Mới Outlook"
-                        assert ms_state.events["ms-evt-1"]["body"]["content"] == "Mang tài liệu nhé"
+                        # True partial PATCH preserves original Outlook HTML body untouched when notes not approved!
+                        assert "Mang <b>tài liệu</b> nhé" in ms_state.events["ms-evt-1"]["body"]["content"]
+                        assert "Ghi chú riêng" not in ms_state.events["ms-evt-1"]["body"]["content"]
                         # Also verify cancel flow on Tokyo event
                         p_cancel = c3.post("/api/proposals/analyze", json={"chat_text": "Minh: Hủy buổi Họp đối tác Tokyo nhé, tuần sau tính lại.", "reference_date": "2026-12-15", "timezone": "Asia/Ho_Chi_Minh"}).json()
                         ap_cancel = c3.post("/api/proposals/apply", json={"proposal_id": p_cancel["proposal_id"]}).json()
@@ -2730,6 +2732,9 @@ def run_benchmark() -> dict[str, Any]:
     with tempfile.TemporaryDirectory() as tmp13:
         results.extend(_run_group13_checks(Path(tmp13)))
 
+    with tempfile.TemporaryDirectory() as tmp14:
+        results.extend(_run_group14_checks(Path(tmp14)))
+
     passed = sum(1 for r in results if r.passed)
     return {
         "passed": passed,
@@ -3016,6 +3021,300 @@ def _run_group13_checks(tmp_root: Path) -> list[CheckResult]:
         ms13_srv.server_close()
         cd13_srv.shutdown()
         cd13_srv.server_close()
+    return out
+
+
+def _run_group14_checks(tmp_root: Path) -> list[CheckResult]:
+    """Group 14 (#98): Selective-field reconcile-push, queue dry-run zero-write/zero-audit,
+    accept_remote + local Undo, REMOTE_DELETED (404) safety, missing confirm/allow_write guards,
+    and double-rollback idempotency."""
+    out: list[CheckResult] = []
+    g14 = _GoogleState()
+    g14.events["g-2"] = {
+        "id": "g-2",
+        "iCalUID": "g14-evt-2@slotmend.local",
+        "etag": '"g14-etag-2"',
+        "summary": "Họp kỹ thuật G14",
+        "location": "Phòng 201",
+        "description": "Ghi chú gốc G2",
+        "status": "confirmed",
+        "start": {"dateTime": "2026-12-19T10:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+        "end": {"dateTime": "2026-12-19T11:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+    }
+    g14.events["g-3"] = {
+        "id": "g-3",
+        "iCalUID": "g14-evt-3@slotmend.local",
+        "etag": '"g14-etag-3"',
+        "summary": "Cà phê G14",
+        "location": "Quán Cũ G3",
+        "description": "Ghi chú G3",
+        "status": "confirmed",
+        "start": {"dateTime": "2026-12-20T15:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+        "end": {"dateTime": "2026-12-20T16:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+    }
+    ms14 = _MsGraphState()
+    g14_srv, g14_url = _start_mock_google(g14)
+    ms14_srv, ms14_url = _start_mock_msgraph(ms14)
+    db14 = tmp_root / "group14.db"
+    shared: dict[str, Any] = {"batch_id": ""}
+
+    try:
+        app14 = create_app(db_path=db14)
+        with TestClient(app14) as c14:
+            assert c14.post(
+                "/api/integrations/pull",
+                json={"provider": "google_calendar", "endpoint_url": g14_url, "bearer_token": "ya29.M14_G"},
+            ).status_code == 200
+            assert c14.post(
+                "/api/integrations/pull",
+                json={"provider": "microsoft_graph", "endpoint_url": ms14_url, "bearer_token": "eyJ.M14_MS"},
+            ).status_code == 200
+
+            def m14_1() -> str:
+                evs = {e["uid"]: e for e in c14.get("/api/events").json()}
+                eg = evs["g-evt-1@slotmend.local"]
+                em = evs["ms-dinner-01@slotmend.local"]
+                # Edit BOTH location AND notes locally on both Google & Outlook
+                assert c14.patch(
+                    f"/api/events/{eg['id']}",
+                    json={
+                        "expected_version": eg["version"],
+                        "location": "Quán Duyệt Google M14",
+                        "notes": "Ghi chú riêng tư cục bộ Google",
+                    },
+                ).status_code == 200
+                assert c14.patch(
+                    f"/api/events/{em['id']}",
+                    json={
+                        "expected_version": em["version"],
+                        "location": "Phòng Duyệt Outlook M14",
+                        "notes": "Ghi chú riêng tư cục bộ Outlook",
+                    },
+                ).status_code == 200
+                orig_g_desc = g14.events["g-1"]["description"]
+                orig_ms_body = ms14.events["ms-evt-1"]["body"]["content"]
+
+                r_g = c14.post(
+                    "/api/integrations/push/reconcile",
+                    json={
+                        "event_id": eg["id"],
+                        "resolution": "merge_and_push",
+                        "approved_fields": ["location"],
+                        "allow_write": True,
+                        "confirm_merge": True,
+                        "bearer_token": "ya29.M14_G",
+                    },
+                ).json()
+                r_m = c14.post(
+                    "/api/integrations/push/reconcile",
+                    json={
+                        "event_id": em["id"],
+                        "resolution": "merge_and_push",
+                        "approved_fields": ["location"],
+                        "allow_write": True,
+                        "confirm_merge": True,
+                        "bearer_token": "eyJ.M14_MS",
+                    },
+                ).json()
+                assert r_g["status"] == "MERGED_AND_PUSHED"
+                assert r_m["status"] == "MERGED_AND_PUSHED"
+                assert g14.events["g-1"]["location"] == "Quán Duyệt Google M14"
+                assert g14.events["g-1"]["description"] == orig_g_desc
+                assert ms14.events["ms-evt-1"]["location"]["displayName"] == "Phòng Duyệt Outlook M14"
+                assert ms14.events["ms-evt-1"]["body"]["content"] == orig_ms_body
+                return "selective_reconcile_google_and_outlook_notes_private=ok"
+
+            def m14_2() -> str:
+                evs = {e["uid"]: e for e in c14.get("/api/events").json()}
+                e1 = evs["g-evt-1@slotmend.local"]
+                e2 = evs["g14-evt-2@slotmend.local"]
+                e3 = evs["g14-evt-3@slotmend.local"]
+                # e1: FAST_FORWARD_PUSH; e2: SAFE_MERGE_AVAILABLE; e3: CONFLICT_STOPPED
+                assert c14.patch(
+                    f"/api/events/{e1['id']}",
+                    json={"expected_version": e1["version"], "location": "Quán DryRun G1"},
+                ).status_code == 200
+                g14.events["g-2"]["summary"] = "Họp kỹ thuật (Server DryRun)"
+                g14.events["g-2"]["etag"] = '"g14-etag-2-dr"'
+                assert c14.patch(
+                    f"/api/events/{e2['id']}",
+                    json={"expected_version": e2["version"], "location": "Phòng DryRun G2"},
+                ).status_code == 200
+                g14.events["g-3"]["location"] = "Quán Server Conflict G3"
+                g14.events["g-3"]["etag"] = '"g14-etag-3-dr"'
+                assert c14.patch(
+                    f"/api/events/{e3['id']}",
+                    json={"expected_version": e3["version"], "location": "Quán Local Conflict G3"},
+                ).status_code == 200
+
+                patches_b = g14.patch_count
+                aud_b = len(c14.get("/api/integrations/push/audit").json())
+                dr = c14.post(
+                    "/api/integrations/queue/reconcile-push",
+                    json={
+                        "items": [
+                            {"event_id": e1["id"], "allow_safe_merge": True},
+                            {"event_id": e2["id"], "allow_safe_merge": True},
+                            {"event_id": e3["id"], "allow_safe_merge": True},
+                        ],
+                        "dry_run": True,
+                        "allow_write": False,
+                        "confirm_merge": False,
+                        "bearer_token": "ya29.M14_G",
+                    },
+                ).json()
+                assert dr["dry_run"] is True
+                assert dr["dry_run_count"] == 2 and dr["pushed_count"] == 0 and dr["conflict_count"] == 1
+                assert g14.patch_count == patches_b
+                assert len(c14.get("/api/integrations/push/audit").json()) == aud_b
+                return "queue_reconcile_dry_run_2_ok_1_conflict_0_writes_0_audit"
+
+            def m14_3() -> str:
+                evs = {e["uid"]: e for e in c14.get("/api/events").json()}
+                e3 = evs["g14-evt-3@slotmend.local"]
+                patches_b = g14.patch_count
+                acc = c14.post(
+                    "/api/integrations/push/reconcile",
+                    json={
+                        "event_id": e3["id"],
+                        "resolution": "accept_remote",
+                        "bearer_token": "ya29.M14_G",
+                    },
+                ).json()
+                assert acc["status"] == "ACCEPTED_REMOTE_PROPOSAL"
+                assert g14.patch_count == patches_b
+                prop_id = acc["proposal_id"]
+                assert prop_id
+                ap = c14.post("/api/proposals/apply", json={"proposal_id": prop_id}).json()
+                assert ap["status"] == "APPLIED"
+                assert ap["event"]["location"] == "Quán Server Conflict G3"
+                # 1-click local Undo restores local edit cleanly with 0 HTTP writes!
+                un = c14.post("/api/revisions/undo", json={}).json()
+                assert un["status"] == "UNDONE"
+                assert un["event"]["location"] == "Quán Local Conflict G3"
+                assert g14.patch_count == patches_b
+                return "accept_remote_apply_and_local_undo_0_http_writes"
+
+            def m14_4() -> str:
+                evs = {e["uid"]: e for e in c14.get("/api/events").json()}
+                e3 = evs["g14-evt-3@slotmend.local"]
+                # Server deletes g-3 remotely -> reconcile MUST detect REMOTE_DELETED (404), 0 writes
+                del g14.events["g-3"]
+                patches_b = g14.patch_count
+                prev = c14.post(
+                    "/api/integrations/push/reconcile",
+                    json={"event_id": e3["id"], "resolution": "preview", "bearer_token": "ya29.M14_G"},
+                ).json()
+                assert prev["status"] == "REMOTE_DELETED"
+                push_attempt = c14.post(
+                    "/api/integrations/push/reconcile",
+                    json={
+                        "event_id": e3["id"],
+                        "resolution": "merge_and_push",
+                        "allow_write": True,
+                        "confirm_merge": True,
+                        "bearer_token": "ya29.M14_G",
+                    },
+                ).json()
+                assert push_attempt["status"] == "REMOTE_DELETED"
+                assert g14.patch_count == patches_b
+                assert any(e["id"] == e3["id"] for e in c14.get("/api/events").json())
+                return "remote_deleted_404_safe_stop_0_recreate_local_preserved"
+
+            def m14_5() -> str:
+                evs = {e["uid"]: e for e in c14.get("/api/events").json()}
+                e1 = evs["g-evt-1@slotmend.local"]
+                patches_b = g14.patch_count
+                aud_b = len(c14.get("/api/integrations/push/audit").json())
+                for aw, cm in [(False, True), (True, False), (False, False)]:
+                    res = c14.post(
+                        "/api/integrations/queue/reconcile-push",
+                        json={
+                            "items": [{"event_id": e1["id"], "allow_safe_merge": True}],
+                            "allow_write": aw,
+                            "confirm_merge": cm,
+                            "bearer_token": "ya29.M14_G",
+                        },
+                    )
+                    assert res.status_code == 200
+                    data = res.json()
+                    assert data["pushed_count"] == 0 and data["rejected_count"] >= 1
+                assert g14.patch_count == patches_b
+                assert len(c14.get("/api/integrations/push/audit").json()) == aud_b
+
+                # Push e1 legitimately once to create a batch_id for rollback guard + m14_6
+                ok_push = c14.post(
+                    "/api/integrations/queue/reconcile-push",
+                    json={
+                        "items": [{"event_id": e1["id"], "allow_safe_merge": True}],
+                        "allow_write": True,
+                        "confirm_merge": True,
+                        "bearer_token": "ya29.M14_G",
+                    },
+                ).json()
+                assert ok_push["pushed_count"] == 1
+                shared["batch_id"] = ok_push["batch_id"]
+
+                patches_after_push = g14.patch_count
+                for aw, cr in [(False, True), (True, False)]:
+                    rb_rej = c14.post(
+                        "/api/integrations/queue/rollback",
+                        json={
+                            "batch_id": shared["batch_id"],
+                            "allow_write": aw,
+                            "confirm_rollback": cr,
+                            "bearer_token": "ya29.M14_G",
+                        },
+                    )
+                    assert rb_rej.status_code == 200 and rb_rej.json()["rolled_back_count"] == 0
+                assert g14.patch_count == patches_after_push
+                return "missing_write_or_confirm_guards_blocked_0_writes"
+
+            def m14_6() -> str:
+                bid = shared["batch_id"]
+                assert bid
+                rb1 = c14.post(
+                    "/api/integrations/queue/rollback",
+                    json={
+                        "batch_id": bid,
+                        "allow_write": True,
+                        "confirm_rollback": True,
+                        "bearer_token": "ya29.M14_G",
+                    },
+                ).json()
+                assert rb1["rolled_back_count"] == 1
+                patches_after_rb1 = g14.patch_count
+                loc_after_rb1 = g14.events["g-1"]["location"]
+
+                # Second rollback on the SAME batch_id MUST be idempotent (0 duplicate HTTP writes!)
+                rb2 = c14.post(
+                    "/api/integrations/queue/rollback",
+                    json={
+                        "batch_id": bid,
+                        "allow_write": True,
+                        "confirm_rollback": True,
+                        "bearer_token": "ya29.M14_G",
+                    },
+                ).json()
+                assert rb2["rolled_back_count"] == 0
+                assert g14.patch_count == patches_after_rb1
+                assert g14.events["g-1"]["location"] == loc_after_rb1
+                return "double_batch_rollback_idempotent_0_duplicate_writes"
+
+            for name, fn in [
+                ("selective_field_reconcile_push_keeps_unapproved_notes_private", m14_1),
+                ("queue_reconcile_dry_run_mixed_outcomes_0_writes_0_audit", m14_2),
+                ("accept_remote_resolution_apply_and_local_undo_0_http_writes", m14_3),
+                ("remote_deleted_404_stops_safely_0_recreate_local_preserved", m14_4),
+                ("missing_allow_write_or_confirm_guards_on_reconcile_and_rollback", m14_5),
+                ("double_batch_rollback_idempotency_0_duplicate_http_writes", m14_6),
+            ]:
+                out.append(_run_check(name, fn))
+    finally:
+        g14_srv.shutdown()
+        g14_srv.server_close()
+        ms14_srv.shutdown()
+        ms14_srv.server_close()
     return out
 
 
