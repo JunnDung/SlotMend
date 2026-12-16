@@ -376,3 +376,23 @@ def test_ocr_repairs_bilingual_slack_teams_and_street_address_glitches() -> None
     assert "09 ..rn" not in cleaned
     assert "3:30pm ở Phong 12A" in cleaned
     assert "đổi địa điểm sang 125" in cleaned
+
+
+def test_ocr_repairs_all_caps_tiny_font_and_desktop_header_glitches() -> None:
+    from slotmend.ocr.vision_ocr import _merge_wrapped_chat_lines
+
+    noisy = [
+        "09:41 5G 98%",
+        "Kénh HQP DV An — Desktop",
+        "Forwarded from Minh",
+        "Minh: AN NHOM sAN PHAM Ddl SANG 201-430 TAI QUAN PHO Mdl NHÉ!",
+        "An: Ok chốt nhac truec 1 tiếng vi 20 phét ở Quan Vddn Truc va 18g45 d 125 Nguyén Hué",
+    ]
+    cleaned = _merge_wrapped_chat_lines(noisy)
+    assert "Desktop" not in cleaned
+    assert "Forwarded from" not in cleaned
+    assert "20h30" in cleaned
+    assert "QUAN PHO Mới" in cleaned
+    assert "trước 1 tiếng và 20 phút" in cleaned
+    assert "Quan Vườn Truc" in cleaned
+    assert "18g45 ở 125" in cleaned
