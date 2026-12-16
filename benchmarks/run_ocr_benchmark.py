@@ -607,6 +607,89 @@ CASES: list[SyntheticOcrCase] = [
         rotate_deg=4.2,
         jpeg_quality=28,
     ),
+    SyntheticOcrCase(
+        case_id="ocr_49_whatsapp_green_regional_bua_mot",
+        header_title="Nhóm Sản Phẩm",
+        date_divider="Today",
+        messages=[
+            ("Vy", "Họp rà soát giao diện dời qua bữa mốt 3 giờ rưỡi chiều nha.", "09:10"),
+            ("Khoa", "Ok chốt 15h30 tại Hẻm 42 Lê Lợi, Phường Bến Nghé giùm tui.", "09:12"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-17T15:30", "location": "42"},
+        theme="whatsapp_green",
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_50_viber_purple_slang_cancel_be_keo",
+        header_title="Đối Tác Miền Nam",
+        messages=[
+            ("Hùng", "Gọi điện đối tác bể kèo rồi mọi người ơi, hủy kèo luôn nhé.", "11:05"),
+            ("Thảo", "Ok đồng ý hủy kèo nhé.", "11:07"),
+        ],
+        expected_outcome="PROPOSE_CANCEL",
+        expected_field_contains={"status": "CANCELLED"},
+        theme="viber_purple",
+        compact=True,
+        jpeg_quality=22,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_51_extreme_neg_tilt_4_5_dark_7_ruoi_toi",
+        header_title="Ăn Tối Nhóm",
+        messages=[
+            ("Minh", "Ăn tối nhóm sản phẩm chốt dời sang 7 rưỡi tối thứ Sáu nhé.", "16:40"),
+            ("Lan", "Ok chốt 19h30 tối thứ Sáu nha.", "16:42"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T19:30"},
+        theme="dark",
+        compact=True,
+        rotate_deg=-4.5,
+        jpeg_quality=26,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_52_unread_badge_sepia_floor_address",
+        header_title="Nhóm Sản Phẩm",
+        date_divider="3 tin nhắn mới · Hôm nay",
+        messages=[
+            ("Thảo", "Khỏi dời giờ nha, Ăn tối nhóm sản phẩm giữ 19h nhưng đổi qua Tầng 5 TTTM Vincom nhé.", "14:20"),
+            ("Tuấn", "Ok chốt Tầng 5 TTTM Vincom.", "14:22"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"location": "Vincom"},
+        theme="night_shift",
+        bottom_input_bar=True,
+        shadow_vignette=True,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_53_glare_jpeg_q22_delay_shift",
+        header_title="Họp Giao Diện",
+        messages=[
+            ("Khoa", "Họp rà soát giao diện dời xuống 20p nha cả nhà.", "13:15"),
+            ("Mai", "Ok chốt 14h20 nhé.", "13:16"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-17T14:20"},
+        theme="light_glare",
+        jpeg_quality=22,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_54_stitched_6_screenshots_multi_turn_and_reminders",
+        header_title="Nhóm Sản Phẩm",
+        date_divider="Hôm nay",
+        messages=[
+            ("Minh", "Tối thứ Sáu ăn tối nhóm sản phẩm mọi người đi đủ không?", "17:00"),
+            ("Lan", "Đi đủ nhé, mà quán cũ đông quá.", "17:02"),
+            ("Huy", "Hay đổi sang Quán Gió Mới cho thoáng?", "17:04"),
+            ("An", "Quán Gió Mới gần công ty đó, tiện lắm.", "17:06"),
+            ("Minh", "Vẫn giữ 19h đúng không mọi người?", "17:08"),
+            ("Lan", "Đúng rồi, giữ nguyên 19h nhé.", "17:10"),
+            ("Huy", "Vậy chốt Ăn tối nhóm sản phẩm giữ 19h, đổi qua Quán Gió Mới nha.", "17:12"),
+            ("An", "Ok chốt Quán Gió Mới, nhắc tui trước 45 phút nhé.", "17:14"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"location": "Gió Mới", "relative_reminder_minutes": "45"},
+        screenshot_slices=((0, 3), (1, 4), (2, 5), (3, 6), (4, 7), (5, 8)),
+    ),
 ]
 
 
@@ -714,6 +797,16 @@ def _render_chat_html(
         bub_l_bg, bub_r_bg, txt_fg, meta_fg = "#182533", "#2b5278", "#f5f5f5", "#7f91a4"
         txt_r_fg, meta_r_fg = "#f5f5f5", "#a3c0dc"
         sep_bg, sep_fg = "#182533", "#a3c0dc"
+    elif case.theme == "whatsapp_green":
+        body_bg, header_bg, header_fg = "#efeae2", "#008069", "#ffffff"
+        bub_l_bg, bub_r_bg, txt_fg, meta_fg = "#ffffff", "#d9fdd3", "#111b21", "#667781"
+        txt_r_fg, meta_r_fg = "#111b21", "#667781"
+        sep_bg, sep_fg = "#ffffff", "#54656f"
+    elif case.theme == "viber_purple":
+        body_bg, header_bg, header_fg = "#f3f1fb", "#7360f2", "#ffffff"
+        bub_l_bg, bub_r_bg, txt_fg, meta_fg = "#ffffff", "#7360f2", "#1e1b4b", "#6b7280"
+        txt_r_fg, meta_r_fg = "#ffffff", "#e0e7ff"
+        sep_bg, sep_fg = "#e4e0fa", "#4338ca"
     else:
         body_bg, header_bg, header_fg = "#e8eef5", "#145da0", "#ffffff"
         bub_l_bg, bub_r_bg, txt_fg, meta_fg = "#ffffff", "#dbeafe", "#111827", "#64748b"

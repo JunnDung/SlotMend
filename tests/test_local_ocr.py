@@ -396,3 +396,27 @@ def test_ocr_repairs_all_caps_tiny_font_and_desktop_header_glitches() -> None:
     assert "trước 1 tiếng và 20 phút" in cleaned
     assert "Quan Vườn Truc" in cleaned
     assert "18g45 ở 125" in cleaned
+
+
+def test_ocr_repairs_regional_whatsapp_viber_unread_and_glare_glitches() -> None:
+    from slotmend.ocr.vision_ocr import _merge_wrapped_chat_lines
+
+    noisy = [
+        "09:41 5G 98%",
+        "Nhóm Sản Phẩm",
+        "3 tin nhắn mới · Hôm nay",
+        "Vy: Hop ra soat giao dién đổi qua bCfa mot 3 giờ rddi chiéu nha.",
+        "Khoa: Ok chot 15h30 tai Hém 42 Lé Lgi, ddi xu6ng 20p, T TTM Vincom.",
+        "Hung: Goi dien doi tac bé kéo roi, hiy kéo nhé. • z.•rn",
+        "It:07",
+    ]
+    cleaned = _merge_wrapped_chat_lines(noisy)
+    assert "3 tin nhắn mới" not in cleaned
+    assert "It:07" not in cleaned
+    assert "z.•rn" not in cleaned
+    assert "bữa mốt 3 giờ rưỡi" in cleaned
+    assert "Hẻm 42" in cleaned
+    assert "dời xuống 20p" in cleaned
+    assert "TTTM Vincom" in cleaned
+    assert "bể kèo" in cleaned
+    assert "hủy kèo" in cleaned
