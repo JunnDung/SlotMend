@@ -7,6 +7,10 @@ const state = {
   searchQuery: "",
   activeFilter: "all",
   calendarView: "list",
+  monthCursorYear: null,
+  monthCursorMonth: null,
+  selectedMonthDay: null,
+  editOrig: null,
   recentHighlightIds: new Set(),
   watcherStatus: null,
   watcherPollTimer: null,
@@ -418,9 +422,32 @@ function renderEvents() {
     `;
   }
 
-  if (state.calendarView === "agenda") {
+  // Optional Month view day filter
+  const monthWrap = $("month-calendar-wrap");
+  if (monthWrap) {
+    monthWrap.classList.toggle("hidden", state.calendarView !== "month");
+    if (state.calendarView === "month") {
+      renderMonthCalendarGrid(visible);
+    }
+  }
+
+  let displayEvents = visible;
+  if (state.calendarView === "month" && state.selectedMonthDay) {
+    displayEvents = visible.filter((ev) => (ev.start_at || "").slice(0, 10) === state.selectedMonthDay);
+    const statusEl = $("event-count-status");
+    if (statusEl) {
+      statusEl.textContent = `Ngày ${state.selectedMonthDay.split("-").reverse().join("/")}: ${displayEvents.length} cuộc hẹn`;
+    }
+  }
+
+  if (state.calendarView === "month" && !displayEvents.length) {
+    list.innerHTML = `<li class="empty-state">Không có cuộc hẹn nào trong ngày đã chọn.</li>`;
+    return;
+  }
+
+  if (state.calendarView === "agenda" || state.calendarView === "month") {
     const grouped = new Map();
-    for (const ev of visible) {
+    for (const ev of displayEvents) {
       const dayKey = (ev.start_at || "").slice(0, 10) || "unknown";
       if (!grouped.has(dayKey)) grouped.set(dayKey, []);
       grouped.get(dayKey).push(ev);
@@ -440,7 +467,7 @@ function renderEvents() {
     }
     list.innerHTML = parts.join("");
   } else {
-    list.innerHTML = visible.map(renderEventLi).join("");
+    list.innerHTML = displayEvents.map(renderEventLi).join("");
   }
 
   for (const btn of list.querySelectorAll(".btn-edit-ev")) {
@@ -500,15 +527,163 @@ function renderRevisions() {
     .join("");
 }
 
+function renderMonthCalendarGrid(eventsForMonth) {
+  const grid = $("month-grid");
+  const labelEl = $("month-label");
+  const clearBtn = $("btn-month-clear-day");
+  if (!grid || !labelEl) return;
+
+  if (state.monthCursorYear === null || state.monthCursorMonth === null) {
+    const firstIso = eventsForMonth?.[0]?.start_at || state.events?.[0]?.start_at;
+    if (firstIso && /^\d{4}-\d{2}/.test(firstIso)) {
+      state.monthCursorYear = Number(firstIso.slice(0, 4));
+      state.monthCursorMonth = Number(firstIso.slice(5, 7)) - 1;
+    } else {
+      const now = new Date();
+      state.monthCursorYear = now.getFullYear();
+      state.monthCursorMonth = now.getMonth();
+    }
+  }
+  const yr = state.monthCursorYear;
+  const mo = state.monthCursorMonth;
+  labelEl.textContent = `Tháng ${mo + 1} / ${yr}`;
+  clearBtn?.classList.toggle("hidden", !state.selectedMonthDay);
+
+  const countByDay = new Map();
+  for (const ev of eventsForMonth) {
+    const k = (ev.start_at || "").slice(0, 10);
+    if (k) countByDay.set(k, (countByDay.get(k) || 0) + 1);
+  }
+
+  const firstOfMonth = new Date(yr, mo, 1);
+  const startDow = (firstOfMonth.getDay() + 6) % 7; // Monday=0 .. Sunday=6
+  const daysInMonth = new Date(yr, mo + 1, 0).getDate();
+  const prevMonthDays = new Date(yr, mo, 0).getDate();
+  const totalCells = Math.ceil((startDow + daysInMonth) / 7) * 7;
+
+  const pad = (n) => String(n).padStart(2, "0");
+  const cells = [];
+  for (let i = 0; i < totalCells; i++) {
+    let cYear = yr;
+    let cMonth = mo;
+    let cDay = i - startDow + 1;
+    let isOther = false;
+    if (cDay < 1) {
+      isOther = true;
+      cMonth = mo - 1;
+      if (cMonth < 0) {
+        cMonth = 11;
+        cYear = yr - 1;
+      }
+      cDay = prevMonthDays + cDay;
+    } else if (cDay > daysInMonth) {
+      isOther = true;
+      cDay = cDay - daysInMonth;
+      cMonth = mo + 1;
+      if (cMonth > 11) {
+        cMonth = 0;
+        cYear = yr + 1;
+      }
+    }
+    const isoDay = `${cYear}-${pad(cMonth + 1)}-${pad(cDay)}`;
+    const cnt = countByDay.get(isoDay) || 0;
+    const isSel = state.selectedMonthDay === isoDay;
+    const cls = [
+      "month-day-btn",
+      isOther ? "is-other-month" : "",
+      cnt > 0 ? "has-events" : "",
+      isSel ? "is-selected" : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    const aria = `Ngày ${pad(cDay)}/${pad(cMonth + 1)}/${cYear}${cnt > 0 ? `, có ${cnt} cuộc hẹn` : ""}`;
+    cells.push(
+      `<button type="button" class="${cls}" data-day="${isoDay}" aria-label="${escapeHtml(aria)}" aria-pressed="${isSel ? "true" : "false"}"><span>${cDay}</span>${cnt > 0 ? `<span class="month-day-count">${cnt}</span>` : ""}</button>`
+    );
+  }
+  grid.innerHTML = cells.join("");
+  for (const b of grid.querySelectorAll(".month-day-btn")) {
+    b.addEventListener("click", () => {
+      const d = b.dataset.day;
+      state.selectedMonthDay = state.selectedMonthDay === d ? null : d;
+      renderEvents();
+    });
+  }
+}
+
+function isoToDatetimeLocal(isoStr) {
+  if (!isoStr || isoStr.length < 16) return "";
+  return isoStr.slice(0, 16);
+}
+
+function datetimeLocalToOffsetIso(localVal, existingIso) {
+  if (!localVal) return null;
+  const tzSuffixMatch = (existingIso || "").match(/([+-]\d{2}:\d{2}|Z)$/);
+  const suffix = tzSuffixMatch ? tzSuffixMatch[1] : "+07:00";
+  return localVal.length === 16 ? `${localVal}:00${suffix}` : `${localVal}${suffix}`;
+}
+
+function openCreateEventModal() {
+  state.lastEditEventId = null;
+  state.editOrig = null;
+  $("edit-dialog-title").textContent = "Thêm cuộc hẹn mới";
+  $("edit-event-mode").value = "create";
+  $("edit-event-id").value = "";
+  $("edit-event-version").value = "0";
+  $("edit-summary").value = "";
+  const refDay = $("ref-date-input")?.value || new Date().toISOString().slice(0, 10);
+  $("edit-start-at").value = `${refDay}T09:00`;
+  $("edit-end-at").value = `${refDay}T10:00`;
+  $("edit-location").value = "";
+  $("edit-reminder-minutes").value = "30";
+  $("edit-status").value = "CONFIRMED";
+  $("edit-status-wrap")?.classList.add("hidden");
+  $("edit-notes").value = "";
+  $("btn-save-manual-edit").textContent = "Tạo cuộc hẹn";
+  $("edit-dialog").showModal();
+  $("edit-summary").focus();
+}
+
 function openEditModal(eventId) {
   const ev = state.events.find((e) => e.id === eventId);
   if (!ev) return;
   state.lastEditEventId = ev.id;
+  const startLoc = isoToDatetimeLocal(ev.start_at);
+  const endLoc = isoToDatetimeLocal(ev.end_at);
+  const remStr =
+    ev.relative_reminder_minutes !== null && ev.relative_reminder_minutes !== undefined
+      ? String(ev.relative_reminder_minutes)
+      : "";
+  state.editOrig = {
+    startLoc,
+    endLoc,
+    startIso: ev.start_at,
+    endIso: ev.end_at,
+    remStr,
+    status: ev.status || "CONFIRMED",
+  };
+  $("edit-dialog-title").textContent = "Chỉnh sửa trực tiếp cuộc hẹn";
+  $("edit-event-mode").value = "edit";
   $("edit-event-id").value = ev.id;
   $("edit-event-version").value = String(ev.version);
   $("edit-summary").value = ev.summary;
+  $("edit-start-at").value = startLoc;
+  $("edit-end-at").value = endLoc;
   $("edit-location").value = ev.location || "";
+  const remSel = $("edit-reminder-minutes");
+  if (remSel) {
+    if (remStr && !Array.from(remSel.options).some((o) => o.value === remStr)) {
+      const opt = document.createElement("option");
+      opt.value = remStr;
+      opt.textContent = `Trước ${remStr} phút`;
+      remSel.appendChild(opt);
+    }
+    remSel.value = remStr;
+  }
+  $("edit-status").value = ev.status || "CONFIRMED";
+  $("edit-status-wrap")?.classList.remove("hidden");
   $("edit-notes").value = ev.notes || "";
+  $("btn-save-manual-edit").textContent = "Lưu thay đổi";
   $("edit-dialog").showModal();
   $("edit-notes").focus();
 }
@@ -1303,20 +1478,73 @@ function wireEvents() {
     }
   });
 
+  $("btn-new-event")?.addEventListener("click", () => {
+    openCreateEventModal();
+  });
+
   $("edit-event-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    const mode = $("edit-event-mode")?.value || "edit";
+    const summaryVal = $("edit-summary").value.trim();
+    const locationVal = $("edit-location").value.trim();
+    const notesVal = $("edit-notes").value.trim();
+    const startLoc = $("edit-start-at")?.value || "";
+    const endLoc = $("edit-end-at")?.value || "";
+    const remVal = $("edit-reminder-minutes")?.value || "";
+    const statusVal = $("edit-status")?.value || "CONFIRMED";
+
+    if (mode === "create") {
+      try {
+        const tz = ($("tz-input")?.value || "").trim() || "Asia/Ho_Chi_Minh";
+        const created = await apiJson("/api/events", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            summary: summaryVal,
+            start_at: datetimeLocalToOffsetIso(startLoc, ""),
+            end_at: datetimeLocalToOffsetIso(endLoc, ""),
+            timezone: tz,
+            location: locationVal,
+            notes: notesVal,
+            relative_reminder_minutes: remVal ? Number(remVal) : null,
+          }),
+        });
+        if (created?.id) state.recentHighlightIds.add(created.id);
+        $("edit-dialog").close();
+        showToast(`Đã thêm cuộc hẹn mới '${created.summary}'.`);
+        await refreshEventsAndRevisions();
+      } catch (err) {
+        showToast(`Lỗi tạo lịch: ${err.message}`);
+      }
+      return;
+    }
+
     const id = $("edit-event-id").value;
     const version = Number($("edit-event-version").value);
+    const orig = state.editOrig || {};
+    const patchBody = {
+      expected_version: version,
+      summary: summaryVal,
+      location: locationVal,
+      notes: notesVal,
+    };
+    if (startLoc && startLoc !== orig.startLoc) {
+      patchBody.start_at = datetimeLocalToOffsetIso(startLoc, orig.startIso);
+    }
+    if (endLoc && endLoc !== orig.endLoc) {
+      patchBody.end_at = datetimeLocalToOffsetIso(endLoc, orig.endIso);
+    }
+    if (remVal && remVal !== orig.remStr) {
+      patchBody.relative_reminder_minutes = Number(remVal);
+    }
+    if (statusVal && statusVal !== orig.status) {
+      patchBody.status = statusVal;
+    }
     try {
       await apiJson(`/api/events/${encodeURIComponent(id)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          expected_version: version,
-          summary: $("edit-summary").value.trim(),
-          location: $("edit-location").value.trim(),
-          notes: $("edit-notes").value.trim(),
-        }),
+        body: JSON.stringify(patchBody),
       });
       $("edit-dialog").close();
       showToast("Đã cập nhật trực tiếp cuộc hẹn.");
@@ -2023,18 +2251,51 @@ function wireEvents() {
     }
   });
 
-  // Calendar List vs Agenda View switcher
+  // Calendar List vs Agenda vs Month View switcher
   function setCalendarView(mode) {
-    state.calendarView = mode === "agenda" ? "agenda" : "list";
-    const isList = state.calendarView === "list";
-    $("btn-view-list")?.classList.toggle("is-active", isList);
-    $("btn-view-list")?.setAttribute("aria-pressed", isList ? "true" : "false");
-    $("btn-view-agenda")?.classList.toggle("is-active", !isList);
-    $("btn-view-agenda")?.setAttribute("aria-pressed", !isList ? "true" : "false");
+    state.calendarView = mode === "agenda" || mode === "month" ? mode : "list";
+    if (state.calendarView !== "month") {
+      state.selectedMonthDay = null;
+    }
+    for (const [btnId, targetMode] of [
+      ["btn-view-list", "list"],
+      ["btn-view-agenda", "agenda"],
+      ["btn-view-month", "month"],
+    ]) {
+      const isAct = state.calendarView === targetMode;
+      $(btnId)?.classList.toggle("is-active", isAct);
+      $(btnId)?.setAttribute("aria-pressed", isAct ? "true" : "false");
+    }
     renderEvents();
   }
   $("btn-view-list")?.addEventListener("click", () => setCalendarView("list"));
   $("btn-view-agenda")?.addEventListener("click", () => setCalendarView("agenda"));
+  $("btn-view-month")?.addEventListener("click", () => setCalendarView("month"));
+
+  $("btn-month-prev")?.addEventListener("click", () => {
+    if (state.monthCursorMonth === null) return;
+    state.monthCursorMonth -= 1;
+    if (state.monthCursorMonth < 0) {
+      state.monthCursorMonth = 11;
+      state.monthCursorYear -= 1;
+    }
+    state.selectedMonthDay = null;
+    renderEvents();
+  });
+  $("btn-month-next")?.addEventListener("click", () => {
+    if (state.monthCursorMonth === null) return;
+    state.monthCursorMonth += 1;
+    if (state.monthCursorMonth > 11) {
+      state.monthCursorMonth = 0;
+      state.monthCursorYear += 1;
+    }
+    state.selectedMonthDay = null;
+    renderEvents();
+  });
+  $("btn-month-clear-day")?.addEventListener("click", () => {
+    state.selectedMonthDay = null;
+    renderEvents();
+  });
 
   // Auto-Pilot & Local Chat Watcher controls
   $("btn-watcher-toggle")?.addEventListener("click", async () => {

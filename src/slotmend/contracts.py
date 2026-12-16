@@ -352,6 +352,18 @@ class UndoResult(BaseModel):
     message: str = ""
 
 
+class EventManualCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    summary: str = Field(min_length=1, max_length=200)
+    start_at: str
+    end_at: str
+    timezone: str = "Asia/Ho_Chi_Minh"
+    location: str = ""
+    notes: str = ""
+    relative_reminder_minutes: int | None = None
+
+
 class EventManualUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
