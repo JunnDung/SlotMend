@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi.testclient import TestClient
 
@@ -48,6 +49,8 @@ class _CalDavState:
         )
         self.put_count = 0
         self.force_next_put_status = 0
+        self.force_next_put_retry_after = ""
+        self.force_next_report_malformed = False
         self.resources: dict[str, dict[str, str]] | None = None
 
 
@@ -60,6 +63,15 @@ def _start_mock_caldav(state: _CalDavState) -> tuple[HTTPServer, str]:
             length = int(self.headers.get("Content-Length", "0"))
             if length > 0:
                 self.rfile.read(length)
+            if state.force_next_report_malformed:
+                state.force_next_report_malformed = False
+                bad = b"<d:multistatus><broken-xml"
+                self.send_response(207)
+                self.send_header("Content-Type", "application/xml; charset=utf-8")
+                self.send_header("Content-Length", str(len(bad)))
+                self.end_headers()
+                self.wfile.write(bad)
+                return
             if state.resources is not None:
                 items_xml = "".join(
                     f"<d:response><d:href>{href}</d:href><d:propstat><d:prop>"
@@ -92,8 +104,12 @@ def _start_mock_caldav(state: _CalDavState) -> tuple[HTTPServer, str]:
             raw = self.rfile.read(length) if length > 0 else b""
             if state.force_next_put_status:
                 code = state.force_next_put_status
+                retry_after = state.force_next_put_retry_after
                 state.force_next_put_status = 0
+                state.force_next_put_retry_after = ""
                 self.send_response(code)
+                if retry_after:
+                    self.send_header("Retry-After", retry_after)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
@@ -169,6 +185,10 @@ class _GoogleState:
         self.patch_count = 0
         self.force_next_patch_412 = False
         self.force_next_patch_status = 0
+        self.force_next_patch_retry_after = ""
+        self.page_size = 0
+        self.force_loop_token = False
+        self.force_next_get_malformed = False
 
 
 def _start_mock_google(state: _GoogleState) -> tuple[HTTPServer, str]:
@@ -178,7 +198,29 @@ def _start_mock_google(state: _GoogleState) -> tuple[HTTPServer, str]:
 
         def do_GET(self) -> None:  # noqa: N802
             state.get_count += 1
-            body = json.dumps({"items": list(state.events.values())}).encode("utf-8")
+            if state.force_next_get_malformed:
+                state.force_next_get_malformed = False
+                bad = b'{"items": [{"id": "truncated"'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(bad)))
+                self.end_headers()
+                self.wfile.write(bad)
+                return
+            all_vals = list(state.events.values())
+            if state.page_size > 0:
+                qs = parse_qs(urlsplit(self.path).query)
+                tok = (qs.get("pageToken") or ["0"])[0]
+                offset = int(tok) if tok.isdigit() else 0
+                chunk = all_vals[offset : offset + state.page_size]
+                payload: dict[str, Any] = {"items": chunk}
+                if state.force_loop_token:
+                    payload["nextPageToken"] = "repeat-forever"
+                elif offset + state.page_size < len(all_vals):
+                    payload["nextPageToken"] = str(offset + state.page_size)
+                body = json.dumps(payload).encode("utf-8")
+            else:
+                body = json.dumps({"items": all_vals}).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
@@ -190,8 +232,12 @@ def _start_mock_google(state: _GoogleState) -> tuple[HTTPServer, str]:
             raw = self.rfile.read(length) if length > 0 else b"{}"
             if state.force_next_patch_status:
                 code = state.force_next_patch_status
+                retry_after = state.force_next_patch_retry_after
                 state.force_next_patch_status = 0
+                state.force_next_patch_retry_after = ""
                 self.send_response(code)
+                if retry_after:
+                    self.send_header("Retry-After", retry_after)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
@@ -298,15 +344,44 @@ class _MsGraphState:
         self.patch_count = 0
         self.cancel_count = 0
         self.force_next_patch_status = 0
+        self.force_next_patch_retry_after = ""
+        self.page_size = 0
+        self.force_cross_origin_next_link = False
+        self.force_next_get_malformed = False
 
 
 def _start_mock_msgraph(state: _MsGraphState) -> tuple[HTTPServer, str]:
+    srv_port_box: list[int] = [0]
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
             return
 
         def do_GET(self) -> None:  # noqa: N802
-            body = json.dumps({"value": list(state.events.values())}).encode("utf-8")
+            if state.force_next_get_malformed:
+                state.force_next_get_malformed = False
+                bad = b'{"value": [invalid-json'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(bad)))
+                self.end_headers()
+                self.wfile.write(bad)
+                return
+            all_vals = list(state.events.values())
+            if state.page_size > 0:
+                qs = parse_qs(urlsplit(self.path).query)
+                skip = int((qs.get("$skip") or ["0"])[0])
+                chunk = all_vals[skip : skip + state.page_size]
+                payload: dict[str, Any] = {"value": chunk}
+                if state.force_cross_origin_next_link:
+                    payload["@odata.nextLink"] = "https://evil.example.com/steal-token"
+                elif skip + state.page_size < len(all_vals):
+                    payload["@odata.nextLink"] = (
+                        f"http://127.0.0.1:{srv_port_box[0]}/v1.0/me/events?$skip={skip + state.page_size}"
+                    )
+                body = json.dumps(payload).encode("utf-8")
+            else:
+                body = json.dumps({"value": all_vals}).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
@@ -318,8 +393,12 @@ def _start_mock_msgraph(state: _MsGraphState) -> tuple[HTTPServer, str]:
             raw = self.rfile.read(length) if length > 0 else b"{}"
             if state.force_next_patch_status:
                 code = state.force_next_patch_status
+                retry_after = state.force_next_patch_retry_after
                 state.force_next_patch_status = 0
+                state.force_next_patch_retry_after = ""
                 self.send_response(code)
+                if retry_after:
+                    self.send_header("Retry-After", retry_after)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
@@ -379,6 +458,7 @@ def _start_mock_msgraph(state: _MsGraphState) -> tuple[HTTPServer, str]:
 
     srv = HTTPServer(("127.0.0.1", 0), Handler)
     port = srv.server_address[1]
+    srv_port_box[0] = port
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, f"http://127.0.0.1:{port}/v1.0/me/events"
 
@@ -2068,6 +2148,221 @@ def run_benchmark() -> dict[str, Any]:
                                                             ("outlook_502_transient_error_preserves_state_and_audit", m9_6),
                                                         ]:
                                                             results.append(_run_check(n, f))
+
+                                                        # ------------------------------------------------------
+                                                        # 10. Pagination, Anti-SSRF NextLink, 429/401/403 & Malformed Resilience (8 cases -> 66/66)
+                                                        # ------------------------------------------------------
+                                                        g10_state = _GoogleState()
+                                                        g10_state.events["g-p2"] = {
+                                                            "id": "g-p2",
+                                                            "iCalUID": "g-page2@slotmend.local",
+                                                            "etag": '"g-etag-p2"',
+                                                            "summary": "Họp Trang 2 Google",
+                                                            "location": "Phòng Trang 2",
+                                                            "description": "Ghi chú trang 2",
+                                                            "status": "confirmed",
+                                                            "start": {"dateTime": "2026-12-21T10:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+                                                            "end": {"dateTime": "2026-12-21T11:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+                                                        }
+                                                        g10_state.events["g-p3"] = {
+                                                            "id": "g-p3",
+                                                            "iCalUID": "g-page3@slotmend.local",
+                                                            "etag": '"g-etag-p3"',
+                                                            "summary": "Họp Trang 3 Google",
+                                                            "location": "Phòng Trang 3",
+                                                            "description": "Ghi chú trang 3",
+                                                            "status": "confirmed",
+                                                            "start": {"dateTime": "2026-12-22T14:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+                                                            "end": {"dateTime": "2026-12-22T15:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+                                                        }
+                                                        g10_state.page_size = 2  # 4 events across 2 pages!
+                                                        g10_srv, g10_url = _start_mock_google(g10_state)
+
+                                                        ms10_state = _MsGraphState()
+                                                        ms10_state.page_size = 2  # 4 events across 2 @odata.nextLink pages!
+                                                        ms10_srv, ms10_url = _start_mock_msgraph(ms10_state)
+
+                                                        cd10_state = _CalDavState()
+                                                        cd10_srv, cd10_url = _start_mock_caldav(cd10_state)
+                                                        try:
+                                                            with TestClient(create_app(db_path=str(Path(tmp) / "m10_paging_auth.db"))) as c10:
+
+                                                                def m10_1() -> str:
+                                                                    # Google Calendar multi-page nextPageToken pull fetches all events
+                                                                    r = c10.post(
+                                                                        "/api/integrations/pull",
+                                                                        json={
+                                                                            "provider": "google_calendar",
+                                                                            "endpoint_url": g10_url,
+                                                                            "bearer_token": "ya29.M10_PAGE_SECRET",
+                                                                        },
+                                                                    )
+                                                                    assert r.status_code == 200 and r.json()["linked_count"] == 4
+                                                                    uids = {e["uid"] for e in c10.get("/api/events").json()}
+                                                                    assert {"g-evt-1@slotmend.local", "g-page2@slotmend.local", "g-page3@slotmend.local"}.issubset(uids)
+                                                                    assert g10_state.get_count == 2
+                                                                    return "google_multipage_nextPageToken=4_events_2_pages"
+
+                                                                def m10_2() -> str:
+                                                                    # Outlook/Graph multi-page @odata.nextLink pull fetches page-1 & page-2 events (all-day safely flagged)
+                                                                    r = c10.post(
+                                                                        "/api/integrations/pull",
+                                                                        json={
+                                                                            "provider": "microsoft_graph",
+                                                                            "endpoint_url": ms10_url,
+                                                                            "bearer_token": "eyJ.M10_MS_SECRET",
+                                                                        },
+                                                                    )
+                                                                    assert r.status_code == 200 and r.json()["linked_count"] == 3
+                                                                    uids = {e["uid"] for e in c10.get("/api/events").json()}
+                                                                    assert {"ms-dinner-01@slotmend.local", "ms-tokyo-01@slotmend.local", "ms-recur-01@slotmend.local"}.issubset(uids)
+                                                                    return "outlook_multipage_odata_nextLink=3_linked_across_2_pages"
+
+                                                                def m10_3() -> str:
+                                                                    # Anti-SSRF guard blocks cross-origin @odata.nextLink before leaking Bearer token
+                                                                    ms10_state.force_cross_origin_next_link = True
+                                                                    r = c10.post(
+                                                                        "/api/integrations/pull",
+                                                                        json={
+                                                                            "provider": "microsoft_graph",
+                                                                            "endpoint_url": ms10_url,
+                                                                            "bearer_token": "eyJ.DO_NOT_LEAK_SSRF",
+                                                                        },
+                                                                    )
+                                                                    ms10_state.force_cross_origin_next_link = False
+                                                                    assert r.status_code == 400
+                                                                    assert "SSRF" in r.json()["detail"] or "nguồn gốc" in r.json()["detail"]
+                                                                    assert "DO_NOT_LEAK_SSRF" not in "\n".join(log_records)
+                                                                    return "cross_origin_nextLink_ssrf_blocked=400"
+
+                                                                def m10_4() -> str:
+                                                                    # Infinite repeating nextPageToken terminates safely (cycle detection)
+                                                                    g10_state.force_loop_token = True
+                                                                    gets_before = g10_state.get_count
+                                                                    r = c10.post(
+                                                                        "/api/integrations/pull",
+                                                                        json={
+                                                                            "provider": "google_calendar",
+                                                                            "endpoint_url": g10_url,
+                                                                            "bearer_token": "ya29.M10_PAGE_SECRET",
+                                                                        },
+                                                                    )
+                                                                    g10_state.force_loop_token = False
+                                                                    assert r.status_code == 200
+                                                                    assert (g10_state.get_count - gets_before) == 2
+                                                                    return "google_loop_token_stopped_in_2_requests=ok"
+
+                                                                def m10_5() -> str:
+                                                                    # HTTP 429 Too Many Requests with Retry-After on Google & Outlook push
+                                                                    evs = {e["uid"]: e["id"] for e in c10.get("/api/events").json()}
+                                                                    g_id = evs["g-page2@slotmend.local"]
+                                                                    ms_id = evs["ms-dinner-01@slotmend.local"]
+                                                                    c10.patch(f"/api/events/{g_id}", json={"location": "Phòng 429 G"})
+                                                                    c10.patch(f"/api/events/{ms_id}", json={"location": "Phòng 429 MS"})
+                                                                    g10_state.force_next_patch_status = 429
+                                                                    g10_state.force_next_patch_retry_after = "45"
+                                                                    rg = c10.post(
+                                                                        "/api/integrations/push",
+                                                                        json={
+                                                                            "event_id": g_id,
+                                                                            "allow_write": True,
+                                                                            "confirm_push": True,
+                                                                            "bearer_token": "ya29.M10_429_SECRET",
+                                                                        },
+                                                                    ).json()
+                                                                    assert rg["status"] == "REJECTED" and "429" in rg["message"] and "45" in rg["message"]
+
+                                                                    ms10_state.force_next_patch_status = 429
+                                                                    ms10_state.force_next_patch_retry_after = "30"
+                                                                    rm = c10.post(
+                                                                        "/api/integrations/push",
+                                                                        json={
+                                                                            "event_id": ms_id,
+                                                                            "allow_write": True,
+                                                                            "confirm_push": True,
+                                                                            "bearer_token": "eyJ.M10_429_MS_SECRET",
+                                                                        },
+                                                                    ).json()
+                                                                    assert rm["status"] == "REJECTED" and "429" in rm["message"] and "30" in rm["message"]
+                                                                    assert len(c10.get("/api/integrations/push/audit").json()) == 0
+                                                                    assert "M10_429_SECRET" not in "\n".join(log_records)
+                                                                    return "rate_limit_429_retry_after_safe_reject_0_audit=ok"
+
+                                                                def m10_6() -> str:
+                                                                    # HTTP 401/403 Auth & Permission rejection across CalDAV, Google & Outlook (0 false audit, 0 secret leak)
+                                                                    c10.post("/api/integrations/pull", json={"provider": "caldav", "endpoint_url": cd10_url})
+                                                                    evs = {e["uid"]: e["id"] for e in c10.get("/api/events").json()}
+                                                                    cd_id = evs["cd-evt-1@slotmend.local"]
+                                                                    c10.patch(f"/api/events/{cd_id}", json={"location": "Quán 401 CD"})
+
+                                                                    cd10_state.force_next_put_status = 401
+                                                                    rc = c10.post(
+                                                                        "/api/integrations/push",
+                                                                        json={"event_id": cd_id, "allow_write": True, "confirm_push": True, "password": "CD10_EXPIRED_PASS"},
+                                                                    ).json()
+                                                                    assert rc["status"] == "REJECTED" and "401" in rc["message"]
+
+                                                                    g10_state.force_next_patch_status = 403
+                                                                    rg = c10.post(
+                                                                        "/api/integrations/push",
+                                                                        json={"event_id": evs["g-page2@slotmend.local"], "allow_write": True, "confirm_push": True, "bearer_token": "ya29.G10_FORBIDDEN_TOK"},
+                                                                    ).json()
+                                                                    assert rg["status"] == "REJECTED" and "403" in rg["message"]
+                                                                    assert len(c10.get("/api/integrations/push/audit").json()) == 0
+                                                                    joined = "\n".join(log_records)
+                                                                    assert "CD10_EXPIRED_PASS" not in joined and "G10_FORBIDDEN_TOK" not in joined
+                                                                    return "auth_401_403_safe_reject_0_audit_0_leak=ok"
+
+                                                                def m10_7() -> str:
+                                                                    # Malformed JSON (Google/Outlook) & XML (CalDAV) on pull return clean 502 & preserve existing local SQLite events
+                                                                    count_before = len(c10.get("/api/events").json())
+                                                                    g10_state.force_next_get_malformed = True
+                                                                    r1 = c10.post("/api/integrations/pull", json={"provider": "google_calendar", "endpoint_url": g10_url})
+                                                                    assert r1.status_code == 502 and "JSON" in r1.json()["detail"]
+
+                                                                    ms10_state.force_next_get_malformed = True
+                                                                    r2 = c10.post("/api/integrations/pull", json={"provider": "microsoft_graph", "endpoint_url": ms10_url})
+                                                                    assert r2.status_code == 502 and "JSON" in r2.json()["detail"]
+
+                                                                    cd10_state.force_next_report_malformed = True
+                                                                    r3 = c10.post("/api/integrations/pull", json={"provider": "caldav", "endpoint_url": cd10_url})
+                                                                    assert r3.status_code == 502 and "XML" in r3.json()["detail"]
+
+                                                                    assert len(c10.get("/api/events").json()) == count_before
+                                                                    return "malformed_json_xml_safe_502_preserves_local=ok"
+
+                                                                def m10_8() -> str:
+                                                                    # Batch queue 3-way drift audit locates page-2 event cleanly across paginated Google feed (0 HTTP writes!)
+                                                                    g10_state.events["g-p2"]["description"] = "Ghi chú từ xa trang 2 mới"
+                                                                    g10_state.events["g-p2"]["etag"] = '"g-etag-p2-drifted"'
+                                                                    prev = c10.post(
+                                                                        "/api/integrations/queue/reconcile-preview",
+                                                                        json={"provider": "google_calendar", "bearer_token": "ya29.M10_PAGE_SECRET"},
+                                                                    ).json()
+                                                                    assert g10_state.patch_count == 0
+                                                                    assert prev["safe_merge_count"] == 1
+                                                                    p2_item = next(it for it in prev["items"] if it["live_remote_etag"] == '"g-etag-p2-drifted"')
+                                                                    assert p2_item["status"] == "SAFE_MERGE_AVAILABLE"
+                                                                    return "multipage_queue_3way_reconcile_page2_0_writes=ok"
+
+                                                                for n, f in [
+                                                                    ("google_multipage_nextPageToken_pull", m10_1),
+                                                                    ("outlook_multipage_odata_nextLink_pull", m10_2),
+                                                                    ("outlook_cross_origin_nextLink_ssrf_blocked", m10_3),
+                                                                    ("google_repeating_nextPageToken_cycle_guard", m10_4),
+                                                                    ("rate_limit_429_retry_after_google_and_outlook", m10_5),
+                                                                    ("auth_401_403_rejection_and_zero_secret_leak", m10_6),
+                                                                    ("malformed_json_xml_safe_502_preserves_calendar", m10_7),
+                                                                    ("multipage_queue_3way_drift_audit_page2_zero_writes", m10_8),
+                                                                ]:
+                                                                    results.append(_run_check(n, f))
+                                                        finally:
+                                                            g10_srv.shutdown()
+                                                            g10_srv.server_close()
+                                                            ms10_srv.shutdown()
+                                                            ms10_srv.server_close()
+                                                            cd10_srv.shutdown()
+                                                            cd10_srv.server_close()
                                                 finally:
                                                     cd9_srv.shutdown()
                                                     cd9_srv.server_close()
