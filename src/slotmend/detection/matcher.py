@@ -33,6 +33,13 @@ def _tokens(text: str) -> set[str]:
     return {t for t in raw if t not in STOPWORDS}
 
 
+def _tokens_strict(text: str) -> set[str]:
+    """Diacritic-preserving content tokens so e.g. 'sân' (court) never collides with 'sản' (product)."""
+    folded = unicodedata.normalize("NFC", text).lower()
+    raw = re.findall(r"[a-zà-ỹ0-9]{2,}", folded)
+    return {t for t in raw if _normalize(t) not in STOPWORDS}
+
+
 @dataclass(slots=True)
 class MatchDecision:
     selected_event: CalendarEvent | None = None
@@ -176,12 +183,18 @@ def match_candidate_event(
         or extraction.time_delta_intent is not None
         or extraction.explicit_no_change
     )
-    if allow_create_new and not has_edit_cue and best_lexical < 4.0:
-        return MatchDecision(
-            candidates=top_candidates,
-            no_match=True,
-            reason="Chưa có cuộc hẹn trùng khớp hoàn toàn; chuyển sang đề xuất tạo lịch mới.",
-        )
+    if allow_create_new and not has_edit_cue:
+        best_sum_norm = _normalize(best_ev.summary)
+        best_strict = _tokens_strict(best_ev.summary)
+        chat_strict = _tokens_strict(topic_for_match)
+        strict_ratio = (len(best_strict & chat_strict) / len(best_strict)) if best_strict else 0.0
+        exact_phrase = bool(best_sum_norm and best_sum_norm in chat_norm)
+        if not exact_phrase and (best_lexical < 4.0 or strict_ratio < 0.70):
+            return MatchDecision(
+                candidates=top_candidates,
+                no_match=True,
+                reason="Chưa có cuộc hẹn trùng khớp hoàn toàn; chuyển sang đề xuất tạo lịch mới.",
+            )
 
     # If only 1 event exists in calendar and there is at least a weak cue (or score >= 0.8)
     if len(events) == 1 and best_score >= 0.8 and (not allow_create_new or best_lexical > 0.0):

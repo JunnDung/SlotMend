@@ -17,8 +17,9 @@ SlotMend là tiện ích cá nhân chạy **cục bộ 100% trên localhost** gi
 ## Phạm vi & năng lực hiện có (v1.0 + các cải tiến hậu-1.0)
 
 - **Được hỗ trợ:**
-  - **Tự theo dõi đoạn chat cục bộ & Tự động lên lịch / chỉnh sửa lịch (Auto-Pilot):** Thanh điều khiển **Theo dõi chat tự động** (mặc định tắt, bật 1 chạm, 100% trên `localhost`) tự bắt câu chat mới khi người dùng copy (`Ctrl+C` từ Zalo/Messenger/Teams/Slack) hoặc từ tệp chat `.txt`/thư mục ảnh chụp màn hình cục bộ (tự lọc bỏ URL/code không phải lịch bằng heuristic + SHA-256 chống lặp). Hỗ trợ **Tạo lịch mới (`PROPOSE_CREATE`)** khi chưa có cuộc hẹn cũ, **Cập nhật/Hủy lịch đã có**, chế độ **Auto-Pilot tự động lưu khi rõ ràng** (tự dừng đẩy vào mục chờ duyệt nếu mơ hồ, trùng giờ hay lịch lặp) và **Hoàn tác 1 chạm** ngay trên Luồng hoạt động trực tiếp.
-  - **Chế độ xem Lịch theo ngày (Agenda) & Danh sách:** Nhóm cuộc hẹn trực quan theo từng ngày, đánh dấu lịch vừa được tự tạo/cập nhật, lọc nhanh theo trạng thái và tìm tiếng Việt không dấu (`/`).
+  - **Tự theo dõi đoạn chat cục bộ & Tự động lên lịch / chỉnh sửa lịch (Auto-Pilot):** Thanh điều khiển **Theo dõi chat tự động** (mặc định tắt, bật 1 chạm, 100% trên `localhost`, lưu bền vững trong SQLite `v9`) tự bắt câu chat mới khi người dùng copy chữ (`Ctrl+C`), chụp ảnh màn hình vào Clipboard (`Win+Shift+S` — tự OCR ngoại tuyến), hoặc từ tệp chat `.txt`/thư mục ảnh chụp cục bộ (tự lọc bỏ URL/code không phải lịch bằng heuristic + SHA-256 chống lặp). Hỗ trợ **Tạo lịch mới (`PROPOSE_CREATE`)** khi chưa có cuộc hẹn cũ, **Cập nhật/Hủy lịch đã có**, chế độ **Auto-Pilot tự động lưu khi rõ ràng** (tự dừng đẩy vào mục chờ duyệt nếu mơ hồ, trùng giờ hay lịch lặp), thông báo Windows Toast tùy chọn (mặc định tắt) và **Hoàn tác 1 chạm** ngay trên Luồng hoạt động trực tiếp.
+  - **3 chế độ xem Lịch (Danh sách · Theo ngày Agenda · Lịch tháng `T2–CN`) & Tạo/Sửa lịch thủ công (`+ Thêm lịch`):** Nhóm cuộc hẹn theo ngày hoặc xem tổng quan lưới tháng kèm huy hiệu số sự kiện và lọc nhanh theo ngày; hỗ trợ tạo cuộc hẹn thủ công (`POST /api/events`) và sửa đầy đủ ngày/giờ, nhắc việc tương đối, trạng thái với Hoàn tác LIFO.
+  - **Giải quyết xung đột & Hỏi lại 1 chạm:** Khi phát hiện trùng lịch, bấm trực tiếp vào chip **Khung giờ trống gần nhất** để chuyển ngay sang giờ không xung đột; khi tin nhắn thiếu buổi (`Sáng`/`Chiều`/`Tối`), mới ở mức dự kiến, hoặc thiếu ngày mốc/múi giờ, bấm nút trả lời nhanh 1 chạm để chốt đề xuất ngay mà không cần gõ lại.
   - Nhập tệp `.ics` cục bộ (giữ nguyên `UID`, tăng `SEQUENCE`, phân biệt mục chưa hỗ trợ như `RRULE` với mục lỗi định dạng).
   - Dán hội thoại tiếng Việt (hỗ trợ cả viết tắt, không dấu, dịch giờ tương đối như `"lùi lại 30 phút"`, `"sớm hơn 1 tiếng"`) kèm ngày gửi tin làm mốc & múi giờ (`Asia/Ho_Chi_Minh` mặc định cho dữ liệu mẫu; không tự đoán ngầm khi thiếu ngữ cảnh).
   - **Nhập ảnh chụp chat từ điện thoại (OCR cục bộ 3 tầng):** Kéo-thả hoặc chọn ảnh PNG/JPEG/WebP để OCR 100% trên máy qua Ollama Vision (`qwen3-vl:2b`, `127.0.0.1`), Tesseract cục bộ (`vie+eng`), hoặc Windows WinRT OCR sẵn có (kèm bộ lọc nhiễu thanh trạng thái/timestamp di động); văn bản luôn hiện ra để người dùng duyệt trước khi phân tích.
@@ -32,7 +33,7 @@ SlotMend là tiện ích cá nhân chạy **cục bộ 100% trên localhost** gi
   - Duyệt từng trường, gộp 3 chiều khi có chỉnh sửa song song ở trường khác, dừng an toàn khi xung đột cùng trường, hoàn tác có kiểm tra bản sửa mới, chống trùng khi dán lại cùng hội thoại.
 - **Giới hạn & nguyên tắc giữ nguyên:**
   - Không tự đọc Zalo/email, không tự gửi tin, không telemetry, không gửi dữ liệu ra ngoài khi chưa có thao tác tường minh của người dùng.
-  - Không tự tạo lịch mới nếu chưa tìm thấy cuộc hẹn cũ.
+  - Chế độ tạo lịch mới (`PROPOSE_CREATE`) và tự lưu `Auto-Pilot` đều có công tắc bật/tắt rõ ràng, tự dừng khi gặp câu mơ hồ/trùng lịch/lịch lặp và luôn giữ nút Hoàn tác 1 chạm.
   - Chế độ mặc định là **bộ quy tắc (`rules`)** vì đo trên tập `eval` độc lập (`19/19`, `0/28` chọn sai) thắng mô hình cục bộ nhỏ `qwen3:1.7b` (`7/19`). Chi tiết trong [docs/BENCHMARK_REPORT.md](docs/BENCHMARK_REPORT.md).
   - Chưa có số liệu thời gian thao tác thực tế từ người dùng thật so với sửa tay.
 
@@ -85,7 +86,7 @@ Mở trình duyệt tại `http://127.0.0.1:8000` và bấm **Nạp dữ liệu 
 ## Đóng gói & cài đặt độc lập trên Windows (không cần Python, không cần quyền Admin)
 
 ```powershell
-# Đóng gói bản portable khởi động nhanh (20.06 MB zip kèm AES-256-GCM, khởi động lạnh ~1.16s min, 50/50 smoke PASS, 0 giải nén ổ C:)
+# Đóng gói bản portable khởi động nhanh (20.11 MB zip kèm AES-256-GCM, khởi động lạnh ~1.18s min, 54/54 smoke PASS, 0 giải nén ổ C:)
 .\scripts\build-windows-exe.ps1 -Mode onedir
 
 # Cài vào %LOCALAPPDATA%\SlotMend + Start Menu + Add/Remove Programs (không cần Admin)

@@ -816,16 +816,24 @@ function renderProposal(proposal) {
   if (proposal.clarification_question) {
     const reasons = Array.isArray(proposal.clarification_reasons) ? proposal.clarification_reasons : [];
     const quickButtons = [];
-    if (reasons.includes("AMBIGUOUS_12H_TIME")) {
+    if (reasons.includes("AMBIGUOUS_12H_TIME") || reasons.includes("AMBIGUOUS_TIME_AMPM")) {
       const mTimes = proposal.clarification_question.match(/(\d{2}:\d{2})\s+hay\s+(\d{2}:\d{2})/i);
       if (mTimes) {
+        const pmHour = Number(mTimes[2].slice(0, 2));
+        const pmLabel = pmHour < 18 ? "Chiều" : "Tối";
+        const pmWord = pmHour < 18 ? "chiều" : "tối";
         quickButtons.push(
-          `<button type="button" class="btn btn-secondary btn-small btn-quick-clarify" data-clarify-append="Chốt lúc ${escapeHtml(mTimes[1])} nhé.">Chọn ${escapeHtml(mTimes[1])} (Sáng)</button>`,
-          `<button type="button" class="btn btn-secondary btn-small btn-quick-clarify" data-clarify-append="Chốt lúc ${escapeHtml(mTimes[2])} nhé.">Chọn ${escapeHtml(mTimes[2])} (Tối)</button>`
+          `<button type="button" class="btn btn-secondary btn-small btn-quick-clarify" data-clarify-append="Bạn: Chốt đổi sang ${escapeHtml(mTimes[1])} sáng nhé.">Chọn ${escapeHtml(mTimes[1])} (Sáng)</button>`,
+          `<button type="button" class="btn btn-secondary btn-small btn-quick-clarify" data-clarify-append="Bạn: Chốt đổi sang ${escapeHtml(mTimes[2])} ${pmWord} nhé.">Chọn ${escapeHtml(mTimes[2])} (${pmLabel})</button>`
         );
       }
     }
-    if (reasons.includes("MISSING_ANCHOR_DATE")) {
+    if (reasons.includes("TENTATIVE_UNCONFIRMED") || reasons.includes("TENTATIVE_ONLY")) {
+      quickButtons.push(
+        `<button type="button" class="btn btn-secondary btn-small btn-quick-clarify" data-clarify-append="Bạn: Ok chốt nhé!">Xác nhận chốt lịch này</button>`
+      );
+    }
+    if (reasons.includes("MISSING_ANCHOR_DATE") || reasons.includes("MISSING_REFERENCE_DATE")) {
       const todayIso = new Date().toISOString().slice(0, 10);
       quickButtons.push(
         `<button type="button" class="btn btn-secondary btn-small btn-quick-clarify" data-clarify-refdate="${todayIso}">Dùng hôm nay (${todayIso}) làm ngày mốc</button>`

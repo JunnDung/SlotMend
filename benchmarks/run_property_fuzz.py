@@ -30,6 +30,7 @@ from slotmend.contracts import (
     AnalyzeChatRequest,
     ApplyStatus,
     CalendarEvent,
+    EventManualCreateRequest,
     EventManualUpdateRequest,
     FieldKind,
     ProposalOutcome,
@@ -37,6 +38,7 @@ from slotmend.contracts import (
 )
 from slotmend.demo_data import load_demo_ics_bytes
 from slotmend.detection.pipeline import analyze_chat_against_calendar
+from slotmend.watcher.chat_watcher import looks_like_scheduling_chat
 
 SEED = 20261216
 
@@ -1568,6 +1570,245 @@ def _fuzz_3provider_reminder_sync_250(rng: random.Random) -> dict[str, Any]:
     return {"total": total, "failures": len(failures), "sample": failures[:5]}
 
 
+def _fuzz_propose_create_and_idempotency_250(
+    rng: random.Random, demo_events: list[CalendarEvent]
+) -> dict[str, Any]:
+    """250 randomized cases: PROPOSE_CREATE extraction, strict allow_create_new=False isolation,
+    safety stops on vague/ambiguous/topic-less chats, and idempotent CREATE + FK-safe Undo."""
+    failures: list[str] = []
+    total = 250
+    speakers = ["Minh", "Lan", "An", "Vy", "Quân", "Huy"]
+    dates = ["ngày mai", "thứ Bảy này", "Chủ Nhật này", "ngày 22/12", "ngày 24/12"]
+    times = ["14h30", "19h", "15h-17h", "9h sáng", "20h15", "16h30 chiều"]
+    topics = [
+        "đi khám nha khoa",
+        "đi ăn lẩu nhóm thiết kế",
+        "đánh cầu lông cuối tuần",
+        "đưa mèo đi tiêm phòng",
+        "học tiếng Nhật giao tiếp",
+        "gặp đối tác mới",
+    ]
+    venues = ["ở Phòng khám Nụ Cười", "tại Quán Gió Mới", "ở Sân Hoa Lư", ""]
+    rems = ["nhắc trước 30 phút", "nhắc trước 45 phút", ""]
+
+    # 1. 125 valid new-event creation chats + backward-compat allow_create_new=False check
+    for i in range(125):
+        spk = rng.choice(speakers)
+        dt_tok = rng.choice(dates)
+        tm_tok = rng.choice(times)
+        top = rng.choice(topics)
+        ven = rng.choice(venues)
+        rem = rng.choice(rems)
+        tail = " ".join(x for x in (ven, rem) if x).strip()
+        chat = f"{spk}: {dt_tok} {tm_tok} {top} {tail} nhé.".replace("  ", " ")
+        p_create = analyze_chat_against_calendar(
+            AnalyzeChatRequest(
+                chat_text=chat,
+                reference_date="2026-12-15",
+                timezone="Asia/Ho_Chi_Minh",
+                allow_create_new=True,
+            ),
+            demo_events,
+        )
+        p_compat = analyze_chat_against_calendar(
+            AnalyzeChatRequest(
+                chat_text=chat,
+                reference_date="2026-12-15",
+                timezone="Asia/Ho_Chi_Minh",
+                allow_create_new=False,
+            ),
+            demo_events,
+        )
+        if p_create.outcome != ProposalOutcome.PROPOSE_CREATE:
+            failures.append(f"create_{i}: got {p_create.outcome} for {chat!r}")
+            continue
+        if p_compat.outcome == ProposalOutcome.PROPOSE_CREATE:
+            failures.append(f"compat_{i}: leaked PROPOSE_CREATE when allow_create_new=False")
+            continue
+        ch = {fc.field: str(fc.after or "") for fc in p_create.field_changes if fc.kind == FieldKind.CHANGE}
+        if not ch.get("summary") or len(ch["summary"]) < 3 or not ch.get("start_at") or not ch.get("end_at"):
+            failures.append(f"fields_{i}: missing summary/time in {ch}")
+            continue
+        try:
+            st_dt = datetime.fromisoformat(ch["start_at"])
+            en_dt = datetime.fromisoformat(ch["end_at"])
+            if en_dt <= st_dt:
+                failures.append(f"order_{i}: end <= start ({ch['start_at']}..{ch['end_at']})")
+        except ValueError as exc:
+            failures.append(f"iso_{i}: {exc}")
+
+    # 2. 75 safety-stop cases (ambiguous 12h, vague, tentative, topic-less edit-only)
+    unsafe_templates = [
+        "{spk}: {dt} đi khám nha khoa lúc 7 giờ nha.",
+        "{spk}: {dt} đi ăn lẩu nhóm thiết kế tầm 8h tối gì đó nhé.",
+        "{spk}: {dt} có khi đi đánh cầu lông lúc 16h nhé?",
+        "{spk}: Chốt đổi sang 16h30 nhé.",
+    ]
+    for i in range(75):
+        chat = rng.choice(unsafe_templates).format(spk=rng.choice(speakers), dt=rng.choice(dates))
+        p_safe = analyze_chat_against_calendar(
+            AnalyzeChatRequest(
+                chat_text=chat,
+                reference_date="2026-12-15",
+                timezone="Asia/Ho_Chi_Minh",
+                allow_create_new=True,
+            ),
+            demo_events,
+        )
+        if p_safe.outcome != ProposalOutcome.NEEDS_CLARIFICATION:
+            failures.append(f"unsafe_{i}: expected NEEDS_CLARIFICATION, got {p_safe.outcome} for {chat!r}")
+
+    # 3. 50 idempotent CREATE apply + FK-safe Undo invariants on SQLite
+    with tempfile.TemporaryDirectory() as tmp:
+        st = CalendarStore(Path(tmp) / "fuzz_create.db")
+        try:
+            st.import_events(demo_events, [])
+            base_cnt = len(st.list_events())
+            for i in range(50):
+                day_num = 21 + (i % 8)
+                hr = 13 + (i % 9)
+                chat = f"Minh: Ngày {day_num}/12 {hr}h đi học workshop thiết kế số {i} ở Phòng Studio {i} nhé."
+                prop = analyze_chat_against_calendar(
+                    AnalyzeChatRequest(
+                        chat_text=chat,
+                        reference_date="2026-12-15",
+                        timezone="Asia/Ho_Chi_Minh",
+                        allow_create_new=True,
+                    ),
+                    st.list_events(),
+                )
+                if prop.outcome != ProposalOutcome.PROPOSE_CREATE:
+                    failures.append(f"store_prop_{i}: {prop.outcome}")
+                    continue
+                st.save_proposal(prop)
+                a1 = st.apply_proposal(prop.proposal_id)
+                a2 = st.apply_proposal(prop.proposal_id)
+                after_cnt = len(st.list_events())
+                u1 = st.undo_revision(a1.revision_id)
+                restored_cnt = len(st.list_events())
+                if (
+                    a1.status != ApplyStatus.APPLIED
+                    or a2.status != ApplyStatus.ALREADY_APPLIED
+                    or after_cnt != base_cnt + 1
+                    or u1.status.value != "UNDONE"
+                    or restored_cnt != base_cnt
+                ):
+                    failures.append(
+                        f"store_idem_{i}: a1={a1.status} a2={a2.status} cnt={after_cnt}/{restored_cnt} u={u1.status}"
+                    )
+        finally:
+            st.close()
+
+    return {"total": total, "failures": len(failures), "sample": failures[:5]}
+
+
+def _fuzz_watcher_noise_filter_and_manual_crud_250(rng: random.Random) -> dict[str, Any]:
+    """250 randomized cases: LocalChatWatcher noise/signal filter precision + SQLite v9
+    manual event create validation, Undo, and app_settings persistence invariants."""
+    failures: list[str] = []
+    total = 250
+
+    noise_pools = [
+        "https://example.com/docs/v{n}?ref=tab_{n}",
+        '{{"id": {n}, "status": "ok", "items": [1, 2, 3]}}',
+        "def compute_value_{n}(x: int) -> int:\n    return x * 2",
+        "SELECT * FROM events WHERE id = 'evt-{n}';",
+        "ok bạn ơi cảm ơn nhiều nha {n}",
+        "hahaha vui quá trời luôn {n}",
+        "git commit -m 'chore: clean build {n}'",
+        "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a{n:02d}",
+    ]
+    for i in range(100):
+        txt = rng.choice(noise_pools).format(n=i)
+        if looks_like_scheduling_chat(txt):
+            failures.append(f"noise_fp_{i}: {txt!r}")
+
+    signal_pools = [
+        "Minh: Thứ Sáu này {h}h họp nhóm sản phẩm ở Phòng {n} nhé.",
+        "Lan: Ngày mai {h}h30 đi ăn trưa cùng team ở Quán Xanh {n} nha.",
+        "An: Cuộc họp chiều nay dời sang {h}h15 nhé mọi người.",
+        "Vy: Chủ Nhật lúc {h}h đi khám nha khoa, nhắc trước 30 phút nhé.",
+        "Huy: Hủy kèo cà phê sáng mai nha cả nhà, bận đột xuất.",
+    ]
+    for i in range(100):
+        txt = rng.choice(signal_pools).format(h=rng.randint(8, 21), n=i)
+        if not looks_like_scheduling_chat(txt):
+            failures.append(f"signal_fn_{i}: {txt!r}")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        st = CalendarStore(Path(tmp) / "fuzz_manual.db")
+        try:
+            for i in range(30):
+                day = 10 + (i % 18)
+                hr = 8 + (i % 10)
+                rem = rng.choice([None, 15, 30, 45, 60, 120, 1440])
+                req = EventManualCreateRequest(
+                    summary=f"Lịch tạo tay Fuzz {i}",
+                    start_at=f"2026-12-{day:02d}T{hr:02d}:00:00+07:00",
+                    end_at=f"2026-12-{day:02d}T{hr + 1:02d}:30:00+07:00",
+                    timezone="Asia/Ho_Chi_Minh",
+                    location=f"Phòng Fuzz {i}",
+                    notes=f"Ghi chú {i}",
+                    relative_reminder_minutes=rem,
+                )
+                status, ev, _msg = st.create_event_manual(req)
+                st.set_setting(f"fuzz_k_{i}", {"idx": i, "rem": rem})
+                got_setting = st.get_setting(f"fuzz_k_{i}")
+                u = st.undo_revision()
+                if (
+                    status != ApplyStatus.APPLIED
+                    or ev is None
+                    or ev.relative_reminder_minutes != rem
+                    or got_setting != {"idx": i, "rem": rem}
+                    or u.status.value != "UNDONE"
+                    or len(st.list_events()) != 0
+                ):
+                    failures.append(f"manual_valid_{i}: status={status} u={u.status}")
+
+            bad_cases: list[dict[str, Any]] = [
+                {
+                    "summary": "Giờ ngược",
+                    "start_at": "2026-12-20T15:00:00+07:00",
+                    "end_at": "2026-12-20T14:00:00+07:00",
+                    "timezone": "Asia/Ho_Chi_Minh",
+                },
+                {
+                    "summary": "   ",
+                    "start_at": "2026-12-20T15:00:00+07:00",
+                    "end_at": "2026-12-20T16:00:00+07:00",
+                    "timezone": "Asia/Ho_Chi_Minh",
+                },
+                {
+                    "summary": "Múi giờ sai",
+                    "start_at": "2026-12-20T15:00:00+07:00",
+                    "end_at": "2026-12-20T16:00:00+07:00",
+                    "timezone": "Mars/Olympus",
+                },
+                {
+                    "summary": "Nhắc việc âm",
+                    "start_at": "2026-12-20T15:00:00+07:00",
+                    "end_at": "2026-12-20T16:00:00+07:00",
+                    "timezone": "Asia/Ho_Chi_Minh",
+                    "relative_reminder_minutes": -10,
+                },
+            ]
+            for i in range(20):
+                payload = bad_cases[i % len(bad_cases)]
+                rejected = False
+                try:
+                    req_bad = EventManualCreateRequest(**payload)
+                    st_bad, ev_bad, _m_bad = st.create_event_manual(req_bad)
+                    rejected = st_bad == ApplyStatus.REJECTED and ev_bad is None
+                except ValueError:
+                    rejected = True
+                if not rejected or len(st.list_events()) != 0:
+                    failures.append(f"manual_invalid_{i}: not rejected ({payload})")
+        finally:
+            st.close()
+
+    return {"total": total, "failures": len(failures), "sample": failures[:5]}
+
+
 def run_property_fuzz() -> dict[str, Any]:
     rng = random.Random(SEED)
     demo_events, _ = parse_ics_bytes(load_demo_ics_bytes())
@@ -1601,6 +1842,8 @@ def run_property_fuzz() -> dict[str, Any]:
         "legacy_caldav_parity_v28_250": _fuzz_legacy_caldav_parity_v28_250(rng),
         "v23_ranges_nhac_som_and_next_month_250": _fuzz_v23_ranges_nhac_som_and_next_month_250(rng, demo_events),
         "three_provider_reminder_sync_250": _fuzz_3provider_reminder_sync_250(rng),
+        "propose_create_and_idempotency_250": _fuzz_propose_create_and_idempotency_250(rng, demo_events),
+        "watcher_noise_filter_and_manual_crud_250": _fuzz_watcher_noise_filter_and_manual_crud_250(rng),
     }
     total_cases = sum(s["total"] for s in sections.values())
     total_failures = sum(s["failures"] for s in sections.values())

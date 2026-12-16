@@ -1352,6 +1352,22 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
   - **Property-based & Fuzz đột biến (`seed=20261216`):** **`6,500/6,500 → 7,000/7,000 PASS (0 lỗi trong 10.30s)`** (thêm `250` ca `v23` + `250` ca bất biến đồng bộ nhắc việc 3 nhà cung cấp; chính bộ fuzz này bắt và vá 2 lỗi thật trong `extractor.py`: thứ tự alternation `g` trước `giờ` cắt cụt `"4 giờ chiều"` khi kế thừa buổi và `"nửa đêm 12h"` bị đọc thành `12:00` trưa).
   - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.06 MB`** (`668` file), khởi động lạnh **`1,155.4 ms` min** (`1,448.2 ms` median), **`46/46 → 48/48` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm API `v23` & xác minh đồng bộ/hoàn tác nhắc việc Google + Outlook bảo toàn HTML), xác minh `SHA256SUMS.txt` 100% (`privacy_scan_clean: true`).
 
+## 120–124. Hoàn thiện Sản phẩm (Đợt 30) — Tự theo dõi Chat cục bộ & Auto-Pilot, Tạo lịch mới `PROPOSE_CREATE`, Schema `v9` + Clipboard OCR (`Win+Shift+S`), Lịch Tháng & Tạo/Sửa Thủ công, 1-Click Sửa Xung đột/Hỏi lại, WCAG `62/62`, Chrome E2E `32/32`, Fuzz `7,500/7,500` & `slotmend.exe` (`54/54` smoke)
+
+- **Các commit đã xác minh trên `main`:** `#120` (`8295959`), `#121` (`3dd45fe`), `#122` (`84d666f`), `#123` (`2ecf1ca`), và `#124` (nhánh chốt hoàn thiện).
+- **Lệnh tái hiện:** `pytest -q`, `python -m benchmarks.run_a11y_audit`, `python -m benchmarks.run_property_fuzz`, `.\scripts\prepare-release.ps1 -RebuildWindowsPortable`, và `python -m benchmarks.run_packaging_smoke`.
+- **Kết quả đo Trước (cuối #119, `eb45f63`) → Sau (#120–#124):**
+
+| Hạng mục đo kiểm | Trước (`eb45f63`) | Sau (#120–#124) |
+|---|---:|---:|
+| Toàn bộ bộ kiểm thử `pytest` (unit + core + NLP + OCR + sync + fuzz + WCAG + Chrome E2E) | `180/180` | **`190/190 PASS (0 lỗi, 0 hồi quy)`** |
+| Tương thích ngược 23 tập NLP tiếng Việt (`allow_create_new=False`) | `574/574 (100%)` | **`574/574 (100%, 0 hồi quy)`** |
+| Tự theo dõi chat cục bộ (`LocalChatWatcher`), `PROPOSE_CREATE`, Schema `v9` (`app_settings`), Clipboard ảnh `Win+Shift+S` OCR & Lịch tháng / Tạo lịch thủ công | Chưa có | **Đầy đủ 100% cục bộ (`127.0.0.1`), 0 telemetry, 0 rò rỉ log, Hoàn tác 1 chạm cho cả Tạo mới & Cập nhật** |
+| Kiểm định WCAG 2.1 AA trình duyệt thật (Light & Dark Mode, `>=36px`, `0px` tràn ngang `360px`) | `56/56 PASS` | **`62/62 PASS`** (+6 ca: Agenda & `PROPOSE_CREATE`, Auto-Pilot Activity Drawer, Lịch tháng & lọc ngày, Modal `+ Thêm lịch`, Nút trả lời Hỏi lại 1 chạm, Chip Khung giờ trống 1 chạm) |
+| Playwright Chrome E2E thực tế (`0` lỗi console/page) | `28/28 PASS` | **`32/32 PASS`** (+E2E #29 Auto-Pilot + Agenda + 1-click Undo, #30 Lịch tháng + lọc ngày + điều hướng vượt năm, #31 `+ Thêm lịch` + Sửa đầy đủ + 2-bước LIFO Undo, #32 1-click Hỏi lại Sáng/Tối/Chốt & 1-click Khung giờ trống sạch xung đột) |
+| Property-based & Fuzz đột biến (`seed=20261216`) | `7,000/7,000` (`0` lỗi) | **`7,500/7,500 PASS (0 lỗi trong ~10.7s)`** (+250 ca `PROPOSE_CREATE` & idempotency/Undo + 250 ca lọc nhiễu `looks_like_scheduling_chat` & CRUD thủ công; phát hiện & vá 2 lỗi thật: va chạm không dấu `sân`/`sản` trong `matcher.py` và danh từ `"cuối tuần"` trong `validator.py`) |
+| Đóng gói Windows portable `v1.1.0` (`slotmend.exe` + `SHA256SUMS.txt`) | `48/48` smoke (`20.06 MB`) | **`54/54 smoke PASS` (`20.11 MB` zip, `668` file, khởi động lạnh `1,181–1,427 ms` min, `privacy_scan_clean: true`, `checksums_verified: true`)** |
+
 
 
 

@@ -1410,6 +1410,93 @@ def _measure_single_launch(exe_path: Path, db_path: Path, run_smoke: bool) -> tu
                     and r_wst.json().get("auto_applied_count", 0) >= 1
                 )
                 smoke_checks["watcher_ingest_auto_pilot_api"] = watcher_smoke_ok
+
+                # Verify #121 SQLite schema v9 + watcher config persistence & #122 manual event create/full patch/undo inside frozen exe
+                r_wcfg = client.post(
+                    f"{base}/api/watcher/config",
+                    json={
+                        "enabled": False,
+                        "auto_create_new": True,
+                        "auto_apply": True,
+                        "watch_clipboard": False,
+                        "watch_clipboard_images": True,
+                        "notify_on_auto_action": False,
+                    },
+                )
+                r_wst9 = client.get(f"{base}/api/watcher/status")
+                r_int9 = client.get(f"{base}/api/storage/integrity")
+                smoke_checks["schema_v9_watcher_config_persist_api"] = (
+                    r_wcfg.status_code == 200
+                    and r_wst9.status_code == 200
+                    and r_wst9.json().get("config", {}).get("auto_apply") is True
+                    and r_wst9.json().get("config", {}).get("watch_clipboard_images") is True
+                    and r_int9.status_code == 200
+                    and int(r_int9.json().get("schema_version", 0)) >= 9
+                )
+
+                r_bad_path = client.post(
+                    f"{base}/api/watcher/config",
+                    json={"watch_file_path": "Z:/nonexistent_dir_slotmend_smoke/chat\x00.txt"},
+                )
+                smoke_checks["watcher_invalid_path_rejected_400_api"] = r_bad_path.status_code == 400
+
+                r_mcreate = client.post(
+                    f"{base}/api/events",
+                    json={
+                        "summary": "Lịch tạo tay Smoke 124",
+                        "start_at": "2026-12-22T09:00:00+07:00",
+                        "end_at": "2026-12-22T10:00:00+07:00",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                        "location": "Phòng Smoke 124",
+                        "relative_reminder_minutes": 45,
+                    },
+                )
+                r_mcreate_bad = client.post(
+                    f"{base}/api/events",
+                    json={
+                        "summary": "Giờ ngược Smoke",
+                        "start_at": "2026-12-22T12:00:00+07:00",
+                        "end_at": "2026-12-22T10:00:00+07:00",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                manual_create_ok = False
+                manual_patch_ok = False
+                if r_mcreate.status_code == 200:
+                    mc_ev = r_mcreate.json()
+                    mc_id = mc_ev.get("id")
+                    mc_ver = mc_ev.get("version")
+                    r_mpatch = client.patch(
+                        f"{base}/api/events/{mc_id}",
+                        json={
+                            "start_at": "2026-12-22T09:30:00+07:00",
+                            "end_at": "2026-12-22T11:00:00+07:00",
+                            "relative_reminder_minutes": 60,
+                            "status": "CANCELLED",
+                            "expected_version": mc_ver,
+                        },
+                    )
+                    if r_mpatch.status_code == 200:
+                        mp_ev = r_mpatch.json()
+                        manual_patch_ok = (
+                            mp_ev.get("start_at", "").startswith("2026-12-22T09:30")
+                            and mp_ev.get("relative_reminder_minutes") == 60
+                            and mp_ev.get("status") == "CANCELLED"
+                        )
+                    u_patch = client.post(f"{base}/api/revisions/undo", json={})
+                    u_create = client.post(f"{base}/api/revisions/undo", json={})
+                    evs_after = client.get(f"{base}/api/events").json()
+                    manual_create_ok = (
+                        r_mcreate_bad.status_code == 400
+                        and mc_ev.get("relative_reminder_minutes") == 45
+                        and u_patch.status_code == 200
+                        and u_patch.json().get("status") == "UNDONE"
+                        and u_create.status_code == 200
+                        and u_create.json().get("status") == "UNDONE"
+                        and all(e.get("id") != mc_id for e in evs_after)
+                    )
+                smoke_checks["manual_create_event_post_and_undo_api"] = manual_create_ok
+                smoke_checks["manual_full_patch_datetime_and_reminder_api"] = manual_patch_ok
         return cold_ms, smoke_checks
     finally:
         proc.terminate()

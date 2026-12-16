@@ -474,7 +474,15 @@ def _build_create_proposal(
             clarification_reasons=["AMBIGUOUS_TIMEZONE"],
             warnings=warnings,
         )
-    if extraction.conflict_question:
+    date_intent, time_intent, end_time_intent, duration_intent, location = _enrich_extraction_for_create(extraction)
+
+    vague_phrase_only = bool(
+        extraction.conflict_question
+        and "chưa xác định rõ ngày hoặc giờ cụ thể" in extraction.conflict_question
+        and date_intent is not None
+        and time_intent is not None
+    )
+    if extraction.conflict_question and not vague_phrase_only:
         return Proposal(
             proposal_id=proposal_id,
             proposal_fingerprint=f"ask-conflict-create-{proposal_id[:8]}",
@@ -509,8 +517,6 @@ def _build_create_proposal(
             clarification_reasons=["TENTATIVE_ONLY"],
             warnings=warnings,
         )
-
-    date_intent, time_intent, end_time_intent, duration_intent, location = _enrich_extraction_for_create(extraction)
 
     # Require a concrete clock time to create a brand-new calendar event
     if time_intent is None:

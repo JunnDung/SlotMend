@@ -13,9 +13,9 @@ from slotmend.demo_data import load_demo_ics_bytes
 from slotmend.detection.pipeline import analyze_chat_against_calendar
 
 
-def test_seeded_7000_case_property_fuzz_zero_failures() -> None:
+def test_seeded_7500_case_property_fuzz_zero_failures() -> None:
     summary = run_property_fuzz()
-    assert summary["total_cases"] == 7000
+    assert summary["total_cases"] == 7500
     assert summary["total_failures"] == 0, summary["sections"]
 
 
