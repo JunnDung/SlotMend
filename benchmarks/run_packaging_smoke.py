@@ -700,6 +700,82 @@ def _measure_single_launch(exe_path: Path, db_path: Path, run_smoke: bool) -> tu
                 smoke_checks["batch23_crlf_url_control_char_rejected_400"] = (
                     r_b23_url.status_code == 400
                 )
+
+                # Verify #96 v18 chained time shift + 'đổi wa' old orthography inside frozen exe
+                r_b24_v18 = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": (
+                            "Nam: Họp rà soát giao diện chốt dời sang 14h30 và đổi wa Toà nhà Hoà Bình nhé.\n"
+                            "Linh: Thôi lùi thêm 30 phút nữa đi cho chắc nha.\n"
+                            "Nam: Ok chốt vậy nhé!"
+                        ),
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                b24_v18_ok = False
+                if r_b24_v18.status_code == 200:
+                    ch24 = {
+                        fc["field"]: str(fc["after"] or "")
+                        for fc in r_b24_v18.json().get("field_changes", [])
+                        if fc.get("kind") == "CHANGE"
+                    }
+                    b24_v18_ok = (
+                        ch24.get("location") == "Toà nhà Hoà Bình"
+                        and ch24.get("start_at", "").startswith("2026-12-17T15:00")
+                    )
+                smoke_checks["batch24_v18_chained_shift_and_doi_wa_api"] = b24_v18_ok
+
+                # Verify #98 true partial-field PATCH preserves Outlook HTML body untouched inside frozen exe
+                from benchmarks.run_integrations_benchmark import _MsGraphState, _start_mock_msgraph
+
+                ms_sm = _MsGraphState()
+                ms_srv, ms_url = _start_mock_msgraph(ms_sm)
+                b24_ms_ok = False
+                try:
+                    rp_ms = client.post(
+                        f"{base}/api/integrations/pull",
+                        json={
+                            "provider": "microsoft_graph",
+                            "endpoint_url": ms_url,
+                            "bearer_token": "eyJ.SMOKE24",
+                        },
+                    )
+                    if rp_ms.status_code == 200:
+                        ms_ev = next(
+                            (e for e in client.get(f"{base}/api/events").json() if e["uid"] == "ms-dinner-01@slotmend.local"),
+                            None,
+                        )
+                        if ms_ev is not None:
+                            client.patch(
+                                f"{base}/api/events/{ms_ev['id']}",
+                                json={
+                                    "expected_version": ms_ev["version"],
+                                    "location": "Quán Partial Smoke24",
+                                    "notes": "Ghi chú riêng tư smoke24",
+                                },
+                            )
+                            r_push_ms = client.post(
+                                f"{base}/api/integrations/push",
+                                json={
+                                    "event_id": ms_ev["id"],
+                                    "allow_write": True,
+                                    "confirm_push": True,
+                                    "approved_fields": ["location"],
+                                    "bearer_token": "eyJ.SMOKE24",
+                                },
+                            )
+                            b24_ms_ok = (
+                                r_push_ms.status_code == 200
+                                and r_push_ms.json().get("status") == "APPLIED"
+                                and ms_sm.events["ms-evt-1"]["location"]["displayName"] == "Quán Partial Smoke24"
+                                and "Mang <b>tài liệu</b> nhé" in ms_sm.events["ms-evt-1"]["body"]["content"]
+                            )
+                finally:
+                    ms_srv.shutdown()
+                    ms_srv.server_close()
+                smoke_checks["batch24_msgraph_partial_patch_preserves_html_api"] = b24_ms_ok
         return cold_ms, smoke_checks
     finally:
         proc.terminate()
