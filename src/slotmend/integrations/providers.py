@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, urlparse
+from urllib.parse import parse_qsl, quote, urlencode, urlparse, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from slotmend.calendar_core.ics_codec import resolve_tzid_name
@@ -328,6 +328,64 @@ def _parse_microsoft_graph_item(
     )
 
 
+MAX_REMOTE_PAGES = 20
+
+
+def _sanitize_retry_after(header_val: str | None) -> str:
+    if not header_val:
+        return ""
+    m = re.match(r"^\s*(\d{1,5})\s*$", header_val)
+    if not m:
+        return ""
+    secs = min(3600, max(1, int(m.group(1))))
+    return str(secs)
+
+
+def _format_http_error(provider_label: str, status_code: int, retry_after: str | None = None) -> str:
+    if status_code == 401:
+        return (
+            f"{provider_label}: Xác thực không hợp lệ hoặc token/mật khẩu đã hết hạn (HTTP 401). "
+            "Hãy kiểm tra lại thông tin đăng nhập tạm thời."
+        )
+    if status_code == 403:
+        return f"{provider_label}: Không đủ quyền truy cập hoặc ghi lịch (HTTP 403)."
+    if status_code == 429:
+        secs = _sanitize_retry_after(retry_after)
+        hint = f" — vui lòng thử lại sau {secs} giây" if secs else ""
+        return f"{provider_label}: Vượt giới hạn tốc độ yêu cầu (HTTP 429){hint}."
+    return f"{provider_label} trả về mã HTTP {status_code}."
+
+
+def _with_query_param(url: str, key: str, value: str) -> str:
+    parts = urlsplit(url)
+    params = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k != key]
+    params.append((key, value))
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(params), parts.fragment))
+
+
+def _origin_tuple(url: str) -> tuple[str, str, int]:
+    parsed = urlparse(url)
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").lower()
+    port = parsed.port or (443 if scheme == "https" else 80)
+    return (scheme, host, port)
+
+
+def _validate_same_origin_next_link(
+    base_url: str,
+    next_link: str,
+    *,
+    allow_insecure_http: bool,
+) -> str:
+    safe_next = enforce_secure_remote_url(next_link, allow_insecure_http=allow_insecure_http)
+    if _origin_tuple(safe_next) != _origin_tuple(base_url):
+        raise ValueError(
+            "Từ chối liên kết phân trang (@odata.nextLink) trỏ sang máy chủ/cổng khác nguồn gốc "
+            "để ngăn rò rỉ Bearer Token (chống SSRF)."
+        )
+    return safe_next
+
+
 def pull_remote_calendar(
     provider: str,
     endpoint_url: str,
@@ -370,47 +428,100 @@ def pull_remote_calendar(
         headers: dict[str, str] = {"Accept": "application/json"}
         if bearer_token:
             headers["Authorization"] = f"Bearer {bearer_token}"
-        with httpx.Client(trust_env=False, timeout=timeout_s, follow_redirects=False) as client:
-            resp = client.get(url, headers=headers)
-            if resp.status_code != 200:
-                raise RuntimeError(f"Google Calendar REST trả về HTTP {resp.status_code}.")
-            payload = resp.json()
-
         items: list[PulledRemoteItem] = []
         issues: list[ImportIssue] = []
-        for raw_item in payload.get("items", []):
-            if not isinstance(raw_item, dict):
-                continue
-            pulled_item, issue = _parse_google_item(raw_item, url, default_timezone)
-            if issue is not None:
-                issues.append(issue)
-            if pulled_item is not None:
-                items.append(pulled_item)
+        seen_tokens: set[str] = set()
+        page_url = url
+        with httpx.Client(trust_env=False, timeout=timeout_s, follow_redirects=False) as client:
+            for _ in range(MAX_REMOTE_PAGES):
+                resp = client.get(page_url, headers=headers)
+                if resp.status_code != 200:
+                    raise RuntimeError(
+                        _format_http_error(
+                            "Google Calendar REST",
+                            resp.status_code,
+                            resp.headers.get("Retry-After"),
+                        )
+                    )
+                try:
+                    payload = resp.json()
+                except ValueError as exc:
+                    raise RuntimeError(
+                        "Google Calendar REST trả về dữ liệu JSON không hợp lệ."
+                    ) from exc
+                if not isinstance(payload, dict):
+                    raise RuntimeError(
+                        "Google Calendar REST trả về cấu trúc JSON không đúng định dạng đối tượng."
+                    )
+                for raw_item in payload.get("items", []):
+                    if not isinstance(raw_item, dict):
+                        continue
+                    pulled_item, issue = _parse_google_item(raw_item, url, default_timezone)
+                    if issue is not None:
+                        issues.append(issue)
+                    if pulled_item is not None:
+                        items.append(pulled_item)
+                next_token = payload.get("nextPageToken")
+                if not isinstance(next_token, str) or not next_token.strip():
+                    break
+                if next_token in seen_tokens:
+                    break
+                seen_tokens.add(next_token)
+                page_url = _with_query_param(url, "pageToken", next_token)
         return RemotePullOutput(items=items, issues=issues, is_read_only_feed=False)
 
     if provider == "microsoft_graph":
         import httpx
 
-        url = validate_caldav_url(endpoint_url)
+        url = safe_url
         headers_ms: dict[str, str] = {"Accept": "application/json"}
         if bearer_token:
             headers_ms["Authorization"] = f"Bearer {bearer_token}"
-        with httpx.Client(trust_env=False, timeout=timeout_s, follow_redirects=False) as client:
-            resp = client.get(url, headers=headers_ms)
-            if resp.status_code != 200:
-                raise RuntimeError(f"Microsoft Graph trả về HTTP {resp.status_code}.")
-            payload = resp.json()
-
         ms_items: list[PulledRemoteItem] = []
         ms_issues: list[ImportIssue] = []
-        for raw_item in payload.get("value", []):
-            if not isinstance(raw_item, dict):
-                continue
-            pulled_item, issue = _parse_microsoft_graph_item(raw_item, url, default_timezone)
-            if issue is not None:
-                ms_issues.append(issue)
-            if pulled_item is not None:
-                ms_items.append(pulled_item)
+        seen_urls: set[str] = {url}
+        page_url_ms = url
+        with httpx.Client(trust_env=False, timeout=timeout_s, follow_redirects=False) as client:
+            for _ in range(MAX_REMOTE_PAGES):
+                resp = client.get(page_url_ms, headers=headers_ms)
+                if resp.status_code != 200:
+                    raise RuntimeError(
+                        _format_http_error(
+                            "Microsoft Graph",
+                            resp.status_code,
+                            resp.headers.get("Retry-After"),
+                        )
+                    )
+                try:
+                    payload = resp.json()
+                except ValueError as exc:
+                    raise RuntimeError(
+                        "Microsoft Graph trả về dữ liệu JSON không hợp lệ."
+                    ) from exc
+                if not isinstance(payload, dict):
+                    raise RuntimeError(
+                        "Microsoft Graph trả về cấu trúc JSON không đúng định dạng đối tượng."
+                    )
+                for raw_item in payload.get("value", []):
+                    if not isinstance(raw_item, dict):
+                        continue
+                    pulled_item, issue = _parse_microsoft_graph_item(
+                        raw_item, url, default_timezone
+                    )
+                    if issue is not None:
+                        ms_issues.append(issue)
+                    if pulled_item is not None:
+                        ms_items.append(pulled_item)
+                raw_next = payload.get("@odata.nextLink")
+                if not isinstance(raw_next, str) or not raw_next.strip():
+                    break
+                next_url = _validate_same_origin_next_link(
+                    url, raw_next.strip(), allow_insecure_http=allow_insecure_http
+                )
+                if next_url in seen_urls:
+                    break
+                seen_urls.add(next_url)
+                page_url_ms = next_url
         return RemotePullOutput(items=ms_items, issues=ms_issues, is_read_only_feed=False)
 
     raise ValueError(f"Nhà cung cấp lịch '{provider}' không được hỗ trợ.")
@@ -543,7 +654,11 @@ def push_remote_event(
         if resp.status_code not in (200, 204):
             return CalDavPushOutput(
                 status="REJECTED",
-                message=f"Google Calendar từ chối cập nhật (HTTP {resp.status_code}).",
+                message=_format_http_error(
+                    "Google Calendar",
+                    resp.status_code,
+                    resp.headers.get("Retry-After"),
+                ),
             )
         new_etag = resp.headers.get("ETag")
         if not new_etag and resp.status_code == 200:
@@ -604,7 +719,11 @@ def push_remote_event(
         if resp.status_code not in (200, 202, 204):
             return CalDavPushOutput(
                 status="REJECTED",
-                message=f"Microsoft Graph từ chối cập nhật (HTTP {resp.status_code}).",
+                message=_format_http_error(
+                    "Microsoft Graph",
+                    resp.status_code,
+                    resp.headers.get("Retry-After"),
+                ),
             )
         new_etag = resp.headers.get("ETag")
         if not new_etag and resp.status_code == 200:

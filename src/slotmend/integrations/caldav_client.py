@@ -116,10 +116,23 @@ def pull_caldav_calendar(
             ]
             return CalDavPullOutput(items=items, issues=issues, is_read_only_feed=True)
 
+        if resp.status_code == 401:
+            raise RuntimeError(
+                "Máy chủ CalDAV: Xác thực không hợp lệ hoặc mật khẩu ứng dụng đã hết hạn (HTTP 401)."
+            )
+        if resp.status_code == 403:
+            raise RuntimeError("Máy chủ CalDAV: Không đủ quyền truy cập lịch (HTTP 403).")
+        if resp.status_code == 429:
+            raise RuntimeError(
+                "Máy chủ CalDAV: Vượt giới hạn tốc độ yêu cầu (HTTP 429) — vui lòng thử lại sau."
+            )
         if resp.status_code not in (200, 207):
             raise RuntimeError(f"Máy chủ CalDAV trả về mã HTTP {resp.status_code}.")
 
-        resources = _parse_multistatus_xml(resp.text, url)
+        try:
+            resources = _parse_multistatus_xml(resp.text, url)
+        except ET.ParseError as exc:
+            raise RuntimeError("Máy chủ CalDAV trả về dữ liệu XML không hợp lệ.") from exc
 
     all_items: list[PulledCalDavItem] = []
     all_issues: list[ImportIssue] = []
@@ -177,6 +190,23 @@ def push_event_to_caldav(
                 "Sự kiện trên máy chủ CalDAV đã thay đổi sau lần tải về gần nhất (HTTP 412 ETag không khớp). "
                 "Đã dừng đẩy để không ghi đè dữ liệu mới hơn trên lịch gốc."
             ),
+        )
+    if resp.status_code == 401:
+        return CalDavPushOutput(
+            status="REJECTED",
+            message="Máy chủ CalDAV: Xác thực không hợp lệ hoặc mật khẩu ứng dụng đã hết hạn (HTTP 401).",
+        )
+    if resp.status_code == 403:
+        return CalDavPushOutput(
+            status="REJECTED",
+            message="Máy chủ CalDAV: Không đủ quyền ghi cập nhật lịch (HTTP 403).",
+        )
+    if resp.status_code == 429:
+        retry_hdr = resp.headers.get("Retry-After", "").strip()
+        secs_hint = f" sau {retry_hdr} giây" if retry_hdr.isdigit() else ""
+        return CalDavPushOutput(
+            status="REJECTED",
+            message=f"Máy chủ CalDAV: Vượt giới hạn tốc độ (HTTP 429) — vui lòng thử lại{secs_hint}.",
         )
     if resp.status_code not in (200, 201, 204):
         return CalDavPushOutput(
