@@ -1511,3 +1511,67 @@ def test_e2e_v20_mung_date_kem_clock_compound_duration_and_invalid_date_ui(
     assert not page.locator("#btn-apply").is_visible()
     assert page_errors == []
     assert console_errors == []
+
+
+@pytest.mark.e2e
+def test_e2e_v21_day_deltas_workplace_duration_and_invalid_clock_ui(
+    page: Page, live_url: str
+) -> None:
+    """Real browser E2E #26: 'dời sang hôm sau lúc 16h, họp gọn trong 45 phút' -> Apply -> Undo,
+    'đẩy sớm lên 1 ngày và đổi sang Quán Bếp Xanh' -> Apply -> Undo, and invalid clock '25h30' safety ask."""
+    page_errors: list[str] = []
+    console_errors: list[str] = []
+    page.on("pageerror", lambda err: page_errors.append(str(err)))
+    page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+
+    page.goto(live_url, wait_until="networkidle")
+    page.locator("#btn-load-demo").click()
+    page.locator("#event-list .event-item").first.wait_for(state="visible")
+    page.locator("#ref-date-input").fill("2026-12-15")
+
+    # 1. 'dời sang hôm sau lúc 16h, họp gọn trong 45 phút' -> 18/12/2026 16:00-16:45 -> Apply -> Undo
+    page.locator("#chat-textarea").fill(
+        "Minh: Họp rà soát giao diện dời sang hôm sau lúc 16h, họp gọn trong 45 phút nhé."
+    )
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => (document.getElementById('field-changes-list').textContent || '').includes('16:45')"
+    )
+    fc1 = page.locator("#field-changes-list").text_content() or ""
+    assert "18/12/2026" in fc1 and "16:00" in fc1 and "16:45" in fc1
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        "() => (document.getElementById('event-list').textContent || '').includes('16:00')"
+    )
+    page.locator("#btn-undo").click()
+    page.wait_for_function(
+        "() => !(document.getElementById('event-list').textContent || '').includes('16:00')"
+    )
+
+    # 2. 'đẩy sớm lên 1 ngày và đổi sang Quán Bếp Xanh' -> 17/12/2026 + Quán Bếp Xanh -> Apply -> Undo
+    page.locator("#chat-textarea").fill(
+        "Huy: Ăn tối nhóm sản phẩm đẩy sớm lên 1 ngày và đổi sang Quán Bếp Xanh nha."
+    )
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => (document.getElementById('field-changes-list').textContent || '').includes('Quán Bếp Xanh')"
+    )
+    fc2 = page.locator("#field-changes-list").text_content() or ""
+    assert "17/12/2026" in fc2
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        "() => (document.getElementById('event-list').textContent || '').includes('Quán Bếp Xanh')"
+    )
+    page.locator("#btn-undo").click()
+    page.wait_for_function(
+        "() => !(document.getElementById('event-list').textContent || '').includes('Quán Bếp Xanh')"
+    )
+
+    # 3. Invalid clock '25h30' -> NEEDS_CLARIFICATION + Apply hidden
+    page.locator("#chat-textarea").fill("Minh: Ăn tối nhóm sản phẩm đổi sang 25h30 nhé.")
+    page.locator("#btn-analyze").click()
+    page.locator("#proposal-clarification").wait_for(state="visible")
+    assert "25h30" in (page.locator("#proposal-clarification").text_content() or "")
+    assert not page.locator("#btn-apply").is_visible()
+    assert page_errors == []
+    assert console_errors == []

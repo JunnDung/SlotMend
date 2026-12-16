@@ -1143,6 +1143,103 @@ def _fuzz_selective_rollback_invariants_v26_250(rng: random.Random) -> dict[str,
     return {"total": total, "failures": len(failures), "sample": failures[:5]}
 
 
+def _fuzz_day_deltas_and_invalid_clock_v21_250(
+    rng: random.Random, events: list[CalendarEvent]
+) -> dict[str, Any]:
+    """250 randomized v21 event-relative day deltas, workplace durations & invalid-clock safety guards."""
+    total = 250
+    failures: list[str] = []
+    max_ms = 0.0
+    topics = ["Họp rà soát giao diện", "Ăn tối nhóm sản phẩm", "Điểm tin đầu ngày"]
+    valid_bodies = [
+        "lùi lại 1 ngày nhé.",
+        "dời lùi 2 ngày sang 19h nhé.",
+        "dời sang hôm sau lúc 15h nhé.",
+        "đẩy sớm lên 1 ngày nha.",
+        "đổi sớm hơn 2 ngày lúc 14h30 nhé.",
+        "họp gọn trong 30 phút thôi nhé.",
+        "cắt ngắn xuống 45 phút nha.",
+        "tăng thời lượng lên 2 tiếng nhé.",
+        "dời lên sớm hơn mấy ngày nhé.",
+    ]
+    invalid_clocks = ["đổi sang 25h30 nhé.", "chuyển sang 15h80 nhé.", "dời sang 28h15 nhé."]
+    for i in range(total):
+        topic = rng.choice(topics)
+        is_inv = i % 5 == 0
+        body = rng.choice(invalid_clocks) if is_inv else rng.choice(valid_bodies)
+        chat = f"Nam: {topic} {body}"
+        t0 = time.perf_counter()
+        try:
+            prop = analyze_chat_against_calendar(
+                AnalyzeChatRequest(chat_text=chat, reference_date="2026-12-15", timezone="Asia/Ho_Chi_Minh"),
+                events,
+            )
+            max_ms = max(max_ms, (time.perf_counter() - t0) * 1000)
+            assert prop.outcome in {
+                ProposalOutcome.PROPOSE_UPDATE,
+                ProposalOutcome.PROPOSE_CANCEL,
+                ProposalOutcome.NO_CHANGE,
+                ProposalOutcome.NEEDS_CLARIFICATION,
+            }
+            if is_inv:
+                assert prop.outcome == ProposalOutcome.NEEDS_CLARIFICATION
+            if prop.target_event_uid and any(
+                e.uid == prop.target_event_uid and e.is_recurring for e in events
+            ):
+                assert prop.outcome == ProposalOutcome.NEEDS_CLARIFICATION
+        except Exception as exc:
+            failures.append(f"v21_{i}: {type(exc).__name__}: {exc}")
+    return {"total": total, "failures": len(failures), "max_ms": round(max_ms, 2), "sample": failures[:5]}
+
+
+def _fuzz_repull_etag_guard_v27_250(rng: random.Random) -> dict[str, Any]:
+    """250 randomized store import_events force_update_uids invariants (protect unpushed edits vs fast-forward clean synced)."""
+    from slotmend.contracts import EventManualUpdateRequest, EventStatus
+
+    total = 250
+    failures: list[str] = []
+    with tempfile.TemporaryDirectory() as tmp:
+        st = CalendarStore(Path(tmp) / "fuzz27.db")
+        try:
+            for i in range(total):
+                uid = f"f27-{i}@slotmend.local"
+                base = CalendarEvent(
+                    id=f"id-{i}",
+                    uid=uid,
+                    summary=f"SumBase-{i}",
+                    start_at="2026-12-18T14:00:00+07:00",
+                    end_at="2026-12-18T15:00:00+07:00",
+                    timezone="Asia/Ho_Chi_Minh",
+                    location=f"LocBase-{i}",
+                    status=EventStatus.CONFIRMED,
+                )
+                st.import_events([base], [])
+                ev = st.get_event_by_uid(uid)
+                assert ev is not None
+                # Simulate local edit (bumps version to 2)
+                st.manual_update_event(
+                    ev.id,
+                    EventManualUpdateRequest(
+                        expected_version=ev.version,
+                        location=f"LocLocal-{i}",
+                    ),
+                )
+                remote_new = base.model_copy(update={"location": f"LocServer-{i}"})
+                allow_ff = bool(rng.randint(0, 1))
+                st.import_events([remote_new], [], force_update_uids={uid} if allow_ff else set())
+                after = st.get_event_by_uid(uid)
+                assert after is not None
+                if allow_ff:
+                    assert after.location == f"LocServer-{i}"
+                else:
+                    assert after.location == f"LocLocal-{i}"
+        except Exception as exc:
+            failures.append(f"f27: {type(exc).__name__}: {exc}")
+        finally:
+            st.close()
+    return {"total": total, "failures": len(failures), "sample": failures[:5]}
+
+
 def run_property_fuzz() -> dict[str, Any]:
     rng = random.Random(SEED)
     demo_events, _ = parse_ics_bytes(load_demo_ics_bytes())
@@ -1170,6 +1267,8 @@ def run_property_fuzz() -> dict[str, Any]:
         "caldav_lossless_patch_v25_250": _fuzz_caldav_lossless_patch_v25_250(rng),
         "colloquial_v20_and_speaker_guard_250": _fuzz_colloquial_v20_and_speaker_guard_250(rng, demo_events),
         "selective_rollback_invariants_v26_250": _fuzz_selective_rollback_invariants_v26_250(rng),
+        "day_deltas_and_invalid_clock_v21_250": _fuzz_day_deltas_and_invalid_clock_v21_250(rng, demo_events),
+        "repull_etag_guard_v27_250": _fuzz_repull_etag_guard_v27_250(rng),
     }
     total_cases = sum(s["total"] for s in sections.values())
     total_failures = sum(s["failures"] for s in sections.values())

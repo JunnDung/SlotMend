@@ -921,6 +921,7 @@ def _measure_single_launch(exe_path: Path, db_path: Path, run_smoke: bool) -> tu
 
                 # Verify #106 Outlook selective rollback preserves original HTML body inside frozen exe
                 ms_rb = _MsGraphState()
+                ms_rb.events["ms-evt-1"]["iCalUId"] = "ms-smoke26-rb@slotmend.local"
                 ms_rb_srv, ms_rb_url = _start_mock_msgraph(ms_rb)
                 b26_rb_ok = False
                 try:
@@ -937,7 +938,7 @@ def _measure_single_launch(exe_path: Path, db_path: Path, run_smoke: bool) -> tu
                             (
                                 e
                                 for e in client.get(f"{base}/api/events").json()
-                                if e["uid"] == "ms-dinner-01@slotmend.local"
+                                if e["uid"] == "ms-smoke26-rb@slotmend.local"
                             ),
                             None,
                         )
@@ -981,6 +982,101 @@ def _measure_single_launch(exe_path: Path, db_path: Path, run_smoke: bool) -> tu
                     ms_rb_srv.shutdown()
                     ms_rb_srv.server_close()
                 smoke_checks["batch26_outlook_selective_rollback_preserves_html_api"] = b26_rb_ok
+
+                # Verify #108 v21 event-relative 'hôm sau' + workplace 'họp gọn trong 45 phút' + invalid '25h30' inside frozen exe
+                r_v21_ok = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": "Minh: Họp rà soát giao diện dời sang hôm sau lúc 16h, họp gọn trong 45 phút nhé.",
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                r_v21_bad = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": "Minh: Ăn tối nhóm sản phẩm đổi sang 25h30 nhé.",
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                v21_smoke_ok = False
+                if r_v21_ok.status_code == 200 and r_v21_bad.status_code == 200:
+                    p21 = r_v21_ok.json()
+                    ch21 = {fc["field"]: str(fc["after"] or "") for fc in p21.get("field_changes", [])}
+                    v21_smoke_ok = (
+                        p21.get("outcome") == "PROPOSE_UPDATE"
+                        and ch21.get("start_at", "").startswith("2026-12-18T16:00")
+                        and ch21.get("end_at", "").startswith("2026-12-18T16:45")
+                        and r_v21_bad.json().get("outcome") == "NEEDS_CLARIFICATION"
+                    )
+                smoke_checks["v21_day_deltas_workplace_duration_and_invalid_clock_api"] = v21_smoke_ok
+
+                # Verify #110 safe re-pull ETag guard preserves unpushed local edit & 412 conflict check inside frozen exe
+                g27 = _GoogleState()
+                g27.events = {
+                    "g27-1": {
+                        "id": "g27-1",
+                        "iCalUID": "g27-smoke@slotmend.local",
+                        "etag": '"g27-v1"',
+                        "summary": "Họp Smoke27 Guard",
+                        "location": "Phòng Gốc 27",
+                        "description": "Gốc",
+                        "status": "confirmed",
+                        "start": {"dateTime": "2026-12-20T14:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+                        "end": {"dateTime": "2026-12-20T15:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+                    }
+                }
+                g27_srv, g27_url = _start_mock_google(g27)
+                b27_guard_ok = False
+                try:
+                    if (
+                        client.post(
+                            f"{base}/api/integrations/pull",
+                            json={"provider": "google_calendar", "endpoint_url": g27_url, "bearer_token": "ya29.SM27"},
+                        ).status_code
+                        == 200
+                    ):
+                        ev27 = next(
+                            (e for e in client.get(f"{base}/api/events").json() if e["uid"] == "g27-smoke@slotmend.local"),
+                            None,
+                        )
+                        if ev27 is not None:
+                            client.patch(
+                                f"{base}/api/events/{ev27['id']}",
+                                json={"expected_version": ev27["version"], "location": "Phòng Local 27"},
+                            )
+                            g27.events["g27-1"]["location"] = "Phòng Server 27"
+                            g27.events["g27-1"]["etag"] = '"g27-v2"'
+                            client.post(
+                                f"{base}/api/integrations/pull",
+                                json={"provider": "google_calendar", "endpoint_url": g27_url, "bearer_token": "ya29.SM27"},
+                            )
+                            r_p27 = client.post(
+                                f"{base}/api/integrations/push",
+                                json={
+                                    "event_id": ev27["id"],
+                                    "allow_write": True,
+                                    "confirm_push": True,
+                                    "approved_fields": ["location"],
+                                    "bearer_token": "ya29.SM27",
+                                },
+                            )
+                            ev27_after = next(
+                                (e for e in client.get(f"{base}/api/events").json() if e["uid"] == "g27-smoke@slotmend.local"),
+                                None,
+                            )
+                            b27_guard_ok = (
+                                r_p27.status_code == 200
+                                and r_p27.json().get("status") == "CONFLICT_STOPPED"
+                                and ev27_after is not None
+                                and ev27_after["location"] == "Phòng Local 27"
+                                and g27.events["g27-1"]["location"] == "Phòng Server 27"
+                            )
+                finally:
+                    g27_srv.shutdown()
+                    g27_srv.server_close()
+                smoke_checks["batch27_repull_etag_guard_preserves_412_api"] = b27_guard_ok
         return cold_ms, smoke_checks
     finally:
         proc.terminate()

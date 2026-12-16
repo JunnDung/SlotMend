@@ -1219,7 +1219,7 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Ma trận 3 nhà cung cấp mock (`CalDAV` + `Google` + `Microsoft Graph`) | `99/102` (rollback gửi cả 6 trường, xóa HTML Outlook & thay `VALARM` CalDAV) | **`102/102 (100%, 6,549.7 ms)`** |
 | Hoàn tác lần đẩy chọn lọc (`approved_fields=["location"]`) | Ghi đè `body` HTML Outlook & `VALARM` gốc CalDAV | **Suy ra chính xác `rollback_fields` từ `before_snapshot != after_snapshot`, bảo toàn 100% HTML Outlook & `VALARM`/`ORGANIZER`/`ATTENDEE`/`X-*` CalDAV** |
 
-## 107. Cải tiến hậu-1.0 #107 (Chốt Đợt 26) — Cột mốc WCAG `50/50`, Chrome E2E `25/25`, Fuzz `5,500/5,500` & `slotmend.exe` (`42/42` smoke, `20.05 MB`, `1.16s`) + `SHA256SUMS.txt`
+## 107. Cải tiến hậu-1.0 #107 (`e148d10`, Chốt Đợt 26) — Cột mốc WCAG `50/50`, Chrome E2E `25/25`, Fuzz `5,500/5,500` & `slotmend.exe` (`42/42` smoke, `20.05 MB`, `1.16s`) + `SHA256SUMS.txt`
 
 - **Lệnh tái hiện:** `python -m benchmarks.run_a11y_audit`, `python -m benchmarks.run_property_fuzz`, `pytest -m e2e`, `.\scripts\prepare-release.ps1 -RebuildWindowsPortable`, và `python -m benchmarks.run_packaging_smoke`.
 - **Kết quả đo cuối Đợt 26:**
@@ -1227,6 +1227,49 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
   - **Playwright Chrome E2E:** **`24/24 → 25/25 PASS`** (cột mốc 25 bài E2E trình duyệt thật, `0` lỗi console/page; thêm E2E #25 kiểm thử `mùng 2/1` + `2 tiếng rưỡi`, `20h kém 10` + `1h30p` & ngày sai `31/11` + Hoàn tác).
   - **Property-based & Fuzz đột biến (`seed=20261216`):** **`5,000/5,000 → 5,500/5,500 PASS (0 lỗi trong 6.96s)`** (thêm `250` ca `v20` + bất biến chống va chạm tên `An:` và `250` ca bất biến selective rollback bảo toàn `VALARM`/`ORGANIZER`/`X-*`).
   - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.05 MB`** (`668` file), khởi động lạnh trung vị **`1,162.9 ms`** (`1,148.9 ms` min), **`40/40 → 42/42` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm API `v20` & xác minh Outlook selective rollback bảo toàn HTML), xác minh `SHA256SUMS.txt` 100% (`privacy_scan_clean: true`).
+
+## 108. Cải tiến hậu-1.0 #108 (`2dfddbd`) — Bộ đo dịch ngày tương đối theo sự kiện, thời lượng công sở & khóa giờ ngoài dải (`v21_day_deltas_and_workplace`, 24 ca)
+
+- **Lệnh tái hiện:** `pytest tests/test_v21_day_deltas_and_workplace.py` (tập 24 ca tại `benchmarks/dataset_v21_day_deltas_and_workplace.py` / `.json`).
+- **Kết quả đo trước → sau:**
+
+| Bộ máy / Trạng thái | Khớp đủ thông tin | Sai sự kiện | Sai trường | Hỏi lại đúng lúc | Outcome Acc | Macro-F1 | Độ trễ TB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `last_message_baseline` | `18/20` | — | — | `4/4` | `0.9167` | `0.8737` | — |
+| `rules_engine` Trước (`e148d10`) | `5/20` | `0/24` | `15/20` | `1/4` | `0.5417` | `0.3833` | `1.63 ms` |
+| `rules_engine` Sau (`2dfddbd`) | **`20/20 (100%)`** | **`0/24`** | **`0/20`** | **`4/4 (100%)`** | **`1.0000`** | **`1.0000`** | **`0.74 ms`** |
+
+- **Tổng cộng 21 bộ đo NLP tiếng Việt:** **`526/526 (100%, 0 hồi quy)`**.
+
+## 109. Cải tiến hậu-1.0 #109 (`8179b09`) — Cột mốc `100/100` OCR ảnh chụp cục bộ (`hard: 92/92`, kỷ lục mới `avg_cer=0.1336`, 100% offline)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_ocr_benchmark` và `pytest tests/test_local_ocr.py`.
+- **Kết quả đo trước → sau (4 ảnh khó mới `ocr_97`–`ocr_100` chạm mốc 100 ảnh chụp thực tế):**
+
+| Chỉ số | Trước (`2dfddbd`) | Sau (`8179b09`) |
+|---|---:|---:|
+| Khớp đề xuất đầu cuối (100 ảnh) / Tập 92 ảnh khó | `98/100` / `90/92` | **`100/100 (100%)` / `92/92 (100%)`** |
+| CER trung bình toàn tập / tập khó | `0.1350` / `0.1352` | **`0.1336` / `0.1337` (kỷ lục thấp nhất mới)** |
+| Độ trễ trung bình / ảnh | `747.1 ms` | **`737.5 ms`** |
+
+## 110. Cải tiến hậu-1.0 #110 (`4761b14`) — Safe Re-Pull ETag Fast-Forward Guard & Ma trận tích hợp 3 nhà cung cấp mock `108/108`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_integrations_benchmark` và `pytest tests/test_calendar_providers.py`.
+- **Kết quả đo trước → sau (0 tài khoản thật):**
+
+| Chỉ số | Trước (`8179b09`) | Sau (`4761b14`) |
+|---|---:|---:|
+| Ma trận 3 nhà cung cấp mock (`CalDAV` + `Google` + `Microsoft Graph`) | `103/108` (re-pull ghi đè `remote_etag` làm mất khóa `412` trên cả 3 nhà cung cấp & không cập nhật sự kiện sạch) | **`108/108 (100%, 6,687.3 ms)`** |
+| Đọc lại khi đang có thay đổi cục bộ chưa đẩy | Fast-forward `ETag` ngầm, đẩy sau đó ghi đè bản sửa đồng thời trên máy chủ | **Giữ nguyên bản cục bộ + `base_etag`/`base_snapshot` gốc (khóa `412` & gộp 3 chiều 100% nguyên vẹn) + thông báo rõ số sự kiện được bảo vệ** |
+
+## 111. Cải tiến hậu-1.0 #111 (Chốt Đợt 27) — WCAG `52/52`, Chrome E2E `26/26`, Cột mốc Fuzz `6,000/6,000` & `slotmend.exe` (`44/44` smoke, `20.06 MB`, `1.17s`) + `SHA256SUMS.txt`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_a11y_audit`, `python -m benchmarks.run_property_fuzz`, `pytest -m e2e`, `.\scripts\prepare-release.ps1 -RebuildWindowsPortable`, và `python -m benchmarks.run_packaging_smoke`.
+- **Kết quả đo cuối Đợt 27:**
+  - **WCAG 2.1 AA trình duyệt thật:** **`50/50 → 52/52 PASS`** (`0` lỗi tương phản, `0px` tràn ngang `360px` cho đề xuất `hôm sau` + `họp gọn 45 phút` & thẻ hỏi lại giờ sai `25h30`).
+  - **Playwright Chrome E2E:** **`25/25 → 26/26 PASS`** (`0` lỗi console/page; thêm E2E #26 kiểm thử `hôm sau` + `họp gọn 45 phút`, `đẩy sớm lên 1 ngày` & giờ sai `25h30` + Hoàn tác).
+  - **Property-based & Fuzz đột biến (`seed=20261216`):** **`5,500/5,500 → 6,000/6,000 PASS (0 lỗi trong 9.16s)`** (chạm mốc 6,000 ca: thêm `250` ca `v21` + khóa giờ sai và `250` ca bất biến `force_update_uids`).
+  - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.06 MB`** (`668` file), khởi động lạnh trung vị **`1,172.3 ms`** (`1,152.9 ms` min), **`42/42 → 44/44` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm API `v21` & xác minh khóa `412` sau re-pull), xác minh `SHA256SUMS.txt` 100% (`privacy_scan_clean: true`).
 
 
 
