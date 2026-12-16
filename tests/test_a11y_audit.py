@@ -13,11 +13,11 @@ except ImportError:
 
 
 @pytest.mark.e2e
-def test_deep_a11y_and_narrow_screen_audit_56_of_56() -> None:
+def test_deep_a11y_and_narrow_screen_audit_58_of_58() -> None:
     if not HAS_PLAYWRIGHT:
         pytest.skip("playwright not installed (install with: pip install -e '.[e2e]')")
     from benchmarks.run_a11y_audit import run_a11y_audit
 
     report = run_a11y_audit()
-    assert report["passed"] == 56, f"A11y audit failures: {report['failures']}"
+    assert report["passed"] == 58, f"A11y audit failures: {report['failures']}"
     assert report["failed"] == 0

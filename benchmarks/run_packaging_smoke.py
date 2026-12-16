@@ -1367,6 +1367,49 @@ def _measure_single_launch(exe_path: Path, db_path: Path, run_smoke: bool) -> tu
                     ms29_srv.shutdown()
                     ms29_srv.server_close()
                 smoke_checks["batch29_3provider_reminder_sync_and_rollback_api"] = b29_rem_ok
+
+                # Verify #120 PROPOSE_CREATE + idempotent apply + atomic undo + Auto-Pilot /api/watcher/ingest inside frozen exe
+                r_cr = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": "Minh: Thứ Bảy này 19h đi ăn lẩu nhóm thiết kế ở Quán Gió Mới và nhắc trước 30 phút nhé.",
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                        "allow_create_new": True,
+                    },
+                )
+                create_smoke_ok = False
+                if r_cr.status_code == 200 and r_cr.json().get("outcome") == "PROPOSE_CREATE":
+                    pid_cr = r_cr.json()["proposal_id"]
+                    a1 = client.post(f"{base}/api/proposals/apply", json={"proposal_id": pid_cr}).json()
+                    a2 = client.post(f"{base}/api/proposals/apply", json={"proposal_id": pid_cr}).json()
+                    u_cr = client.post(f"{base}/api/revisions/undo", json={"revision_id": a1.get("revision_id")}).json()
+                    create_smoke_ok = (
+                        a1.get("status") == "APPLIED"
+                        and a2.get("status") == "ALREADY_APPLIED"
+                        and u_cr.get("status") == "UNDONE"
+                    )
+                smoke_checks["auto_create_new_idempotent_and_undo_api"] = create_smoke_ok
+
+                r_ing = client.post(
+                    f"{base}/api/watcher/ingest",
+                    json={
+                        "chat_text": "An: Chủ Nhật 15h chiều đi khám nha khoa ở Phòng khám Nụ Cười nhé.",
+                        "source": "manual_stream",
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                        "allow_create_new": True,
+                        "auto_apply": True,
+                    },
+                )
+                r_wst = client.get(f"{base}/api/watcher/status")
+                watcher_smoke_ok = (
+                    r_ing.status_code == 200
+                    and r_ing.json().get("auto_applied_count") == 1
+                    and r_wst.status_code == 200
+                    and r_wst.json().get("auto_applied_count", 0) >= 1
+                )
+                smoke_checks["watcher_ingest_auto_pilot_api"] = watcher_smoke_ok
         return cold_ms, smoke_checks
     finally:
         proc.terminate()

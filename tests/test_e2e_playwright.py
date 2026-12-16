@@ -1705,3 +1705,64 @@ def test_e2e_v23_ruoi_kem_range_nhac_som_next_month_and_gi_do_guard_ui(
     assert not page.locator("#btn-apply").is_visible()
     assert page_errors == []
     assert console_errors == []
+
+
+@pytest.mark.e2e
+def test_e2e_auto_pilot_create_update_agenda_view_and_1click_undo(
+    page: Page, live_url: str
+) -> None:
+    """Real browser E2E #29: Agenda view switcher, Auto-Pilot auto-create + follow-up auto-update,
+    safety stop on vague message, and 1-click Undo from the Live Activity Feed."""
+    page_errors: list[str] = []
+    console_errors: list[str] = []
+    page.on("pageerror", lambda err: page_errors.append(str(err)))
+    page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+
+    page.goto(live_url, wait_until="networkidle")
+    page.locator("#btn-load-demo").click()
+    page.locator("#event-list .event-item").first.wait_for(state="visible")
+    initial_count = page.locator("#event-list .event-item").count()
+    page.locator("#ref-date-input").fill("2026-12-15")
+
+    # 1. Switch to Agenda (grouped by day) view
+    page.locator("#btn-view-agenda").click()
+    assert page.locator("#event-list .agenda-day-header").count() >= 2
+
+    # 2. Enable Auto-Pilot ("Tự động lưu khi rõ ràng") -> chat creates brand-new event immediately
+    page.locator("#toggle-auto-apply").check()
+    page.locator("#chat-textarea").fill(
+        "Minh: Thứ Bảy này 19h đi ăn lẩu nhóm thiết kế ở Quán Gió Mới và nhắc trước 30 phút nhé."
+    )
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => (document.getElementById('event-list').textContent || '').includes('Đi ăn lẩu nhóm thiết kế')"
+    )
+    assert page.locator("#event-list .event-item").count() == initial_count + 1
+    assert "TỰ TẠO LỊCH" in (page.locator("#watcher-activity-list").text_content() or "")
+
+    # 3. Follow-up chat updates the newly created event automatically to 20:00
+    page.locator("#chat-textarea").fill("Lan: Ăn lẩu nhóm thiết kế dời sang 20h nha.")
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => (document.getElementById('watcher-activity-list').textContent || '').includes('TỰ CẬP NHẬT')"
+    )
+    assert "20:00" in (page.locator("#event-list").text_content() or "")
+
+    # 4. Vague message -> Auto-Pilot MUST NOT auto-save; shows clarification card
+    page.locator("#chat-textarea").fill("An: Họp rà soát giao diện đổi sang tầm 8h tối gì đó nhé.")
+    page.locator("#btn-analyze").click()
+    page.locator("#proposal-clarification").wait_for(state="visible")
+    assert "CHỜ DUYỆT" in (page.locator("#watcher-activity-list").text_content() or "")
+
+    # 5. 1-click Undo from the Live Activity Feed reverts update then removes created event
+    page.locator(".btn-watcher-undo").first.click()
+    page.wait_for_function(
+        "() => (document.getElementById('watcher-activity-list').textContent || '').includes('Đã hoàn tác')"
+    )
+    page.locator(".btn-watcher-undo").first.click()
+    page.wait_for_function(
+        "() => !(document.getElementById('event-list').textContent || '').includes('Đi ăn lẩu nhóm thiết kế')"
+    )
+    assert page.locator("#event-list .event-item").count() == initial_count
+    assert page_errors == []
+    assert console_errors == []

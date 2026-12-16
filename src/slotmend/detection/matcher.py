@@ -43,10 +43,21 @@ class MatchDecision:
     reason: str = ""
 
 
+_EDIT_OR_UPDATE_CUE_RE = re.compile(
+    r"\b(?:dời|doi|đổi|chuyển|chuyen|lùi|lui|sớm\s*hơn|som\s*hon|trễ\s*hơn|tre\s*hon|"
+    r"muộn\s*hơn|muon\s*hon|đẩy\s*(?:lên|sớm)|day\s*(?:len|som)|hủy|huỷ|huy|bể\s*kèo|be\s*keo|"
+    r"giữ\s*(?:nguyên|\d)|giu\s*(?:nguyen|\d)|vẫn\s*giữ|van\s*giu|vẫn\s*\d|van\s*\d|"
+    r"kéo\s*dài|keo\s*dai|rút\s*ngắn|rut\s*ngan|cắt\s*ngắn|cat\s*ngan|delay|postpone|reschedule|cancel)\b",
+    re.IGNORECASE,
+)
+
+
 def match_candidate_event(
     events: list[CalendarEvent],
     extraction: ChatExtraction,
     explicit_target_event_id: str | None = None,
+    *,
+    allow_create_new: bool = False,
 ) -> MatchDecision:
     """Step 2: Rank events against extracted chat cues and guard against wrong/ambiguous matches."""
     if not events:
@@ -157,8 +168,23 @@ def match_candidate_event(
 
     best_score, best_lexical, best_ev = scored[0]
 
+    # When allow_create_new=True and chat has NO edit/reschedule/cancel cue (sounds like scheduling a new event),
+    # require strong lexical similarity (>= 4.0) so a brand-new event like "Đi ăn lẩu nhóm thiết kế" or
+    # "Họp khẩn dự án Alpha" never hijacks an unrelated existing event that only shares "ăn" / "họp" / weekday.
+    has_edit_cue = bool(_EDIT_OR_UPDATE_CUE_RE.search(topic_for_match)) or bool(
+        extraction.cancel_intent is not None
+        or extraction.time_delta_intent is not None
+        or extraction.explicit_no_change
+    )
+    if allow_create_new and not has_edit_cue and best_lexical < 4.0:
+        return MatchDecision(
+            candidates=top_candidates,
+            no_match=True,
+            reason="Chưa có cuộc hẹn trùng khớp hoàn toàn; chuyển sang đề xuất tạo lịch mới.",
+        )
+
     # If only 1 event exists in calendar and there is at least a weak cue (or score >= 0.8)
-    if len(events) == 1 and best_score >= 0.8:
+    if len(events) == 1 and best_score >= 0.8 and (not allow_create_new or best_lexical > 0.0):
         if best_ev.is_recurring:
             return MatchDecision(
                 selected_event=best_ev,

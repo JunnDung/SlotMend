@@ -88,6 +88,26 @@ DEMO_CHAT_PRESETS: list[dict[str, str]] = [
             "An: ok chot"
         ),
     },
+    {
+        "id": "demo-create-new-event",
+        "title": "Tạo lịch mới từ chat: Lên lịch ăn lẩu + nhắc trước 30 phút",
+        "reference_date": "2026-12-15",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "chat_text": (
+            "Minh: Thứ Bảy này 19h đi ăn lẩu nhóm thiết kế ở Quán Gió Mới và nhắc trước 30 phút nhé.\n"
+            "Lan: Ok chốt lịch luôn nha!"
+        ),
+    },
+    {
+        "id": "demo-create-multi-new",
+        "title": "Đa lịch mới: 1) Họp sprint trên Google Meet 2) Khám nha khoa",
+        "reference_date": "2026-12-15",
+        "timezone": "Asia/Ho_Chi_Minh",
+        "chat_text": (
+            "An: Lên lịch giúp mình: 1) Mai 10h sáng họp chốt sprint quý 4 trên Google Meet trong 90 phút "
+            "2) Thứ Năm 17h30 đi khám nha khoa ở Phòng khám Nụ Cười và nhắc trước 45 phút nhé."
+        ),
+    },
 ]
 
 

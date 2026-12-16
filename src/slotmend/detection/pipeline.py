@@ -41,6 +41,7 @@ def analyze_chat_against_calendar(
         events=events,
         extraction=extraction,
         explicit_target_event_id=request.target_event_id,
+        allow_create_new=request.allow_create_new,
     )
     return build_validated_proposal(
         extraction=extraction,
@@ -50,4 +51,5 @@ def analyze_chat_against_calendar(
         timezone_str=request.timezone,
         engine_mode=engine_mode,
         detach_recurring_occurrence=request.detach_recurring_occurrence,
+        allow_create_new=request.allow_create_new,
     )

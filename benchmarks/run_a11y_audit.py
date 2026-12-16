@@ -1566,6 +1566,60 @@ def _audit_page(page: Page, base_url: str) -> list[A11yCheck]:
         )
     )
 
+    # Check 57: Agenda view switcher + PROPOSE_CREATE card contrast (Light & Dark) & 0px @ 360px
+    page.locator("#btn-view-agenda").click()
+    agenda_headers = page.locator("#event-list .agenda-day-header").count()
+    page.locator("#chat-textarea").fill(
+        "Minh: Thứ Bảy này 19h đi ăn lẩu nhóm thiết kế ở Quán Gió Mới và nhắc trước 30 phút nhé."
+    )
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => (document.getElementById('proposal-outcome-badge').textContent || '').includes('Tạo lịch mới')"
+    )
+    c57_light = page.evaluate(CONTRAST_JS)
+    page.locator("#btn-theme-toggle").click()
+    c57_dark = page.evaluate(CONTRAST_JS)
+    page.set_viewport_size({"width": 360, "height": 780})
+    ov57 = int(page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth"))
+    page.set_viewport_size({"width": 1280, "height": 860})
+    page.locator("#btn-theme-toggle").click()
+    page.locator("#btn-view-list").click()
+    checks.append(
+        A11yCheck(
+            "a11y_57_agenda_view_and_propose_create_wcag_aa_360px",
+            agenda_headers >= 2
+            and len(c57_light["issues"]) == 0
+            and len(c57_dark["issues"]) == 0
+            and ov57 <= 0,
+            f"agenda_headers={agenda_headers} light={len(c57_light['issues'])} dark={len(c57_dark['issues'])} ov360={ov57}px",
+        )
+    )
+
+    # Check 58: Auto-Pilot Live Activity Drawer contrast & 0px @ 360px after auto-creating an event
+    page.locator("#toggle-auto-apply").check()
+    page.locator("#chat-textarea").fill(
+        "An: Chủ Nhật 15h chiều đi khám nha khoa ở Phòng khám Nụ Cười nhé."
+    )
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => (document.getElementById('watcher-activity-list').textContent || '').includes('TỰ TẠO LỊCH')"
+    )
+    c58 = page.evaluate(CONTRAST_JS)
+    undo_btn_h = int(
+        page.locator(".btn-watcher-undo").first.evaluate("el => Math.round(el.getBoundingClientRect().height)")
+    )
+    page.set_viewport_size({"width": 360, "height": 780})
+    ov58 = int(page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth"))
+    page.set_viewport_size({"width": 1280, "height": 860})
+    page.locator("#toggle-auto-apply").uncheck()
+    checks.append(
+        A11yCheck(
+            "a11y_58_auto_pilot_activity_drawer_wcag_aa_360px",
+            len(c58["issues"]) == 0 and undo_btn_h >= 36 and ov58 <= 0,
+            f"low_contrast={len(c58['issues'])} undo_btn_h={undo_btn_h}px ov360={ov58}px",
+        )
+    )
+
     return checks
 
 

@@ -571,12 +571,123 @@ class CalendarStore:
             proposal = Proposal.model_validate_json(row["payload_json"])
 
             if proposal.outcome not in (
+                ProposalOutcome.PROPOSE_CREATE,
                 ProposalOutcome.PROPOSE_UPDATE,
                 ProposalOutcome.PROPOSE_CANCEL,
             ):
                 return ApplyProposalResult(
                     status=ApplyStatus.REJECTED,
                     message="Đề xuất này không có thay đổi hợp lệ để áp dụng.",
+                )
+
+            # Brand-new event creation (idempotent via applied_fingerprints, atomically undoable)
+            if proposal.outcome == ProposalOutcome.PROPOSE_CREATE:
+                fp_row = conn.execute(
+                    "SELECT event_id, revision_id FROM applied_fingerprints WHERE fingerprint = ?",
+                    (proposal.proposal_fingerprint,),
+                ).fetchone()
+                if fp_row is not None:
+                    existing_created = self._get_event_in_tx(conn, str(fp_row["event_id"]))
+                    return ApplyProposalResult(
+                        status=ApplyStatus.ALREADY_APPLIED,
+                        event=existing_created,
+                        revision_id=str(fp_row["revision_id"]),
+                        message="Cuộc hẹn mới từ đoạn chat này đã được tạo trước đó; không tạo bản trùng.",
+                    )
+
+                change_map_create: dict[str, SnapshotValue] = {
+                    fc.field: fc.after
+                    for fc in proposal.field_changes
+                    if fc.kind == FieldKind.CHANGE
+                }
+                if approved_fields is not None:
+                    allowed_create = set(approved_fields)
+                    # summary/start_at/end_at are mandatory to create a valid event
+                    allowed_create.update({"summary", "start_at", "end_at"})
+                    change_map_create = {k: v for k, v in change_map_create.items() if k in allowed_create}
+
+                new_summary = str(change_map_create.get("summary") or proposal.target_summary or "Cuộc hẹn mới").strip()
+                new_start = str(change_map_create.get("start_at") or "").strip()
+                new_end = str(change_map_create.get("end_at") or "").strip()
+                if not new_start or not new_end:
+                    return ApplyProposalResult(
+                        status=ApplyStatus.REJECTED,
+                        message="Đề xuất tạo lịch mới thiếu thời gian bắt đầu hoặc kết thúc.",
+                    )
+                if datetime.fromisoformat(new_end) < datetime.fromisoformat(new_start):
+                    return ApplyProposalResult(
+                        status=ApplyStatus.REJECTED,
+                        message="Thời gian kết thúc không thể sớm hơn thời gian bắt đầu.",
+                    )
+
+                new_tz = str(proposal.base_snapshot.get("timezone") or "Asia/Ho_Chi_Minh")
+                new_loc = str(change_map_create.get("location") or "").strip()
+                new_notes = str(change_map_create.get("notes") or "").strip()
+                raw_rem_c = change_map_create.get("relative_reminder_minutes")
+                new_rem_c: int | None = int(raw_rem_c) if raw_rem_c is not None and raw_rem_c != "" else None
+                extra_json_c = _csv_to_extra_reminders_json(change_map_create.get("extra_relative_reminders_csv"))
+                new_event_id = str(uuid.uuid4())
+                new_uid = f"slotmend-{new_event_id[:12]}@slotmend.local"
+                now = _utc_now_iso()
+
+                conn.execute(
+                    """
+                    INSERT INTO events (
+                        id, uid, summary, start_at, end_at, timezone, location, notes,
+                        status, is_recurring, rrule, exdates_json, parent_uid, recurrence_id,
+                        sequence, version, relative_reminder_minutes, extra_relative_reminders_json,
+                        fixed_reminders_json, has_explicit_timezone, source_calendar, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'CONFIRMED', 0, NULL, '[]', NULL, NULL,
+                              0, 1, ?, ?, '[]', 1, 'chat-auto', ?)
+                    """,
+                    (
+                        new_event_id,
+                        new_uid,
+                        new_summary,
+                        new_start,
+                        new_end,
+                        new_tz,
+                        new_loc,
+                        new_notes,
+                        new_rem_c,
+                        extra_json_c,
+                        now,
+                    ),
+                )
+                created_ev = self._get_event_in_tx(conn, new_event_id)
+                assert created_ev is not None
+                after_snap_c = created_ev.mutable_snapshot()
+                changed_create_fields = list(change_map_create.keys())
+                revision_id = str(uuid.uuid4())
+                conn.execute(
+                    """
+                    INSERT INTO revisions (
+                        revision_id, event_id, proposal_id, action,
+                        before_snapshot_json, after_snapshot_json, changed_fields_json,
+                        created_at, undone
+                    ) VALUES (?, ?, ?, 'CREATE', '{}', ?, ?, ?, 0)
+                    """,
+                    (
+                        revision_id,
+                        new_event_id,
+                        proposal.proposal_id,
+                        json.dumps(after_snap_c, ensure_ascii=False),
+                        json.dumps(changed_create_fields),
+                        now,
+                    ),
+                )
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO applied_fingerprints (fingerprint, event_id, revision_id, applied_at)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (proposal.proposal_fingerprint, new_event_id, revision_id, now),
+                )
+                return ApplyProposalResult(
+                    status=ApplyStatus.APPLIED,
+                    event=created_ev,
+                    revision_id=revision_id,
+                    message=f"Đã tạo cuộc hẹn mới '{created_ev.summary}' vào bản lịch làm việc.",
                 )
 
             if not proposal.target_event_id:
@@ -885,6 +996,7 @@ class CalendarStore:
 
             rev_id = str(row["revision_id"])
             event_id = str(row["event_id"])
+            rev_action = str(row["action"] or "")
             before_snap: dict[str, SnapshotValue] = json.loads(row["before_snapshot_json"])
             after_snap: dict[str, SnapshotValue] = json.loads(row["after_snapshot_json"])
             changed_fields: list[str] = json.loads(row["changed_fields_json"])
@@ -912,6 +1024,16 @@ class CalendarStore:
                         + ", ".join(conflicting)
                         + "). Đã dừng để tránh mất dữ liệu."
                     ),
+                )
+
+            if rev_action == "CREATE":
+                conn.execute("DELETE FROM applied_fingerprints WHERE event_id = ?", (event_id,))
+                conn.execute("DELETE FROM events WHERE id = ?", (event_id,))
+                return UndoResult(
+                    status=UndoStatus.UNDONE,
+                    revision_id=rev_id,
+                    event=None,
+                    message=f"Đã hoàn tác và gỡ cuộc hẹn vừa tạo '{current_ev.summary}'.",
                 )
 
             restored_snap = dict(current_snap)
