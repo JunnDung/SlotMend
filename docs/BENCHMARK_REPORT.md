@@ -1176,7 +1176,7 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Ma trận 3 nhà cung cấp mock (`CalDAV` + `Google` + `Microsoft Graph`) | `94/96` (CalDAV `PUT` xóa mất `ORGANIZER`/`ATTENDEE`/`X-*` & `DESCRIPTION` chưa duyệt) | **`96/96 (100%, 5,989.4 ms)`** |
 | Ghi chọn lọc `approved_fields=["location"]` trên CalDAV | Tạo lại `.ics` trống, mất sạch thuộc tính mở rộng | **Preflight `GET` + `patch_ics_vevent()` bảo toàn 100% `ORGANIZER`, `ATTENDEE`, `CATEGORIES`, `X-*` & `DESCRIPTION` gốc trong khi giữ nguyên khóa `If-Match`** |
 
-## 103. Cải tiến hậu-1.0 #103 (Chốt Đợt 25) — WCAG `48/48`, Chrome E2E `24/24`, Cột mốc Fuzz `5,000/5,000` & `slotmend.exe` (`40/40` smoke, `20.05 MB`, `1.17s`) + `SHA256SUMS.txt`
+## 103. Cải tiến hậu-1.0 #103 (`ea20cd5`, Chốt Đợt 25) — WCAG `48/48`, Chrome E2E `24/24`, Cột mốc Fuzz `5,000/5,000` & `slotmend.exe` (`40/40` smoke, `20.05 MB`, `1.17s`) + `SHA256SUMS.txt`
 
 - **Lệnh tái hiện:** `python -m benchmarks.run_a11y_audit`, `python -m benchmarks.run_property_fuzz`, `pytest -m e2e`, `.\scripts\prepare-release.ps1 -RebuildWindowsPortable`, và `python -m benchmarks.run_packaging_smoke`.
 - **Kết quả đo cuối Đợt 25:**
@@ -1184,6 +1184,49 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
   - **Playwright Chrome E2E:** **`23/23 → 24/24 PASS`** (`0` lỗi console/page; thêm E2E #24 kiểm thử đảo chiều hủy lịch `khoan, đừng hủy, dời sang 16h`, `thứ Năm tuần sau nữa` `31/12/2026` & khóa hỏi lại `đầu giờ chiều` + Hoàn tác).
   - **Property-based & Fuzz đột biến (`seed=20261216`):** **`4,500/4,500 → 5,000/5,000 PASS (0 lỗi trong 6.54s)`** (chạm mốc 5,000 ca: thêm `250` ca `v19` & `250` ca bất biến bảo toàn thuộc tính `patch_ics_vevent`).
   - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.05 MB`** (`668` file), khởi động lạnh trung vị **`1,166.9 ms`** (`1,149.3 ms` min), **`38/38 → 40/40` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm API `v19` & xác minh CalDAV lossless selective `PUT` bảo toàn `ORGANIZER`/`ATTENDEE`/`X-*`), xác minh `SHA256SUMS.txt` 100% (`privacy_scan_clean: true`).
+
+## 104. Cải tiến hậu-1.0 #104 (`d50822e`) — Cột mốc 500+ NLP (`v20_colloquial_and_edge_dates`, 24 ca: ngày `mùng/mồng`, thời lượng ghép, phút viết chữ & sửa va chạm tên người nói `An:`)
+
+- **Lệnh tái hiện:** `pytest tests/test_v20_colloquial_and_edge_dates.py` (tập 24 ca tại `benchmarks/dataset_v20_colloquial_and_edge_dates.py` / `.json`).
+- **Kết quả đo trước → sau:**
+
+| Bộ máy / Trạng thái | Khớp đủ thông tin | Sai sự kiện | Sai trường | Hỏi lại đúng lúc | Outcome Acc | Macro-F1 | Độ trễ TB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `last_message_baseline` | `18/20` | — | — | `3/4` | `0.8750` | `0.5380` | — |
+| `rules_engine` Trước (`ea20cd5`) | `12/20` | `2/24` | `9/21` | `3/4` | `0.7917` | `0.5740` | `1.59 ms` |
+| `rules_engine` Sau (`d50822e`) | **`20/20 (100%)`** | **`0/24`** | **`0/20`** | **`4/4 (100%)`** | **`1.0000`** | **`1.0000`** | **`0.82–1.65 ms`** |
+
+- **Tổng cộng 20 bộ đo NLP tiếng Việt:** **`502/502 (100%, 0 hồi quy)`** — chính thức vượt mốc 500 hội thoại kiểm chuẩn.
+
+## 105. Cải tiến hậu-1.0 #105 (`a75ecb4`) — Mở rộng OCR ảnh chụp cục bộ lên `96/96` (`hard: 88/88`, kỷ lục mới `avg_cer=0.1351`, 100% offline)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_ocr_benchmark` và `pytest tests/test_local_ocr.py`.
+- **Kết quả đo trước → sau (6 ảnh khó mới `ocr_91`–`ocr_96`: Telegram tối nghiêng `-3.6°` không dấu `k huy nua`, WhatsApp `q=20` `20h kém 10` + `1h30p`, Viber tím nghiêng `+3.8°` `mùng 2/1`, Teams mờ `0.5px` online → `Phòng 301`, Slack tối `q=22` `họp 2 tiếng rưỡi` & Night Shift ngày sai `31/11`):**
+
+| Chỉ số | Trước (`d50822e`) | Sau (`a75ecb4`) |
+|---|---:|---:|
+| Khớp đề xuất đầu cuối (96 ảnh) / Tập 88 ảnh khó | `95/96` / `87/88` | **`96/96 (100%)` / `88/88 (100%)`** |
+| CER trung bình toàn tập / tập khó | `0.1364` / `0.1367` | **`0.1351` / `0.1353` (kỷ lục thấp nhất mới)** |
+| Độ trễ trung bình / ảnh | `736.3 ms` | **`742.0 ms`** |
+
+## 106. Cải tiến hậu-1.0 #106 (`96d205f`) — Cột mốc Ma trận 3 nhà cung cấp mock `102/102` & Selective-Field Rollback bảo toàn HTML Outlook và `VALARM` CalDAV
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_integrations_benchmark` và `pytest tests/test_calendar_providers.py`.
+- **Kết quả đo trước → sau (0 tài khoản thật):**
+
+| Chỉ số | Trước (`a75ecb4`) | Sau (`96d205f`) |
+|---|---:|---:|
+| Ma trận 3 nhà cung cấp mock (`CalDAV` + `Google` + `Microsoft Graph`) | `99/102` (rollback gửi cả 6 trường, xóa HTML Outlook & thay `VALARM` CalDAV) | **`102/102 (100%, 6,549.7 ms)`** |
+| Hoàn tác lần đẩy chọn lọc (`approved_fields=["location"]`) | Ghi đè `body` HTML Outlook & `VALARM` gốc CalDAV | **Suy ra chính xác `rollback_fields` từ `before_snapshot != after_snapshot`, bảo toàn 100% HTML Outlook & `VALARM`/`ORGANIZER`/`ATTENDEE`/`X-*` CalDAV** |
+
+## 107. Cải tiến hậu-1.0 #107 (Chốt Đợt 26) — Cột mốc WCAG `50/50`, Chrome E2E `25/25`, Fuzz `5,500/5,500` & `slotmend.exe` (`42/42` smoke, `20.05 MB`, `1.16s`) + `SHA256SUMS.txt`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_a11y_audit`, `python -m benchmarks.run_property_fuzz`, `pytest -m e2e`, `.\scripts\prepare-release.ps1 -RebuildWindowsPortable`, và `python -m benchmarks.run_packaging_smoke`.
+- **Kết quả đo cuối Đợt 26:**
+  - **WCAG 2.1 AA trình duyệt thật:** **`48/48 → 50/50 PASS`** (cột mốc 50 kiểm định cả Light & Dark Mode: thêm tương phản + `>=36px` + `0px` tràn ngang `360px` cho đề xuất `mùng 2/1` + `2 tiếng rưỡi` & thẻ hỏi lại ngày sai `31/11` trong Dark Mode).
+  - **Playwright Chrome E2E:** **`24/24 → 25/25 PASS`** (cột mốc 25 bài E2E trình duyệt thật, `0` lỗi console/page; thêm E2E #25 kiểm thử `mùng 2/1` + `2 tiếng rưỡi`, `20h kém 10` + `1h30p` & ngày sai `31/11` + Hoàn tác).
+  - **Property-based & Fuzz đột biến (`seed=20261216`):** **`5,000/5,000 → 5,500/5,500 PASS (0 lỗi trong 6.96s)`** (thêm `250` ca `v20` + bất biến chống va chạm tên `An:` và `250` ca bất biến selective rollback bảo toàn `VALARM`/`ORGANIZER`/`X-*`).
+  - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.05 MB`** (`668` file), khởi động lạnh trung vị **`1,162.9 ms`** (`1,148.9 ms` min), **`40/40 → 42/42` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm API `v20` & xác minh Outlook selective rollback bảo toàn HTML), xác minh `SHA256SUMS.txt` 100% (`privacy_scan_clean: true`).
 
 
 

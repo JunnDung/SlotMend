@@ -1362,6 +1362,60 @@ def _audit_page(page: Page, base_url: str) -> list[A11yCheck]:
         )
     )
 
+    # Check 49: v20 'mùng 2/1' cross-year + '2 tiếng rưỡi' diff contrast, >=36px target & 0px @ 360px
+    page.locator("#chat-textarea").fill(
+        "Nam: Họp rà soát giao diện dời sang mùng 2/1 lúc 14h30 và họp 2 tiếng rưỡi nhé."
+    )
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => (document.getElementById('field-changes-list').textContent || '').includes('02/01/2027')"
+    )
+    fc49 = page.locator("#field-changes-list").text_content() or ""
+    c49 = page.evaluate(CONTRAST_JS)
+    apply_h_49 = int(
+        page.evaluate("() => Math.round(document.getElementById('btn-apply').getBoundingClientRect().height)")
+    )
+    page.set_viewport_size({"width": 360, "height": 780})
+    ov49 = int(page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth"))
+    page.set_viewport_size({"width": 1280, "height": 860})
+    checks.append(
+        A11yCheck(
+            "a11y_49_v20_mung_date_and_duration_diff_contrast_and_360px",
+            "02/01/2027" in fc49
+            and "14:30" in fc49
+            and "17:00" in fc49
+            and len(c49["issues"]) == 0
+            and apply_h_49 >= 36
+            and ov49 <= 0,
+            f"low_contrast={len(c49['issues'])} apply_h={apply_h_49}px overflow_360px={ov49}px",
+        )
+    )
+
+    # Check 50: v20 invalid date (31/11) clarification card in Dark Mode has WCAG AA contrast, hides Apply & 0px @ 360px
+    page.locator("#btn-theme-toggle").click()
+    page.locator("#chat-textarea").fill(
+        "Minh: Họp rà soát giao diện dời sang ngày 31/11 lúc 14h nhé."
+    )
+    page.locator("#btn-analyze").click()
+    page.locator("#proposal-clarification").wait_for(state="visible")
+    c50 = page.evaluate(CONTRAST_JS)
+    apply_hidden_50 = not bool(page.locator("#btn-apply").is_visible())
+    clar_txt_50 = (page.locator("#proposal-clarification").text_content() or "").strip()
+    page.set_viewport_size({"width": 360, "height": 780})
+    ov50 = int(page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth"))
+    page.set_viewport_size({"width": 1280, "height": 860})
+    page.locator("#btn-theme-toggle").click()
+    checks.append(
+        A11yCheck(
+            "a11y_50_v20_invalid_date_31_11_dark_mode_clarification_contrast_and_360px",
+            apply_hidden_50
+            and len(clar_txt_50) > 10
+            and len(c50["issues"]) == 0
+            and ov50 <= 0,
+            f"apply_hidden={apply_hidden_50} low_contrast={len(c50['issues'])} overflow_360px={ov50}px",
+        )
+    )
+
     return checks
 
 

@@ -887,6 +887,100 @@ def _measure_single_launch(exe_path: Path, db_path: Path, run_smoke: bool) -> tu
                     cd_srv.shutdown()
                     cd_srv.server_close()
                 smoke_checks["batch25_caldav_lossless_selective_put_api"] = b25_cd_ok
+
+                # Verify #104 v20 'mùng 2/1' + '2 tiếng rưỡi' + speaker 'An:' non-collision + '31/11' ask inside frozen exe
+                r_v20_mung = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": "An: Họp rà soát giao diện dời sang mùng 2/1 lúc 14h30 và họp 2 tiếng rưỡi nhé.",
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                r_v20_inv = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": "Minh: Họp rà soát giao diện dời sang ngày 31/11 lúc 14h nhé.",
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                v20_ok = False
+                if r_v20_mung.status_code == 200 and r_v20_inv.status_code == 200:
+                    p_m = r_v20_mung.json()
+                    p_i = r_v20_inv.json()
+                    ch_m = {fc["field"]: str(fc["after"] or "") for fc in p_m.get("field_changes", [])}
+                    v20_ok = (
+                        p_m.get("outcome") == "PROPOSE_UPDATE"
+                        and "giao diện" in str(p_m.get("target_summary", "")).lower()
+                        and ch_m.get("start_at", "").startswith("2027-01-02T14:30")
+                        and ch_m.get("end_at", "").startswith("2027-01-02T17:00")
+                        and p_i.get("outcome") == "NEEDS_CLARIFICATION"
+                    )
+                smoke_checks["v20_mung_date_compound_duration_and_speaker_guard_api"] = v20_ok
+
+                # Verify #106 Outlook selective rollback preserves original HTML body inside frozen exe
+                ms_rb = _MsGraphState()
+                ms_rb_srv, ms_rb_url = _start_mock_msgraph(ms_rb)
+                b26_rb_ok = False
+                try:
+                    rp_rb = client.post(
+                        f"{base}/api/integrations/pull",
+                        json={
+                            "provider": "microsoft_graph",
+                            "endpoint_url": ms_rb_url,
+                            "bearer_token": "eyJ.SMOKE26",
+                        },
+                    )
+                    if rp_rb.status_code == 200:
+                        ev_rb = next(
+                            (
+                                e
+                                for e in client.get(f"{base}/api/events").json()
+                                if e["uid"] == "ms-dinner-01@slotmend.local"
+                            ),
+                            None,
+                        )
+                        if ev_rb is not None:
+                            orig_loc_rb = ms_rb.events["ms-evt-1"]["location"]["displayName"]
+                            client.patch(
+                                f"{base}/api/events/{ev_rb['id']}",
+                                json={
+                                    "expected_version": ev_rb["version"],
+                                    "location": "Quán Tạm Rollback Smoke26",
+                                    "notes": "Ghi chú nháp Smoke26",
+                                },
+                            )
+                            r_p26 = client.post(
+                                f"{base}/api/integrations/push",
+                                json={
+                                    "event_id": ev_rb["id"],
+                                    "allow_write": True,
+                                    "confirm_push": True,
+                                    "approved_fields": ["location"],
+                                    "bearer_token": "eyJ.SMOKE26",
+                                },
+                            )
+                            if r_p26.status_code == 200 and r_p26.json().get("status") == "APPLIED":
+                                r_rb26 = client.post(
+                                    f"{base}/api/integrations/push/rollback",
+                                    json={
+                                        "push_id": r_p26.json()["push_id"],
+                                        "allow_write": True,
+                                        "confirm_rollback": True,
+                                        "bearer_token": "eyJ.SMOKE26",
+                                    },
+                                )
+                                b26_rb_ok = (
+                                    r_rb26.status_code == 200
+                                    and r_rb26.json().get("status") == "APPLIED"
+                                    and ms_rb.events["ms-evt-1"]["location"]["displayName"] == orig_loc_rb
+                                    and "<b>tài liệu</b>" in ms_rb.events["ms-evt-1"]["body"]["content"]
+                                )
+                finally:
+                    ms_rb_srv.shutdown()
+                    ms_rb_srv.server_close()
+                smoke_checks["batch26_outlook_selective_rollback_preserves_html_api"] = b26_rb_ok
         return cold_ms, smoke_checks
     finally:
         proc.terminate()

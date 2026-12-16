@@ -1026,6 +1026,123 @@ def _fuzz_caldav_lossless_patch_v25_250(rng: random.Random) -> dict[str, Any]:
     return {"total": total, "failures": len(failures), "sample": failures[:5]}
 
 
+def _fuzz_colloquial_v20_and_speaker_guard_250(
+    rng: random.Random, events: list[CalendarEvent]
+) -> dict[str, Any]:
+    """250 randomized v20 colloquial/'mùng' dates/compound durations + speaker 'An:' non-collision invariant."""
+    total = 250
+    failures: list[str] = []
+    max_ms = 0.0
+    speakers = ["An", "Nam", "Lan", "Minh", "Vy"]
+    bodies = [
+        "dời sang mùng 2/1 lúc 14h30 nhé.",
+        "chuyển sang mồng 5 tháng 1 lúc 15h nhé.",
+        "giữ 14h nhưng họp 2 tiếng rưỡi nhé.",
+        "kéo dài thành 1 tiếng rưỡi nha.",
+        "rút ngắn còn nửa tiếng thôi nhé.",
+        "đổi sang 3 giờ bốn lăm chiều nhé.",
+        "đổi sang 20h kém 10, nhắc trước 1h30p nhé.",
+        "chuyển từ online sang gặp trực tiếp ở Phòng 301 nhé.",
+        "dời sang ngày 31/11 lúc 14h nhé.",
+        "dời sang tuần sau rảnh hôm nào báo mình nhé.",
+    ]
+    dinner_uid = next((e.uid for e in events if "Ăn tối" in e.summary), None)
+    for i in range(total):
+        spk = rng.choice(speakers)
+        topic = "Họp rà soát giao diện" if i % 2 == 0 else rng.choice(
+            ["Họp rà soát giao diện", "Ăn tối nhóm sản phẩm", "Điểm tin đầu ngày"]
+        )
+        chat = f"{spk}: {topic} {rng.choice(bodies)}"
+        t0 = time.perf_counter()
+        try:
+            prop = analyze_chat_against_calendar(
+                AnalyzeChatRequest(chat_text=chat, reference_date="2026-12-15", timezone="Asia/Ho_Chi_Minh"),
+                events,
+            )
+            max_ms = max(max_ms, (time.perf_counter() - t0) * 1000)
+            assert prop.outcome in {
+                ProposalOutcome.PROPOSE_UPDATE,
+                ProposalOutcome.PROPOSE_CANCEL,
+                ProposalOutcome.NO_CHANGE,
+                ProposalOutcome.NEEDS_CLARIFICATION,
+            }
+            # Speaker 'An:' talking about 'Họp rà soát giao diện' MUST NEVER mis-match 'Ăn tối'
+            if spk == "An" and topic == "Họp rà soát giao diện" and dinner_uid is not None:
+                assert prop.target_event_uid != dinner_uid
+            if prop.target_event_uid and any(
+                e.uid == prop.target_event_uid and e.is_recurring for e in events
+            ):
+                assert prop.outcome == ProposalOutcome.NEEDS_CLARIFICATION
+        except Exception as exc:
+            failures.append(f"v20_{i}: {type(exc).__name__}: {exc}")
+    return {"total": total, "failures": len(failures), "max_ms": round(max_ms, 2), "sample": failures[:5]}
+
+
+def _fuzz_selective_rollback_invariants_v26_250(rng: random.Random) -> dict[str, Any]:
+    """250 randomized selective rollback diffs verifying rollback_fields + patch_ics_vevent preserve VALARM & extra props."""
+    from slotmend.calendar_core.ics_codec import patch_ics_vevent
+    from slotmend.contracts import EventStatus
+
+    total = 250
+    failures: list[str] = []
+    fields = ["summary", "location", "notes"]
+    for i in range(total):
+        try:
+            before = {
+                "summary": f"OrigSum-{i}",
+                "start_at": "2026-12-18T14:00:00+07:00",
+                "end_at": "2026-12-18T15:00:00+07:00",
+                "location": f"OrigLoc-{i}",
+                "notes": f"OrigNote-{i}",
+                "status": "CONFIRMED",
+            }
+            changed = rng.sample(fields, rng.randint(1, len(fields)))
+            after = dict(before)
+            for cf in changed:
+                after[cf] = f"Pushed-{cf}-{i}"
+            rollback_fields = [
+                k
+                for k in ("summary", "start_at", "end_at", "location", "notes", "status")
+                if before.get(k) != after.get(k)
+            ]
+            assert set(rollback_fields) == set(changed)
+            raw_after = (
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//SlotMend//Fuzz26//EN\r\n"
+                "BEGIN:VEVENT\r\n"
+                f"UID:rb26-{i}@slotmend.local\r\n"
+                f"SUMMARY:{after['summary']}\r\n"
+                "DTSTART;TZID=Asia/Ho_Chi_Minh:20261218T140000\r\n"
+                "DTEND;TZID=Asia/Ho_Chi_Minh:20261218T150000\r\n"
+                f"LOCATION:{after['location']}\r\n"
+                f"DESCRIPTION:{after['notes']}\r\n"
+                f"ORGANIZER;CN=Lead:mailto:rb{i}@example.test\r\n"
+                f"X-RB26:KEEP-{i}\r\n"
+                "BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:AlarmOrig26\r\nTRIGGER:-PT45M\r\nEND:VALARM\r\n"
+                "END:VEVENT\r\nEND:VCALENDAR\r\n"
+            )
+            reverted = CalendarEvent(
+                id=f"rb26-{i}",
+                uid=f"rb26-{i}@slotmend.local",
+                summary=before["summary"],
+                start_at=before["start_at"],
+                end_at=before["end_at"],
+                timezone="Asia/Ho_Chi_Minh",
+                location=before["location"],
+                notes=before["notes"],
+                status=EventStatus.CONFIRMED,
+                sequence=3,
+            )
+            patched = patch_ics_vevent(raw_after, reverted, approved_fields=rollback_fields)
+            assert f"rb{i}@example.test" in patched
+            assert f"X-RB26:KEEP-{i}" in patched
+            assert "AlarmOrig26" in patched and "-PT45M" in patched
+            for cf in changed:
+                assert before[cf] in patched and after[cf] not in patched
+        except Exception as exc:
+            failures.append(f"rb26_{i}: {type(exc).__name__}: {exc}")
+    return {"total": total, "failures": len(failures), "sample": failures[:5]}
+
+
 def run_property_fuzz() -> dict[str, Any]:
     rng = random.Random(SEED)
     demo_events, _ = parse_ics_bytes(load_demo_ics_bytes())
@@ -1051,6 +1168,8 @@ def run_property_fuzz() -> dict[str, Any]:
         "partial_patch_reconcile_v24_250": _fuzz_partial_patch_reconcile_v24_250(rng),
         "uncancel_and_multiweek_v19_250": _fuzz_uncancel_and_multiweek_v19_250(rng, demo_events),
         "caldav_lossless_patch_v25_250": _fuzz_caldav_lossless_patch_v25_250(rng),
+        "colloquial_v20_and_speaker_guard_250": _fuzz_colloquial_v20_and_speaker_guard_250(rng, demo_events),
+        "selective_rollback_invariants_v26_250": _fuzz_selective_rollback_invariants_v26_250(rng),
     }
     total_cases = sum(s["total"] for s in sections.values())
     total_failures = sum(s["failures"] for s in sections.values())

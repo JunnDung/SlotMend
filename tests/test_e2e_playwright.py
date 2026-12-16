@@ -1446,3 +1446,68 @@ def test_e2e_v19_uncancel_cross_week_and_vague_guard_ui(
     assert not page.locator("#btn-apply").is_visible()
     assert page_errors == []
     assert console_errors == []
+
+
+@pytest.mark.e2e
+def test_e2e_v20_mung_date_kem_clock_compound_duration_and_invalid_date_ui(
+    page: Page, live_url: str
+) -> None:
+    """Real browser E2E #25: 'mùng 2/1' cross-year + 'họp 2 tiếng rưỡi' -> Apply -> Undo,
+    '20h kém 10' + 'nhắc trước 1h30p' -> Apply -> Undo, and invalid calendar date '31/11' safety ask."""
+    page_errors: list[str] = []
+    console_errors: list[str] = []
+    page.on("pageerror", lambda err: page_errors.append(str(err)))
+    page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+
+    page.goto(live_url, wait_until="networkidle")
+    page.locator("#btn-load-demo").click()
+    page.locator("#event-list .event-item").first.wait_for(state="visible")
+    page.locator("#ref-date-input").fill("2026-12-15")
+
+    # 1. 'mùng 2/1' cross-year + '2 tiếng rưỡi' (14:30 -> 17:00) -> Apply -> Undo
+    page.locator("#chat-textarea").fill(
+        "Nam: Họp rà soát giao diện dời sang mùng 2/1 lúc 14h30 và họp 2 tiếng rưỡi nhé."
+    )
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => (document.getElementById('field-changes-list').textContent || '').includes('02/01/2027')"
+    )
+    fc1 = page.locator("#field-changes-list").text_content() or ""
+    assert "14:30" in fc1 and "17:00" in fc1
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        "() => (document.getElementById('event-list').textContent || '').includes('02/01/2027')"
+    )
+    page.locator("#btn-undo").click()
+    page.wait_for_function(
+        "() => !(document.getElementById('event-list').textContent || '').includes('02/01/2027')"
+    )
+
+    # 2. '20h kém 10' (19:50) + 'nhắc trước 1h30p' (90 phút) -> Apply -> Undo
+    page.locator("#chat-textarea").fill(
+        "Lan: Ăn tối nhóm sản phẩm đổi sang 20h kém 10, nhắc trước 1h30p nhé."
+    )
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => (document.getElementById('field-changes-list').textContent || '').includes('19:50')"
+    )
+    fc2 = page.locator("#field-changes-list").text_content() or ""
+    assert "90" in fc2
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        "() => (document.getElementById('event-list').textContent || '').includes('19:50')"
+    )
+    page.locator("#btn-undo").click()
+    page.wait_for_function(
+        "() => !(document.getElementById('event-list').textContent || '').includes('19:50')"
+    )
+
+    # 3. Invalid calendar date '31/11' -> NEEDS_CLARIFICATION & Apply hidden
+    page.locator("#chat-textarea").fill(
+        "Minh: Họp rà soát giao diện dời sang ngày 31/11 lúc 14h nhé."
+    )
+    page.locator("#btn-analyze").click()
+    page.locator("#proposal-clarification").wait_for(state="visible")
+    assert not page.locator("#btn-apply").is_visible()
+    assert page_errors == []
+    assert console_errors == []
