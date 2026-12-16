@@ -472,3 +472,18 @@ def test_ocr_repairs_oaxem_thif_lii_dlrgc_and_doi_gid_glitches() -> None:
     assert "lùi 2 tiếng 15 phut" in cleaned
     assert "được khong" in cleaned
     assert "đổi giờ nữa" in cleaned
+
+
+def test_ocr_repairs_written_hour_rddi_and_chieu_diacritic() -> None:
+    from slotmend.ocr.vision_ocr import _merge_wrapped_chat_lines
+
+    noisy = [
+        "09:41 5G 98%",
+        "Lịch Công Việc",
+        "Lan: Hop ra soat giao dién chuyển sang ba giờ rddi chiéu nha.",
+        "An: Lùi 1 tiếng rddi nhé.",
+    ]
+    cleaned = _merge_wrapped_chat_lines(noisy)
+    assert "ba giờ rưỡi chiều" in cleaned
+    assert "1 tiếng rưỡi" in cleaned
+
