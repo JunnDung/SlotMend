@@ -1416,6 +1416,56 @@ def _audit_page(page: Page, base_url: str) -> list[A11yCheck]:
         )
     )
 
+    # Check 51: v21 event-relative 'hôm sau' + workplace 'họp gọn trong 45 phút' contrast, >=36px & 0px @ 360px
+    page.locator("#chat-textarea").fill(
+        "Minh: Họp rà soát giao diện dời sang hôm sau lúc 16h, họp gọn trong 45 phút nhé."
+    )
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => (document.getElementById('field-changes-list').textContent || '').includes('16:45')"
+    )
+    fc51 = page.locator("#field-changes-list").text_content() or ""
+    c51 = page.evaluate(CONTRAST_JS)
+    apply_h_51 = int(
+        page.evaluate("() => Math.round(document.getElementById('btn-apply').getBoundingClientRect().height)")
+    )
+    page.set_viewport_size({"width": 360, "height": 780})
+    ov51 = int(page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth"))
+    page.set_viewport_size({"width": 1280, "height": 860})
+    checks.append(
+        A11yCheck(
+            "a11y_51_v21_hom_sau_and_hop_gon_45p_diff_contrast_and_360px",
+            "18/12/2026" in fc51
+            and "16:00" in fc51
+            and "16:45" in fc51
+            and len(c51["issues"]) == 0
+            and apply_h_51 >= 36
+            and ov51 <= 0,
+            f"low_contrast={len(c51['issues'])} apply_h={apply_h_51}px overflow_360px={ov51}px",
+        )
+    )
+
+    # Check 52: v21 invalid clock ('25h30') clarification card has WCAG AA contrast, hides Apply & 0px @ 360px
+    page.locator("#chat-textarea").fill("Minh: Ăn tối nhóm sản phẩm đổi sang 25h30 nhé.")
+    page.locator("#btn-analyze").click()
+    page.locator("#proposal-clarification").wait_for(state="visible")
+    c52 = page.evaluate(CONTRAST_JS)
+    apply_hidden_52 = not bool(page.locator("#btn-apply").is_visible())
+    clar_txt_52 = (page.locator("#proposal-clarification").text_content() or "").strip()
+    page.set_viewport_size({"width": 360, "height": 780})
+    ov52 = int(page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth"))
+    page.set_viewport_size({"width": 1280, "height": 860})
+    checks.append(
+        A11yCheck(
+            "a11y_52_v21_invalid_clock_25h30_clarification_contrast_and_360px",
+            apply_hidden_52
+            and "25h30" in clar_txt_52
+            and len(c52["issues"]) == 0
+            and ov52 <= 0,
+            f"apply_hidden={apply_hidden_52} low_contrast={len(c52['issues'])} overflow_360px={ov52}px",
+        )
+    )
+
     return checks
 
 
