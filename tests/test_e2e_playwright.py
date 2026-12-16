@@ -958,3 +958,78 @@ def test_e2e_dark_mode_toggle_persistence_and_alt_d_shortcut(
     assert page.evaluate("() => document.documentElement.dataset.theme") == "light"
     assert page.evaluate("() => window.localStorage.getItem('slotmend_theme')") == "light"
     assert page.locator("#btn-theme-toggle").get_attribute("aria-pressed") == "false"
+
+
+@pytest.mark.e2e
+def test_e2e_remote_audit_batch_rollback_in_web_ui(
+    page: Page, live_url: str
+) -> None:
+    """Real browser E2E #17: Batch push 2 events -> Audit History shows 'Hoàn tác cả đợt' (write-locked) -> 1-click batch rollback restores both events."""
+    import httpx
+    from benchmarks.run_integrations_benchmark import _GoogleState, _start_mock_google
+
+    g_state = _GoogleState()
+    g_state.events["g-2"] = {
+        "id": "g-2",
+        "iCalUID": "g-evt-2@slotmend.local",
+        "etag": '"g-etag-2-init"',
+        "summary": "Họp dự án Google",
+        "location": "Phòng Cũ G2",
+        "description": "Agenda G2",
+        "status": "confirmed",
+        "start": {"dateTime": "2026-12-19T14:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+        "end": {"dateTime": "2026-12-19T15:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+    }
+    srv, g_url = _start_mock_google(g_state)
+    try:
+        page.goto(live_url, wait_until="networkidle")
+        page.locator("#caldav-details summary").click()
+        page.locator("#remote-provider-select").select_option("google_calendar")
+        page.locator("#caldav-url-input").fill(g_url)
+        page.locator("#remote-bearer-input").fill("ya29.E2E_BATCH_RB")
+        page.locator("#btn-caldav-pull").click()
+        page.wait_for_function(
+            "() => document.getElementById('event-list').textContent.includes('Họp dự án Google')"
+        )
+
+        # Edit both linked events locally and push them as 1 shared batch_id
+        with httpx.Client(trust_env=False, timeout=10.0) as hc:
+            evs = {e["uid"]: e["id"] for e in hc.get(f"{live_url}/api/events").json()}
+            id1, id2 = evs["g-evt-1@slotmend.local"], evs["g-evt-2@slotmend.local"]
+            hc.patch(f"{live_url}/api/events/{id1}", json={"location": "Quán Batch E2E 1"})
+            hc.patch(f"{live_url}/api/events/{id2}", json={"location": "Phòng Batch E2E 2"})
+            qp = hc.post(
+                f"{live_url}/api/integrations/queue/push",
+                json={
+                    "items": [{"event_id": id1}, {"event_id": id2}],
+                    "allow_write": True,
+                    "confirm_push": True,
+                    "bearer_token": "ya29.E2E_BATCH_RB",
+                },
+            ).json()
+            assert qp["applied_count"] == 2
+        assert g_state.events["g-1"]["location"] == "Quán Batch E2E 1"
+        assert g_state.events["g-2"]["location"] == "Phòng Batch E2E 2"
+
+        # Open Audit History -> batch rollback button appears with (2 mục · If-Match) & starts disabled
+        page.locator("#btn-remote-audit-history").click()
+        page.locator("#remote-audit-panel").wait_for(state="visible")
+        batch_btn = page.locator("#remote-audit-list .btn-remote-audit-rollback-batch").first
+        batch_btn.wait_for(state="visible")
+        assert "2 mục" in (batch_btn.text_content() or "")
+        assert batch_btn.is_disabled()
+
+        # Enable allow_write -> click 1-click batch rollback -> both remote events restored & allow_write resets!
+        page.locator("#caldav-allow-write").check()
+        assert not batch_btn.is_disabled()
+        batch_btn.click()
+        page.wait_for_function(
+            "() => document.getElementById('status-toast').textContent.includes('thành công 2')"
+        )
+        assert g_state.events["g-1"]["location"] == "Quán Cũ Google"
+        assert g_state.events["g-2"]["location"] == "Phòng Cũ G2"
+        assert not page.locator("#caldav-allow-write").is_checked()
+        assert page.locator("#remote-audit-list .btn-remote-audit-rollback-batch").count() == 0
+    finally:
+        srv.shutdown()
+        srv.server_close()

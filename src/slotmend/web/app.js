@@ -1305,7 +1305,9 @@ function wireEvents() {
       recMergeBtn.setAttribute("aria-disabled", canMerge ? "false" : "true");
     }
     const allowWrite = $("caldav-allow-write").checked;
-    for (const abtn of document.querySelectorAll(".btn-remote-audit-rollback")) {
+    for (const abtn of document.querySelectorAll(
+      ".btn-remote-audit-rollback, .btn-remote-audit-rollback-batch"
+    )) {
       abtn.disabled = !allowWrite;
       abtn.setAttribute("aria-disabled", allowWrite ? "false" : "true");
     }
@@ -1745,22 +1747,68 @@ function wireEvents() {
       listEl.innerHTML = `<div class="event-meta">Chưa có lần đẩy nào lên ${escapeHtml(provider)}.</div>`;
     } else {
       const allowWrite = $("caldav-allow-write").checked;
-      listEl.innerHTML = recs
-        .map((r) => {
-          const stTag = r.rolled_back
-            ? `<span class="badge">Đã hoàn tác</span>`
-            : `<span class="badge">${escapeHtml(r.status)}</span>`;
-          const batchMeta = r.batch_id ? ` · đợt ${escapeHtml(r.batch_id.slice(0, 8))}` : "";
-          const rbBtn = r.rolled_back
-            ? ""
-            : `<button type="button" class="btn btn-secondary btn-small btn-remote-audit-rollback" data-push-id="${escapeHtml(r.push_id)}" ${allowWrite ? "" : 'disabled aria-disabled="true"'} aria-label="Hoàn tác lần đẩy ${escapeHtml(r.push_id.slice(0, 8))} theo khóa If-Match">Hoàn tác lần này (If-Match)</button>`;
-          return `<div class="change-row">
+      const activeBatches = new Map();
+      for (const r of recs) {
+        if (!r.rolled_back && r.batch_id) {
+          activeBatches.set(r.batch_id, (activeBatches.get(r.batch_id) || 0) + 1);
+        }
+      }
+      let batchBarHtml = "";
+      if (activeBatches.size > 0) {
+        const batchBtns = Array.from(activeBatches.entries())
+          .map(
+            ([bid, cnt]) =>
+              `<button type="button" class="btn btn-secondary btn-small btn-remote-audit-rollback-batch" data-batch-id="${escapeHtml(bid)}" ${allowWrite ? "" : 'disabled aria-disabled="true"'} aria-label="Hoàn tác cả đợt ${escapeHtml(bid.slice(0, 8))} gồm ${cnt} mục theo khóa If-Match">Hoàn tác cả đợt ${escapeHtml(bid.slice(0, 8))} (${cnt} mục · If-Match)</button>`
+          )
+          .join("");
+        batchBarHtml = `<div class="btn-row">${batchBtns}</div>`;
+      }
+      listEl.innerHTML =
+        batchBarHtml +
+        recs
+          .map((r) => {
+            const stTag = r.rolled_back
+              ? `<span class="badge">Đã hoàn tác</span>`
+              : `<span class="badge">${escapeHtml(r.status)}</span>`;
+            const batchMeta = r.batch_id ? ` · đợt ${escapeHtml(r.batch_id.slice(0, 8))}` : "";
+            const rbBtn = r.rolled_back
+              ? ""
+              : `<button type="button" class="btn btn-secondary btn-small btn-remote-audit-rollback" data-push-id="${escapeHtml(r.push_id)}" ${allowWrite ? "" : 'disabled aria-disabled="true"'} aria-label="Hoàn tác lần đẩy ${escapeHtml(r.push_id.slice(0, 8))} theo khóa If-Match">Hoàn tác lần này (If-Match)</button>`;
+            return `<div class="change-row">
             <div><strong>${escapeHtml(r.push_id.slice(0, 8))}</strong> ${stTag}${batchMeta}</div>
             <div class="event-meta">ETag: ${escapeHtml(r.before_etag || "—")} → ${escapeHtml(r.after_etag || "—")}</div>
             ${rbBtn}
           </div>`;
-        })
-        .join("");
+          })
+          .join("");
+
+      for (const bbtn of listEl.querySelectorAll(".btn-remote-audit-rollback-batch")) {
+        bbtn.addEventListener("click", async () => {
+          try {
+            const res = await apiJson("/api/integrations/queue/rollback", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                batch_id: bbtn.dataset.batchId,
+                allow_write: $("caldav-allow-write").checked,
+                confirm_rollback: true,
+                username: provider === "caldav" ? $("caldav-user-input").value.trim() || null : null,
+                password: provider === "caldav" ? $("caldav-pass-input").value || null : null,
+                bearer_token: provider !== "caldav" ? $("remote-bearer-input").value.trim() || null : null,
+              }),
+            });
+            showToast(
+              `Hoàn tác đợt ${res.batch_id.slice(0, 8)}: thành công ${res.rolled_back_count} · xung đột 412 dừng ${res.conflict_count} · từ chối ${res.rejected_count}.`
+            );
+            $("caldav-allow-write").checked = false;
+            syncRemotePushButton();
+            await refreshRemoteAuditPanel();
+            await refreshEventsAndRevisions();
+          } catch (err) {
+            showToast(`Lỗi hoàn tác cả đợt lịch ngoài: ${err.message}`);
+          }
+        });
+      }
 
       for (const btn of listEl.querySelectorAll(".btn-remote-audit-rollback")) {
         btn.addEventListener("click", async () => {
