@@ -54,15 +54,20 @@ try {
     try {
         $w = $srcBmp.Width
         $h = $srcBmp.Height
-        # Fast 16x16 grid luminance probe to detect dark-mode chat themes
+        # Fast 16x16 grid luminance probe to detect dark-mode & low-contrast glare themes
         $sumLuma = 0.0
+        $minLuma = 255.0
+        $maxLuma = 0.0
         $samples = 0
         $stepX = [Math]::Max(1, [int]($w / 16))
         $stepY = [Math]::Max(1, [int]($h / 16))
         for ($y = 0; $y -lt $h; $y += $stepY) {
             for ($x = 0; $x -lt $w; $x += $stepX) {
                 $px = $srcBmp.GetPixel($x, $y)
-                $sumLuma += (0.299 * $px.R + 0.587 * $px.G + 0.114 * $px.B)
+                $luma = (0.299 * $px.R + 0.587 * $px.G + 0.114 * $px.B)
+                $sumLuma += $luma
+                if ($luma -lt $minLuma) { $minLuma = $luma }
+                if ($luma -gt $maxLuma) { $maxLuma = $luma }
                 $samples++
             }
         }
@@ -283,14 +288,14 @@ _SPEAKER_LINE_RE = re.compile(
 )
 _MOBILE_META_LINE_RE = re.compile(
     r"^(?:[0-9oOuU]{1,2}[:•.]?[0-9oOuU]{2,3}\s*)?(?:[·•.\-]\s*)?(?:(?:đã|da|dä|đä|oa|oä|0a|dã)\s+)?(?:xem|gửi|gui|nhận|nhan|seen|sent|delivered)\s*$|"
-    r"^\d{1,2}:?\d{2}\s*$",
+    r"^(?:\d{1,2}|[Il1][t1]):?\d{2}\s*$",
     re.IGNORECASE,
 )
 _INLINE_READ_RECEIPT_RE = re.compile(
     r"\s+(?:[0-9oOuU]{1,2}[:•.]?[0-9oOuU]{2,3}\s+)?(?:[·•]\s*)?(?:(?:đã|da|dä|đä|oa|oä|0a)\s+)?(?:xem|em|yern|gửi|gui|nhận|nhan|seen|sent|delivered)\s*$|"
     r"\s+\d{2}\s+\d{2}\s+(?:DO|DA|OA|DX)\s*$|"
     r"\s+\d{1,2}\s*[.•:]{2,}[a-z]{1,4}\s*$|"
-    r"\s*[·•]\s*(?:yern|xem|em)?\s*$",
+    r"\s*[·•]\s*(?:yern|xem|em|[a-z]\.[·•][a-z]{1,4})?\s*$",
     re.IGNORECASE,
 )
 _RECALLED_MSG_LINE_RE = re.compile(
@@ -318,7 +323,7 @@ _INLINE_INPUT_BAR_RE = re.compile(
 )
 _TRAILING_REACTION_ARTIFACT_RE = re.compile(r"(?<=[.!?])\s+[a-z]\s*$")
 _DATE_DIVIDER_LINE_RE = re.compile(
-    r"^(?:h[oô]m\s+nay|h[oô]m\s+qua|ch[uư]a\s+[dđ][oọ]c|unread\s+messages|today|yesterday|"
+    r"^(?:\d{1,3}\s+tin\s+nh[aắ]n\s+m[oớ]i|h[oô]m\s+nay|h[oô]m\s+qua|ch[uư]a\s+[dđ][oọ]c|unread\s+messages|today|yesterday|"
     r"th[uứ]\s+\w+,\s*\d{1,2}/\d{1,2}(?:/\d{2,4})?)"
     r"(?:\s*[·•\-]\s*(?:ch[uư]a\s+[dđ][oọ]c|unread|h[oô]m\s+nay|today|yesterday))?\s*$",
     re.IGNORECASE,
@@ -407,11 +412,19 @@ _OCR_GLITCH_REPLACEMENTS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bTra\s+[Il1]di\b", re.IGNORECASE), "Trả lời"),
     (
         re.compile(
-            r"(\d{1,2}\s*(?:h|g|:)\s*\d{0,2}(?:\s*(?:am|pm))?)\s+[d0]\s+(?=qu[aá]n\b|ph[oò]ng\b|ti[eệ]m\b|nh[aà]\s*h[aà]ng\b|t[oò]a\b|s[aả]nh\b|\d+\s+[A-ZÀ-Ỹ])",
+            r"(\d{1,2}\s*(?:h|g|:)\s*\d{0,2}(?:\s*(?:am|pm))?)\s+[d0]\s+(?=qu[aá]n\b|ph[oò]ng\b|ti[eệ]m\b|nh[aà]\s*h[aà]ng\b|t[oò]a\b|s[aả]nh\b|h[eẻ]m\b|\d+\s+[A-ZÀ-Ỹ])",
             re.IGNORECASE,
         ),
         r"\1 ở ",
     ),
+    (re.compile(r"\bb[eé]\s+k[eé]o\b", re.IGNORECASE), "bể kèo"),
+    (re.compile(r"\bh[il1u][yý]\s+k[eé]o\b", re.IGNORECASE), "hủy kèo"),
+    (re.compile(r"\bH[eéèẽẹ]m(?=\s+\d)", re.IGNORECASE), "Hẻm"),
+    (re.compile(r"\bb[Cct][ft]a\s+m[oôố]t\b", re.IGNORECASE), "bữa mốt"),
+    (re.compile(r"\bddi\s+xu[6oô]ng\b", re.IGNORECASE), "dời xuống"),
+    (re.compile(r"(?<=\d\s)r[du][dđ][il1]\b", re.IGNORECASE), "rưỡi"),
+    (re.compile(r"(?<=\d\sgi[oờ]\s)r[du][dđ][il1]\b", re.IGNORECASE), "rưỡi"),
+    (re.compile(r"\bT\s+TTM\b"), "TTTM"),
 ]
 
 
