@@ -229,6 +229,90 @@ CASES: list[MultiEventCase] = [
         False,
         [("e-dinner", "NO_CHANGE", {})],
     ),
+    MultiEventCase(
+        "v7_17", "numbered_list_3_events_single_line",
+        "Minh: Chốt lịch thứ Sáu nhé: 1) Họp rà soát giao diện dời sang 15h30 2) Ăn tối nhóm sản phẩm giữ 19h đổi sang Quán Gió Mới 3) Gọi điện đối tác kỹ thuật chốt hủy nha.",
+        True,
+        [
+            ("e-design", "PROPOSE_UPDATE", {"start_at": "2026-12-18T15:30"}),
+            ("e-dinner", "PROPOSE_UPDATE", {"location": "Quán Gió Mới"}),
+            ("e-call", "PROPOSE_CANCEL", {"status": "CANCELLED"}),
+        ],
+    ),
+    MultiEventCase(
+        "v7_18", "bullet_dash_written_time_and_multiday_reminder",
+        "Lan: Cập nhật nhanh hai việc:\n"
+        "- Họp rà soát giao diện chuyển sang ba giờ rưỡi chiều\n"
+        "- Khám nha khoa định kỳ giữ 16h và nhắc trước 2 ngày và 30 phút nhé.",
+        True,
+        [
+            ("e-design", "PROPOSE_UPDATE", {"start_at": "2026-12-18T15:30"}),
+            ("e-dentist", "PROPOSE_UPDATE", {"relative_reminder_minutes": "30", "extra_relative_reminders_csv": "2880"}),
+        ],
+    ),
+    MultiEventCase(
+        "v7_19", "interleaved_4_turns_two_events_confirmed",
+        "Huy: Họp rà soát giao diện dời sang 15h được không?\n"
+        "Lan: Còn Ăn tối nhóm sản phẩm chuyển qua Quán Sen Xanh nhé?\n"
+        "An: Họp rà soát giao diện ok chốt 15h nha.\n"
+        "Minh: Ăn tối nhóm sản phẩm ok chốt Quán Sen Xanh luôn.",
+        True,
+        [
+            ("e-design", "PROPOSE_UPDATE", {"start_at": "2026-12-18T15:00"}),
+            ("e-dinner", "PROPOSE_UPDATE", {"location": "Quán Sen Xanh"}),
+        ],
+    ),
+    MultiEventCase(
+        "v7_20", "one_valid_and_one_weekday_date_mismatch_ask",
+        "Minh: Họp rà soát giao diện chốt dời sang 15h30 nha.\n"
+        "Lan: Còn Ăn tối nhóm sản phẩm chốt dời sang thứ Sáu ngày 19/12 lúc 19h nhé.",
+        True,
+        [
+            ("e-design", "PROPOSE_UPDATE", {"start_at": "2026-12-18T15:30"}),
+            ("e-dinner", "NEEDS_CLARIFICATION", {}),
+        ],
+    ),
+    MultiEventCase(
+        "v7_21", "one_valid_and_one_recurring_locked",
+        "An: Khám nha khoa định kỳ dời sang 17h nhé.\n"
+        "Bình: Còn Giao ban sáng thứ Hai chốt gấp dời sang 9h30 nhé.",
+        True,
+        [
+            ("e-dentist", "PROPOSE_UPDATE", {"start_at": "2026-12-18T17:00"}),
+            ("e-standup", "NEEDS_CLARIFICATION", {}),
+        ],
+    ),
+    MultiEventCase(
+        "v7_22", "shorthand_t7_and_hybrid_meet_voi_reminder",
+        "Vy: Họp rà soát giao diện chốt t7 15h nhé mn.\n"
+        "Thảo: Còn Khám nha khoa định kỳ giữ 16h nhưng đổi sang Phòng Khám Hòa Hảo, nhắc trước 45 phút với 15 phút nha.",
+        True,
+        [
+            ("e-design", "PROPOSE_UPDATE", {"start_at": "2026-12-19T15:00"}),
+            (
+                "e-dentist",
+                "PROPOSE_UPDATE",
+                {"location": "Phòng Khám Hòa Hảo", "relative_reminder_minutes": "15", "extra_relative_reminders_csv": "45"},
+            ),
+        ],
+    ),
+    MultiEventCase(
+        "v7_23", "single_event_anti_split_because_other_event_excuse",
+        "Minh: Họp rà soát giao diện dời sang 15h30 nhé vì trước đó mình bận đi Khám nha khoa định kỳ.",
+        False,
+        [("e-design", "PROPOSE_UPDATE", {"start_at": "2026-12-18T15:30"})],
+    ),
+    MultiEventCase(
+        "v7_24", "self_correction_and_partial_negation_two_events",
+        "An: Ăn tối nhóm sản phẩm dời sang 18h30 nhé.\n"
+        "An: *19h30\n"
+        "Quân: Còn Họp rà soát giao diện không đổi giờ nữa, chỉ đổi địa điểm qua Phòng 601 thôi nhé.",
+        True,
+        [
+            ("e-dinner", "PROPOSE_UPDATE", {"start_at": "2026-12-18T19:30"}),
+            ("e-design", "PROPOSE_UPDATE", {"location": "Phòng 601"}),
+        ],
+    ),
 ]
 
 
@@ -312,13 +396,15 @@ def run_multi_event_benchmark() -> dict[str, Any]:
             ap = client.post("/api/proposals/apply", json={"proposal_id": p["proposal_id"]}).json()
             assert ap["status"] == "APPLIED"
 
+    multi_total = sum(1 for r in rows if r["expect_multi"])
+    single_total = sum(1 for r in rows if not r["expect_multi"])
     return {
         "total": len(CASES),
         "single_event_baseline_passed": baseline_passed,
         "multi_event_engine_passed": multi_passed,
-        "multi_cases_baseline": f"{sum(1 for r in rows if r['expect_multi'] and r['baseline_ok'])}/12",
-        "multi_cases_after": f"{sum(1 for r in rows if r['expect_multi'] and r['multi_ok'])}/12",
-        "single_guard_after": f"{sum(1 for r in rows if not r['expect_multi'] and r['multi_ok'])}/4",
+        "multi_cases_baseline": f"{sum(1 for r in rows if r['expect_multi'] and r['baseline_ok'])}/{multi_total}",
+        "multi_cases_after": f"{sum(1 for r in rows if r['expect_multi'] and r['multi_ok'])}/{multi_total}",
+        "single_guard_after": f"{sum(1 for r in rows if not r['expect_multi'] and r['multi_ok'])}/{single_total}",
         "avg_latency_ms": round(sum(r["latency_ms"] for r in rows) / len(rows), 3),
         "cases": rows,
     }

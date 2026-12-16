@@ -22,7 +22,10 @@ from slotmend.detection.matcher import _normalize, _tokens
 from slotmend.detection.pipeline import analyze_chat_against_calendar
 
 _PIVOT_SPLIT_RE = re.compile(
-    r"(?:(?<=[.!?;])\s+|(?<!\w)(?=(?:còn\s+(?:buổi|lịch|cuộc\s*họp|kèo|việc|vụ|phần)|"
+    r"(?:(?<=[.!?;])\s+|"
+    r"(?<!\w)(?=[1-9]\)\s+)|"
+    r"(?<=[:;\s])(?=[1-9]\.\s+)|"
+    r"(?<!\w)(?=(?:còn\s+(?:buổi|lịch|cuộc\s*họp|kèo|việc|vụ|phần)|"
     r"riêng\s+(?:buổi|lịch|cuộc\s*họp)|ngoài\s+ra\s*,?|tiện\s+thể\s*,?)\b))",
     re.IGNORECASE,
 )

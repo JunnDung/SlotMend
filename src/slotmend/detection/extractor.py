@@ -1265,9 +1265,14 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
             else:
                 chosen = parsed_times[0]
 
-            # Only treat single time as a proposed change if turn has a change/confirm cue or isn't purely referencing
+            # Only treat single time as a proposed change if turn has a change/confirm cue, '*19h30' correction, or isn't purely referencing
             h, mi, amb, raw_t, _ = chosen
-            has_time_change_cue = bool(TIME_CHANGE_TRIGGER_RE.search(text)) or len(parsed_times) >= 2 or tentative
+            has_time_change_cue = (
+                bool(TIME_CHANGE_TRIGGER_RE.search(text))
+                or text.lstrip().startswith("*")
+                or len(parsed_times) >= 2
+                or tentative
+            )
             if has_time_change_cue:
                 et = ExtractedTime(
                     hour=h,

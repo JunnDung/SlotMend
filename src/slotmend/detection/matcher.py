@@ -80,8 +80,18 @@ def match_candidate_event(
             reason="Không tìm thấy cuộc hẹn đích được chỉ định trong bản lịch làm việc.",
         )
 
-    chat_norm = _normalize(extraction.topic_text)
-    chat_tokens = _tokens(extraction.topic_text)
+    excuse_stripped = re.sub(
+        r"\b(?:vì|vi|bởi\s*vì|boi\s*vi|tại\s*vì|tai\s*vi|do)\s+"
+        r"(?:(?:trước\s*đó|truoc\s*do|sau\s*đó|sau\s*do|lúc\s*đó|luc\s*do)\s+)?"
+        r"(?:mình|minh|em|anh|chị|chi|tôi|toi|tui|bên\s*mình|nhóm|nhom)\s+"
+        r"(?:bận|ban|kẹt|ket|trùng|trung|phải\s*đi|phai\s*di|có\s*lịch|co\s*lich)\b[^.!?\n]*",
+        " ",
+        extraction.topic_text,
+        flags=re.IGNORECASE,
+    )
+    topic_for_match = excuse_stripped if excuse_stripped.strip() else extraction.topic_text
+    chat_norm = _normalize(topic_for_match)
+    chat_tokens = _tokens(topic_for_match)
 
     scored: list[tuple[float, float, CalendarEvent]] = []
     for ev in events:
