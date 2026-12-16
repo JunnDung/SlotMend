@@ -2765,6 +2765,9 @@ def run_benchmark() -> dict[str, Any]:
     with tempfile.TemporaryDirectory() as tmp16:
         results.extend(_run_group16_checks(Path(tmp16)))
 
+    with tempfile.TemporaryDirectory() as tmp17:
+        results.extend(_run_group17_checks(Path(tmp17)))
+
     passed = sum(1 for r in results if r.passed)
     return {
         "passed": passed,
@@ -3944,6 +3947,263 @@ def _run_group16_checks(tmp_root: Path) -> list[CheckResult]:
         g16_srv.server_close()
         ms16_srv.shutdown()
         ms16_srv.server_close()
+    return out
+
+
+def _run_group17_checks(tmp_root: Path) -> list[CheckResult]:
+    """Group 17 (#110): Safe re-pull ETag fast-forward guard across Google, CalDAV & Outlook:
+    unpushed local edits keep original base_etag/base_snapshot so 412 & 3-way reconcile NEVER
+    silently overwrite concurrent server changes; clean synced events fast-forward smoothly on re-pull."""
+    out: list[CheckResult] = []
+    cd17 = _CalDavState()
+    cd17.resources = {
+        "/cal/evt-17.ics": {
+            "etag": '"cd17-v1"',
+            "ics": (
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//SlotMend//MockCalDAV17//EN\r\n"
+                "BEGIN:VEVENT\r\n"
+                "UID:cd17-evt-1@slotmend.local\r\n"
+                "SUMMARY:Họp Pull Guard CalDAV\r\n"
+                "DTSTART;TZID=Asia/Ho_Chi_Minh:20261218T140000\r\n"
+                "DTEND;TZID=Asia/Ho_Chi_Minh:20261218T153000\r\n"
+                "LOCATION:Phòng Cũ 17\r\n"
+                "ORGANIZER;CN=Lead:mailto:lead17@example.test\r\n"
+                "ATTENDEE;CN=An:mailto:an17@example.test\r\n"
+                "X-PULL17:OK\r\n"
+                "END:VEVENT\r\nEND:VCALENDAR\r\n"
+            ),
+        },
+    }
+    cd17_srv, cd17_url = _start_mock_caldav(cd17)
+    g17 = _GoogleState()
+    g17.events["g-clean"] = {
+        "id": "g-clean",
+        "iCalUID": "g17-clean@slotmend.local",
+        "etag": '"g17-clean-v1"',
+        "summary": "Họp Đồng Bộ Sạch 17",
+        "location": "Phòng Clean V1",
+        "description": "Gốc",
+        "status": "confirmed",
+        "start": {"dateTime": "2026-12-19T10:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+        "end": {"dateTime": "2026-12-19T11:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+    }
+    g17_srv, g17_url = _start_mock_google(g17)
+    ms17 = _MsGraphState()
+    ms17_srv, ms17_url = _start_mock_msgraph(ms17)
+    shared17: dict[str, str] = {}
+    try:
+        app17 = create_app(db_path=tmp_root / "g17.db")
+        with TestClient(app17) as c17:
+            assert c17.post("/api/integrations/pull", json={"provider": "caldav", "endpoint_url": cd17_url}).status_code == 200
+            assert (
+                c17.post(
+                    "/api/integrations/pull",
+                    json={"provider": "google_calendar", "endpoint_url": g17_url, "bearer_token": "ya29.M17_G"},
+                ).status_code
+                == 200
+            )
+            assert (
+                c17.post(
+                    "/api/integrations/pull",
+                    json={"provider": "microsoft_graph", "endpoint_url": ms17_url, "bearer_token": "eyJ.M17_MS"},
+                ).status_code
+                == 200
+            )
+
+            def m17_1() -> str:
+                evs = {e["uid"]: e for e in c17.get("/api/events").json()}
+                ev = evs["g-evt-1@slotmend.local"]
+                assert (
+                    c17.patch(
+                        f"/api/events/{ev['id']}",
+                        json={"location": "Quán Local Chưa Đẩy G17", "expected_version": ev["version"]},
+                    ).status_code
+                    == 200
+                )
+                # Concurrent server edit on SAME field + ETag bump
+                g17.events["g-1"]["location"] = "Quán Server Đổi G17"
+                g17.events["g-1"]["etag"] = '"g17-etag-v2"'
+                # User triggers re-pull -> MUST NOT overwrite local edit NOR fast-forward ETag to v2!
+                repull = c17.post(
+                    "/api/integrations/pull",
+                    json={"provider": "google_calendar", "endpoint_url": g17_url, "bearer_token": "ya29.M17_G"},
+                ).json()
+                shared17["g_repull_msg"] = str(repull.get("message", ""))
+                ev_after = next(e for e in c17.get("/api/events").json() if e["uid"] == "g-evt-1@slotmend.local")
+                assert ev_after["location"] == "Quán Local Chưa Đẩy G17"
+                # Subsequent push MUST hit 412 CONFLICT_STOPPED (never silently clobber server v2!)
+                p_res = c17.post(
+                    "/api/integrations/push",
+                    json={
+                        "event_id": ev["id"],
+                        "allow_write": True,
+                        "confirm_push": True,
+                        "approved_fields": ["location"],
+                        "bearer_token": "ya29.M17_G",
+                    },
+                ).json()
+                assert p_res["status"] == "CONFLICT_STOPPED"
+                assert g17.events["g-1"]["location"] == "Quán Server Đổi G17"
+                rec_prev = c17.post(
+                    "/api/integrations/push/reconcile",
+                    json={"event_id": ev["id"], "resolution": "preview", "bearer_token": "ya29.M17_G"},
+                ).json()
+                assert rec_prev["status"] == "CONFLICT_STOPPED"
+                return "google_repull_keeps_base_etag_and_412_conflict_guard"
+
+            def m17_2() -> str:
+                evs = {e["uid"]: e for e in c17.get("/api/events").json()}
+                ev = evs["cd17-evt-1@slotmend.local"]
+                assert (
+                    c17.patch(
+                        f"/api/events/{ev['id']}",
+                        json={"location": "Phòng Local 17", "expected_version": ev["version"]},
+                    ).status_code
+                    == 200
+                )
+                assert cd17.resources is not None
+                cd17.resources["/cal/evt-17.ics"]["ics"] = cd17.resources["/cal/evt-17.ics"]["ics"].replace(
+                    "Họp Pull Guard CalDAV", "Họp Pull Guard CalDAV (Server)"
+                )
+                cd17.resources["/cal/evt-17.ics"]["etag"] = '"cd17-v2"'
+                assert c17.post("/api/integrations/pull", json={"provider": "caldav", "endpoint_url": cd17_url}).status_code == 200
+                p412 = c17.post(
+                    "/api/integrations/push",
+                    json={"event_id": ev["id"], "allow_write": True, "confirm_push": True, "approved_fields": ["location"]},
+                ).json()
+                assert p412["status"] == "CONFLICT_STOPPED"
+                prev = c17.post(
+                    "/api/integrations/push/reconcile",
+                    json={"event_id": ev["id"], "resolution": "preview", "approved_fields": ["location"]},
+                ).json()
+                assert prev["status"] == "SAFE_MERGE_AVAILABLE"
+                merged = c17.post(
+                    "/api/integrations/push/reconcile",
+                    json={
+                        "event_id": ev["id"],
+                        "resolution": "merge_and_push",
+                        "allow_write": True,
+                        "confirm_merge": True,
+                        "expected_live_etag": prev["live_remote_etag"],
+                        "approved_fields": ["location"],
+                    },
+                ).json()
+                assert merged["status"] == "MERGED_AND_PUSHED"
+                raw = cd17.resources["/cal/evt-17.ics"]["ics"]
+                assert "Phòng Local 17" in raw and "Họp Pull Guard CalDAV (Server)" in raw
+                assert "lead17@example.test" in raw and "X-PULL17:OK" in raw
+                return "caldav_repull_keeps_3way_safe_merge_and_extra_props"
+
+            def m17_3() -> str:
+                evs = {e["uid"]: e for e in c17.get("/api/events").json()}
+                ev = evs["ms-dinner-01@slotmend.local"]
+                assert (
+                    c17.patch(
+                        f"/api/events/{ev['id']}",
+                        json={"location": "Quán Local MS17", "expected_version": ev["version"]},
+                    ).status_code
+                    == 200
+                )
+                ms17.events["ms-evt-1"]["location"] = {"displayName": "Quán Server MS17"}
+                ms17.events["ms-evt-1"]["@odata.etag"] = 'W/"ms17-v2"'
+                assert (
+                    c17.post(
+                        "/api/integrations/pull",
+                        json={"provider": "microsoft_graph", "endpoint_url": ms17_url, "bearer_token": "eyJ.M17_MS"},
+                    ).status_code
+                    == 200
+                )
+                p_res = c17.post(
+                    "/api/integrations/push",
+                    json={
+                        "event_id": ev["id"],
+                        "allow_write": True,
+                        "confirm_push": True,
+                        "approved_fields": ["location"],
+                        "bearer_token": "eyJ.M17_MS",
+                    },
+                ).json()
+                assert p_res["status"] == "CONFLICT_STOPPED"
+                assert ms17.events["ms-evt-1"]["location"]["displayName"] == "Quán Server MS17"
+                assert "<b>tài liệu</b>" in ms17.events["ms-evt-1"]["body"]["content"]
+                return "outlook_repull_keeps_412_conflict_guard_and_html"
+
+            def m17_4() -> str:
+                # Re-pull when remote ETag is UNCHANGED preserves unpushed local edit and still allows clean push
+                evs = {e["uid"]: e for e in c17.get("/api/events").json()}
+                ev = evs["g17-clean@slotmend.local"]
+                assert (
+                    c17.patch(
+                        f"/api/events/{ev['id']}",
+                        json={"location": "Phòng Local Same ETag", "expected_version": ev["version"]},
+                    ).status_code
+                    == 200
+                )
+                assert (
+                    c17.post(
+                        "/api/integrations/pull",
+                        json={"provider": "google_calendar", "endpoint_url": g17_url, "bearer_token": "ya29.M17_G"},
+                    ).status_code
+                    == 200
+                )
+                ev_after = next(e for e in c17.get("/api/events").json() if e["uid"] == "g17-clean@slotmend.local")
+                assert ev_after["location"] == "Phòng Local Same ETag"
+                ok = c17.post(
+                    "/api/integrations/push",
+                    json={
+                        "event_id": ev["id"],
+                        "allow_write": True,
+                        "confirm_push": True,
+                        "approved_fields": ["location"],
+                        "bearer_token": "ya29.M17_G",
+                    },
+                ).json()
+                assert ok["status"] == "APPLIED"
+                assert g17.events["g-clean"]["location"] == "Phòng Local Same ETag"
+                return "repull_same_etag_preserves_local_edit_and_allows_clean_push"
+
+            def m17_5() -> str:
+                # Now g17-clean is cleanly synced (0 unpushed local edits, version > 1).
+                # Server updates location -> re-pull MUST fast-forward local event smoothly with 0 spurious outbound diff!
+                g17.events["g-clean"]["location"] = "Phòng Server V3 Sau Sync"
+                g17.events["g-clean"]["etag"] = '"g17-clean-v3"'
+                assert (
+                    c17.post(
+                        "/api/integrations/pull",
+                        json={"provider": "google_calendar", "endpoint_url": g17_url, "bearer_token": "ya29.M17_G"},
+                    ).status_code
+                    == 200
+                )
+                ev_after = next(e for e in c17.get("/api/events").json() if e["uid"] == "g17-clean@slotmend.local")
+                assert ev_after["location"] == "Phòng Server V3 Sau Sync"
+                prev = c17.post(
+                    "/api/integrations/push/preview",
+                    json={"event_id": ev_after["id"]},
+                ).json()
+                assert prev["changed_fields"] == []
+                return "repull_clean_synced_event_fast_forwards_smoothly_0_spurious_diff"
+
+            def m17_6() -> str:
+                msg = shared17.get("g_repull_msg", "")
+                assert "giữ nguyên" in msg.lower() or "chưa đẩy" in msg.lower(), msg
+                return "repull_message_reports_protected_unpushed_local_edits"
+
+            for name, fn in [
+                ("google_repull_unpushed_edit_preserves_412_guard", m17_1),
+                ("caldav_repull_unpushed_edit_preserves_3way_safe_merge", m17_2),
+                ("outlook_repull_unpushed_edit_preserves_412_guard", m17_3),
+                ("repull_same_etag_preserves_local_edit_clean_push", m17_4),
+                ("repull_clean_synced_event_fast_forwards_remote_update", m17_5),
+                ("repull_message_reports_protected_local_edits", m17_6),
+            ]:
+                out.append(_run_check(name, fn))
+    finally:
+        cd17_srv.shutdown()
+        cd17_srv.server_close()
+        g17_srv.shutdown()
+        g17_srv.server_close()
+        ms17_srv.shutdown()
+        ms17_srv.server_close()
     return out
 
 
