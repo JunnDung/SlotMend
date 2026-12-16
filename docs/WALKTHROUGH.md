@@ -21,14 +21,15 @@ flowchart LR
 
 1. **Khởi chạy cục bộ:**
    - Dùng bộ cài độc lập Windows (`slotmend.exe`, tự mở trình duyệt tại `http://127.0.0.1:8000`) hoặc chạy `.\scripts\start-slotmend.ps1`.
-2. **Nạp lịch làm việc:**
-   - Bấm **Nhập tệp .ics** (tệp gốc không bao giờ bị ghi đè), **Nạp dữ liệu mẫu**, hoặc mở mục **Kết nối CalDAV** (mặc định chỉ đọc).
-   - Dùng phím `/` để tìm nhanh cuộc hẹn theo tên, địa điểm hoặc ghi chú.
-3. **Đưa hội thoại vào SlotMend:**
-   - Dán trực tiếp đoạn chat tiếng Việt (hỗ trợ viết tắt `t6`, `cn`, `7r`, gõ không dấu, dịch giờ tương đối `lùi lại 30 phút`, đa múi giờ `19h giờ Nhật`, khoảng giờ `19h–20h30`).
-   - Hoặc **dán trực tiếp ảnh chụp màn hình bằng `Ctrl+V`** ngay trong ô chat (hoặc kéo-thả/chọn tới 4 ảnh liên tiếp để ghép — OCR chạy **cục bộ 100%** qua Windows WinRT / Tesseract / Ollama Vision trên `127.0.0.1`), kiểm tra văn bản rồi bấm **Phân tích đề xuất (`Ctrl+Enter`)**.
-4. **Duyệt thay đổi minh bạch:**
+2. **Nạp hoặc tạo lịch làm việc:**
+   - Bấm **Nhập tệp .ics** (tệp gốc không bao giờ bị ghi đè), **Nạp dữ liệu mẫu**, **`+ Thêm lịch`** để tạo cuộc hẹn thủ công, hoặc mở mục **Kết nối lịch ngoài** (mặc định chỉ đọc).
+   - Chuyển linh hoạt giữa 3 chế độ xem **Danh sách · Theo ngày (Agenda) · Tháng (`T2–CN`)**, bấm trực tiếp vào ngày trên lưới tháng để lọc nhanh, hoặc dùng phím `/` để tìm tiếng Việt không dấu.
+3. **Đưa hội thoại vào SlotMend (thủ công hoặc Tự theo dõi Auto-Pilot):**
+   - **Tự theo dõi cục bộ (Auto-Pilot):** Bật thanh **Theo dõi chat tự động** ở đầu trang (cấu hình tự lưu bền vững trong SQLite `v9`). Mỗi khi bạn sao chép đoạn chat (`Ctrl+C`) hoặc chụp ảnh màn hình đoạn chat (`Win+Shift+S` — tự chạy OCR ngoại tuyến), SlotMend tự lọc bỏ URL/code, phân tích và tự tạo lịch mới hoặc cập nhật lịch cũ khi rõ ràng, đồng thời hiện **Luồng hoạt động trực tiếp** kèm nút **Hoàn tác ngay**.
+   - Hoặc dán trực tiếp đoạn chat tiếng Việt / dán ảnh chụp màn hình bằng `Ctrl+V` ngay trong ô chat rồi bấm **Phân tích đề xuất (`Ctrl+Enter`)**.
+4. **Duyệt thay đổi, xử lý Hỏi lại & Xung đột 1 chạm:**
    - Kiểm tra từng dòng **ĐỔI / GIỮ / CẦN HỎI**, ngày tuyệt đối cạnh thứ trong tuần (`Thứ Sáu, 18/12/2026 19:00`), câu chat trích dẫn nguyên văn và cảnh báo xung đột lịch.
+   - Nếu gặp câu thiếu buổi (`7 giờ`), mới dự kiến hay thiếu ngày mốc, bấm trực tiếp **nút trả lời nhanh 1 chạm** trong hộp Hỏi lại để chốt ngay. Nếu trùng giờ lịch khác, bấm trực tiếp vào **chip Khung giờ trống gần nhất** để chuyển sang khung giờ không trùng lịch.
    - Bấm **Duyệt & Lưu (`Alt+A`)**. Nếu bạn vừa sửa trường khác song song, SlotMend mở **Bảng gộp 3 chiều** để xác nhận trước khi lưu; nếu đụng cùng trường, SlotMend dừng an toàn.
 5. **Hoàn tác hoặc xuất bản sao:**
    - Bấm **Hoàn tác (`Alt+Z`)** bất kỳ lúc nào (tự dừng nếu có chỉnh sửa mới hơn trên cùng trường).

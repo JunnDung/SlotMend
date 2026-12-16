@@ -1620,6 +1620,120 @@ def _audit_page(page: Page, base_url: str) -> list[A11yCheck]:
         )
     )
 
+    # Check 59: Month calendar grid view (#btn-view-month), day-filter pill, Light & Dark contrast, >=36px cells & 0px @ 360px
+    page.locator("#btn-view-month").click()
+    page.locator("#month-grid .month-day-btn.has-events").first.wait_for(state="visible")
+    day_count_59 = page.locator("#month-grid .month-day-btn").count()
+    min_day_h_59 = int(
+        page.evaluate(
+            "() => Math.min(...Array.from(document.querySelectorAll('#month-grid .month-day-btn')).map(el => Math.round(el.getBoundingClientRect().height)))"
+        )
+    )
+    page.locator("#month-grid .month-day-btn.has-events").first.click()
+    clear_visible_59 = page.locator("#btn-month-clear-day").is_visible()
+    c59_light = page.evaluate(CONTRAST_JS)
+    page.locator("#btn-theme-toggle").click()
+    c59_dark = page.evaluate(CONTRAST_JS)
+    page.set_viewport_size({"width": 360, "height": 780})
+    ov59 = int(page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth"))
+    page.set_viewport_size({"width": 1280, "height": 860})
+    page.locator("#btn-theme-toggle").click()
+    if clear_visible_59:
+        page.locator("#btn-month-clear-day").click()
+    page.locator("#btn-view-list").click()
+    checks.append(
+        A11yCheck(
+            "a11y_59_month_calendar_grid_filter_wcag_aa_360px",
+            day_count_59 >= 28
+            and min_day_h_59 >= 36
+            and clear_visible_59
+            and len(c59_light["issues"]) == 0
+            and len(c59_dark["issues"]) == 0
+            and ov59 <= 0,
+            f"cells={day_count_59} min_h={min_day_h_59}px clear_vis={clear_visible_59} light={len(c59_light['issues'])} dark={len(c59_dark['issues'])} ov360={ov59}px",
+        )
+    )
+
+    # Check 60: Manual Create / Full Edit dialog (#btn-new-event -> #edit-dialog) WCAG AA & 0px @ 360px + Esc close
+    page.locator("#btn-new-event").click()
+    page.locator("#edit-dialog").wait_for(state="visible")
+    fields_vis_60 = (
+        page.locator("#edit-start-at").is_visible()
+        and page.locator("#edit-end-at").is_visible()
+        and page.locator("#edit-reminder-minutes").is_visible()
+    )
+    c60_light = page.evaluate(CONTRAST_JS)
+    page.set_viewport_size({"width": 360, "height": 780})
+    ov60 = int(page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth"))
+    page.set_viewport_size({"width": 1280, "height": 860})
+    page.keyboard.press("Escape")
+    page.locator("#edit-dialog").wait_for(state="hidden")
+    checks.append(
+        A11yCheck(
+            "a11y_60_manual_create_edit_modal_wcag_aa_360px",
+            fields_vis_60 and len(c60_light["issues"]) == 0 and ov60 <= 0,
+            f"fields_vis={fields_vis_60} light={len(c60_light['issues'])} ov360={ov60}px",
+        )
+    )
+
+    # Check 61: 1-click Clarification reply buttons (.btn-quick-clarify) >=36px, Light & Dark contrast & 0px @ 360px
+    page.locator("#chat-textarea").fill("Minh: Họp rà soát giao diện đổi sang 7 giờ nha.")
+    page.locator("#btn-analyze").click()
+    page.locator("#proposal-clarification .btn-quick-clarify").first.wait_for(state="visible")
+    q_count_61 = page.locator("#proposal-clarification .btn-quick-clarify").count()
+    min_qh_61 = int(
+        page.evaluate(
+            "() => Math.min(...Array.from(document.querySelectorAll('#proposal-clarification .btn-quick-clarify')).map(el => Math.round(el.getBoundingClientRect().height)))"
+        )
+    )
+    c61_light = page.evaluate(CONTRAST_JS)
+    page.locator("#btn-theme-toggle").click()
+    c61_dark = page.evaluate(CONTRAST_JS)
+    page.set_viewport_size({"width": 360, "height": 780})
+    ov61 = int(page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth"))
+    page.set_viewport_size({"width": 1280, "height": 860})
+    page.locator("#btn-theme-toggle").click()
+    checks.append(
+        A11yCheck(
+            "a11y_61_quick_clarify_buttons_wcag_aa_360px",
+            q_count_61 >= 2
+            and min_qh_61 >= 36
+            and len(c61_light["issues"]) == 0
+            and len(c61_dark["issues"]) == 0
+            and ov61 <= 0,
+            f"btns={q_count_61} min_h={min_qh_61}px light={len(c61_light['issues'])} dark={len(c61_dark['issues'])} ov360={ov61}px",
+        )
+    )
+
+    # Check 62: 1-click Interactive Free-Slot Chips (.btn-pick-free-slot) >=36px, Light & Dark contrast & 0px @ 360px
+    page.locator("#chat-textarea").fill("Minh: Ăn tối nhóm sản phẩm dời sang 20h30 nhé.")
+    page.locator("#btn-analyze").click()
+    page.locator("#proposal-free-slots .btn-pick-free-slot").first.wait_for(state="visible")
+    fs_count_62 = page.locator("#proposal-free-slots .btn-pick-free-slot").count()
+    min_fsh_62 = int(
+        page.evaluate(
+            "() => Math.min(...Array.from(document.querySelectorAll('#proposal-free-slots .btn-pick-free-slot')).map(el => Math.round(el.getBoundingClientRect().height)))"
+        )
+    )
+    c62_light = page.evaluate(CONTRAST_JS)
+    page.locator("#btn-theme-toggle").click()
+    c62_dark = page.evaluate(CONTRAST_JS)
+    page.set_viewport_size({"width": 360, "height": 780})
+    ov62 = int(page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth"))
+    page.set_viewport_size({"width": 1280, "height": 860})
+    page.locator("#btn-theme-toggle").click()
+    checks.append(
+        A11yCheck(
+            "a11y_62_interactive_free_slot_buttons_wcag_aa_360px",
+            fs_count_62 >= 1
+            and min_fsh_62 >= 36
+            and len(c62_light["issues"]) == 0
+            and len(c62_dark["issues"]) == 0
+            and ov62 <= 0,
+            f"chips={fs_count_62} min_h={min_fsh_62}px light={len(c62_light['issues'])} dark={len(c62_dark['issues'])} ov360={ov62}px",
+        )
+    )
+
     return checks
 
 

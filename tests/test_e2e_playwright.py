@@ -1766,3 +1766,169 @@ def test_e2e_auto_pilot_create_update_agenda_view_and_1click_undo(
     assert page.locator("#event-list .event-item").count() == initial_count
     assert page_errors == []
     assert console_errors == []
+
+
+@pytest.mark.e2e
+def test_e2e_month_calendar_view_and_day_filter_ui(
+    page: Page, live_url: str
+) -> None:
+    """Real browser E2E #30: Month calendar grid view (#btn-view-month), day filtering,
+    clearing day filter (#btn-month-clear-day), and Prev/Next month navigation."""
+    page_errors: list[str] = []
+    console_errors: list[str] = []
+    page.on("pageerror", lambda err: page_errors.append(str(err)))
+    page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+
+    page.goto(live_url, wait_until="networkidle")
+    page.locator("#btn-load-demo").click()
+    page.locator("#event-list .event-item").first.wait_for(state="visible")
+    initial_count = page.locator("#event-list .event-item").count()
+
+    # 1. Switch to Month view -> Dec 2026 grid renders with event badges
+    page.locator("#btn-view-month").click()
+    page.locator("#month-calendar-wrap").wait_for(state="visible")
+    assert "12 / 2026" in (page.locator("#month-label").text_content() or "")
+    assert page.locator("#month-grid .month-day-btn.has-events").count() >= 2
+
+    # 2. Click day 2026-12-18 -> filters list strictly to Dec 18 events & reveals clear button
+    page.locator("#month-grid .month-day-btn[data-day='2026-12-18']").click()
+    page.locator("#btn-month-clear-day").wait_for(state="visible")
+    filtered_count = page.locator("#event-list .event-item").count()
+    assert 1 <= filtered_count < initial_count
+    assert "Ăn tối nhóm sản phẩm" in (page.locator("#event-list").text_content() or "")
+
+    # 3. Clear day filter -> restores full event list
+    page.locator("#btn-month-clear-day").click()
+    page.locator("#btn-month-clear-day").wait_for(state="hidden")
+    assert page.locator("#event-list .event-item").count() == initial_count
+
+    # 4. Prev / Next month navigation across year boundary
+    page.locator("#btn-month-next").click()
+    assert "Tháng 1 / 2027" in (page.locator("#month-label").text_content() or "")
+    page.locator("#btn-month-prev").click()
+    assert "Tháng 12 / 2026" in (page.locator("#month-label").text_content() or "")
+    assert page_errors == []
+    assert console_errors == []
+
+
+@pytest.mark.e2e
+def test_e2e_manual_create_event_full_edit_and_undo_ui(
+    page: Page, live_url: str
+) -> None:
+    """Real browser E2E #31: Manual '+ Thêm lịch' modal (POST /api/events), full datetime &
+    relative-reminder edit (PATCH /api/events/{id}), and 2-step LIFO Undo."""
+    page_errors: list[str] = []
+    console_errors: list[str] = []
+    page.on("pageerror", lambda err: page_errors.append(str(err)))
+    page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+
+    page.goto(live_url, wait_until="networkidle")
+    page.locator("#btn-load-demo").click()
+    page.locator("#event-list .event-item").first.wait_for(state="visible")
+    initial_count = page.locator("#event-list .event-item").count()
+
+    # 1. Create a new event manually via '+ Thêm lịch'
+    page.locator("#btn-new-event").click()
+    page.locator("#edit-dialog").wait_for(state="visible")
+    page.locator("#edit-summary").fill("Khám tổng quát E2E")
+    page.locator("#edit-start-at").fill("2026-12-20T08:30")
+    page.locator("#edit-end-at").fill("2026-12-20T10:00")
+    page.locator("#edit-location").fill("Bệnh viện E2E")
+    page.locator("#edit-reminder-minutes").select_option("45")
+    page.locator("#btn-save-manual-edit").click()
+    page.locator("#edit-dialog").wait_for(state="hidden")
+
+    page.wait_for_function(
+        "() => (document.getElementById('event-list').textContent || '').includes('Khám tổng quát E2E')"
+    )
+    assert page.locator("#event-list .event-item").count() == initial_count + 1
+    ev_card = page.locator("#event-list .event-item", has_text="Khám tổng quát E2E")
+    card_txt = ev_card.text_content() or ""
+    assert "08:30" in card_txt and "Bệnh viện E2E" in card_txt and "45" in card_txt
+
+    # 2. Full Edit: shift time + change reminder to 60m
+    ev_card.locator(".btn-edit-ev").click()
+    page.locator("#edit-dialog").wait_for(state="visible")
+    assert page.locator("#edit-status-wrap").is_visible()
+    page.locator("#edit-start-at").fill("2026-12-20T09:00")
+    page.locator("#edit-end-at").fill("2026-12-20T10:30")
+    page.locator("#edit-reminder-minutes").select_option("60")
+    page.locator("#btn-save-manual-edit").click()
+    page.locator("#edit-dialog").wait_for(state="hidden")
+    page.wait_for_function(
+        "() => (document.getElementById('event-list').textContent || '').includes('09:00')"
+    )
+    assert "60" in (ev_card.text_content() or "")
+
+    # 3. LIFO Undo #1 reverts the full edit back to 08:30 / 45m
+    page.locator("#btn-undo").click()
+    page.wait_for_function(
+        "() => (document.getElementById('event-list').textContent || '').includes('08:30')"
+    )
+
+    # 4. LIFO Undo #2 deletes the manually created event cleanly
+    page.locator("#btn-undo").click()
+    page.wait_for_function(
+        "() => !(document.getElementById('event-list').textContent || '').includes('Khám tổng quát E2E')"
+    )
+    assert page.locator("#event-list .event-item").count() == initial_count
+    assert page_errors == []
+    assert console_errors == []
+
+
+@pytest.mark.e2e
+def test_e2e_1click_clarification_and_1click_free_slot_conflict_resolution_ui(
+    page: Page, live_url: str
+) -> None:
+    """Real browser E2E #32: 1-click Clarification replies (AM/PM & Tentative confirmation)
+    and 1-click Interactive Free-Slot chip conflict resolution -> Apply -> Undo."""
+    page_errors: list[str] = []
+    console_errors: list[str] = []
+    page.on("pageerror", lambda err: page_errors.append(str(err)))
+    page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+
+    page.goto(live_url, wait_until="networkidle")
+    page.locator("#btn-load-demo").click()
+    page.locator("#event-list .event-item").first.wait_for(state="visible")
+    page.locator("#ref-date-input").fill("2026-12-15")
+
+    # 1. 1-click AM/PM clarification: '7 giờ' -> click 'Chọn 19:00 (Tối)' -> resolves to PROPOSE_UPDATE
+    page.locator("#chat-textarea").fill("Minh: Họp rà soát giao diện đổi sang 7 giờ nha.")
+    page.locator("#btn-analyze").click()
+    page.locator("#proposal-clarification .btn-quick-clarify").first.wait_for(state="visible")
+    assert page.locator("#proposal-clarification .btn-quick-clarify").count() >= 2
+    assert not page.locator("#btn-apply").is_visible()
+
+    page.locator("#proposal-clarification .btn-quick-clarify", has_text="19:00").click()
+    page.locator("#btn-apply").wait_for(state="visible")
+    assert "19:00" in (page.locator("#field-changes-list").text_content() or "")
+
+    # 2. 1-click Tentative confirmation: 'có khi dời sang 16h nhé?' -> click 'Xác nhận chốt lịch này'
+    page.locator("#chat-textarea").fill("Minh: Họp rà soát giao diện có khi dời sang 16h nhé?")
+    page.locator("#btn-analyze").click()
+    page.locator("#proposal-clarification .btn-quick-clarify", has_text="Xác nhận chốt").wait_for(
+        state="visible"
+    )
+    page.locator("#proposal-clarification .btn-quick-clarify", has_text="Xác nhận chốt").click()
+    page.locator("#btn-apply").wait_for(state="visible")
+    assert "16:00" in (page.locator("#field-changes-list").text_content() or "")
+
+    # 3. 1-click Conflict Free-Slot chip: 20h30 overlaps partner call -> click first free-slot chip -> 0 conflicts -> Apply -> Undo
+    page.locator("#chat-textarea").fill("Minh: Ăn tối nhóm sản phẩm dời sang 20h30 nhé.")
+    page.locator("#btn-analyze").click()
+    page.locator("#proposal-conflicts").wait_for(state="visible")
+    page.locator("#proposal-free-slots .btn-pick-free-slot").first.wait_for(state="visible")
+    page.locator("#proposal-free-slots .btn-pick-free-slot").first.click()
+    page.locator("#proposal-conflicts").wait_for(state="hidden")
+    page.locator("#btn-apply").wait_for(state="visible")
+
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        "() => (document.getElementById('status-toast').textContent || '').includes('Đã lưu')"
+    )
+    page.locator("#btn-undo").click()
+    page.wait_for_function(
+        "() => (document.getElementById('status-toast').textContent || '').includes('Đã hoàn tác')"
+    )
+    assert page_errors == []
+    assert console_errors == []
