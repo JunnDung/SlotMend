@@ -68,7 +68,7 @@ VAGUE_TIME_OR_DATE_RE = re.compile(
     r"sáng\s*sớm|sang\s*som|"
     r"(?:(?:tuần|tuan)\s*(?:sau|tới|toi)\s*)?(?:rảnh|ranh)\s*(?:hôm|hom|ngày|ngay|lúc|luc|giờ|gio)\s*(?:nào|nao)|"
     r"(?:hôm|hom|ngày|ngay|lúc|luc|giờ|gio)\s*(?:nào|nao)\s*(?:rảnh|ranh)|"
-    r"(?:(?:sớm|som|lùi|lui|trễ|tre|dời|doi|đẩy|day)\s*(?:(?:lên|len|hơn|hon|lại|lai|thêm|them)\s*)?)?(?:mấy|may|vài|vai)\s*(?:ngày|ngay|hôm|hom)|"
+    r"(?:(?:sớm|som|lùi|lui|trễ|tre|dời|doi|đẩy|day)\s*(?:(?:lên|len|hơn|hon|lại|lai|thêm|them)\s*)?)?(?:mấy|may|vài|vai)\s*(?:ngày|ngay|hôm|hom|tuần|tuan)|"
     r"(?:dời|đổi|chuyển|doi|chuyen)\s*(?:sang|qua)\s*(?:tuần\s*(?:sau|tới)\s*nữa|tuan\s*(?:sau|toi)\s*nua|(?:\d|hai|ba)\s*(?:tuần|tuan)\s*(?:nữa|nua)|tuần\s*sau|tuan\s*sau|tuần\s*tới|tuan\s*toi)(?=\s*(?:nhé|nha|đi|[,.;!?]|$)))\b",
     re.IGNORECASE,
 )
@@ -470,6 +470,15 @@ _VN_HOUR_BEFORE_UNIT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         digit,
     )
     for pat, digit in _VN_HOUR_WORDS
+) + tuple(
+    (
+        re.compile(
+            rf"\b(trước|truoc|trc)\s+(?:{pat})(?=\s+(?:ngày|ngay)\b)",
+            re.IGNORECASE,
+        ),
+        rf"\1 {digit}",
+    )
+    for pat, digit in _VN_HOUR_WORDS
 )
 
 
@@ -643,6 +652,8 @@ def _parse_times_in_text(text: str) -> list[tuple[int, int, bool, str, int]]:
         if period_raw in ("tối", "toi", "đêm", "dem", "pm") or period_raw in ("chiều", "chieu"):
             if 1 <= hour <= 11:
                 hour += 12
+            elif hour == 12 and period_raw in ("đêm", "dem"):
+                hour = 0
         elif period_raw in ("trưa", "trua"):
             if 1 <= hour <= 5:
                 hour += 12
@@ -664,17 +675,38 @@ def _parse_times_in_text(text: str) -> list[tuple[int, int, bool, str, int]]:
 
 
 def _parse_event_day_delta(low_text: str) -> ExtractedDate | None:
-    """Detect event-relative day deltas like 'lùi lại 1 ngày', 'đẩy sớm lên 1 ngày', 'đổi sớm hơn 1 ngày'."""
+    """Detect event-relative day/week deltas like 'lùi lại 1 ngày', 'lùi lại 1 tuần', 'lùi hai ngày', 'đẩy sớm lên 1 tuần'."""
     cleaned = REMINDER_RE.sub(" ", low_text)
+    _wmap: dict[str, int] = {
+        "một": 1,
+        "mot": 1,
+        "hai": 2,
+        "ba": 3,
+        "bốn": 4,
+        "bon": 4,
+        "tư": 4,
+        "năm": 5,
+        "nam": 5,
+        "sáu": 6,
+        "sau": 6,
+        "bảy": 7,
+        "bay": 7,
+    }
+    num_pat = r"(\d{1,2}|một|mot|hai|ba|bốn|bon|tư|năm|nam|sáu|sau|bảy|bay)"
     m_ev_early = re.search(
         r"\b(?:đẩy\s*(?:lên\s*)?sớm|day\s*(?:len\s*)?som|dời\s*(?:lên\s*)?sớm|doi\s*(?:len\s*)?som|"
         r"đổi\s*sớm|doi\s*som|dịch\s*sớm|dich\s*som|sớm|som)\s*"
-        r"(?:(?:lên|len|hơn|hon|trước|truoc)\s*)?(\d{1,2})\s*(?:ngày|ngay)\b",
+        r"(?:(?:lên|len|hơn|hon|trước|truoc)\s*)?"
+        + num_pat
+        + r"\s*(ngày|ngay|tuần|tuan)\b",
         cleaned,
     )
     if m_ev_early:
-        d_shift = int(m_ev_early.group(1))
-        if 1 <= d_shift <= 30:
+        tok = m_ev_early.group(1)
+        val = int(tok) if tok.isdigit() else _wmap.get(tok, 0)
+        mult = 7 if m_ev_early.group(2) in ("tuần", "tuan") else 1
+        d_shift = val * mult
+        if 1 <= d_shift <= 60:
             return ExtractedDate(
                 kind="event_offset_days",
                 offset_days=-d_shift,
@@ -682,12 +714,17 @@ def _parse_event_day_delta(low_text: str) -> ExtractedDate | None:
             )
     m_ev_delay = re.search(
         r"\b(?:lùi|lui|dời\s*lùi|doi\s*lui|trễ|tre|muộn|muon)\s*"
-        r"(?:(?:lại|lai|thêm|them|sau)\s*)?(\d{1,2})\s*(?:ngày|ngay)\b",
+        r"(?:(?:lại|lai|thêm|them|sau)\s*)?"
+        + num_pat
+        + r"\s*(ngày|ngay|tuần|tuan)\b",
         cleaned,
     )
     if m_ev_delay:
-        d_shift = int(m_ev_delay.group(1))
-        if 1 <= d_shift <= 30:
+        tok = m_ev_delay.group(1)
+        val = int(tok) if tok.isdigit() else _wmap.get(tok, 0)
+        mult = 7 if m_ev_delay.group(2) in ("tuần", "tuan") else 1
+        d_shift = val * mult
+        if 1 <= d_shift <= 60:
             return ExtractedDate(
                 kind="event_offset_days",
                 offset_days=d_shift,
@@ -804,6 +841,16 @@ def _parse_date_in_segment(text: str) -> ExtractedDate | None:
             offset_days=1,
             raw_phrase=m_next_day_ev.group(0).strip(),
         )
+    m_prev_day_ev = re.search(
+        r"\b(?:(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi|ngày|ngay)\s+)?(?:hôm\s*trước|hom\s*truoc)\b",
+        low,
+    )
+    if m_prev_day_ev:
+        return ExtractedDate(
+            kind="event_offset_days",
+            offset_days=-1,
+            raw_phrase=m_prev_day_ev.group(0).strip(),
+        )
 
     weeks_ahead = 0
     m_multi_wk = re.search(
@@ -859,7 +906,7 @@ def _clean_location(raw_loc: str) -> str:
     if re.fullmatch(
         r"(?:\d{1,2}\s*(?::|h|g|giờ|rưỡi|r)\s*\d{0,2}\s*(?:sáng|trưa|chiều|tối|am|pm)?|"
         r"thứ\s*\w+|t[2-7]|chủ\s*nhật|cn|mai|ngày\s*mai|mốt|ngày\s*mốt|tuần\s*sau(?:\s*nữa)?|tuần\s*tới(?:\s*nữa)?|"
-        r"(?:(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi|ngày|ngay)\s+)?(?:hôm\s*sau|hom\s*sau)|"
+        r"(?:(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi|ngày|ngay)\s+)?(?:hôm\s*sau|hom\s*sau|hôm\s*trước|hom\s*truoc)|"
         r"(?:\d|hai|ba|bốn)\s*(?:tuần|tuan)\s*(?:nữa|nua)|"
         r"đầu\s*tuần\s*(?:sau|tới)|cuối\s*tuần(?:\s*này|\s*sau)?|"
         r"(?:đầu|giữa|cuối|dau|giua|cuoi)\s*(?:tháng|thang)(?:\s*này|\s*nay|\s*sau|\s*tới|\s*toi)?|"
