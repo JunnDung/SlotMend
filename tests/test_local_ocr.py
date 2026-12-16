@@ -541,3 +541,19 @@ def test_ocr_repairs_v20_lh30p_trvc_tiep_and_truncated_di() -> None:
     assert "trực tiếp ở Phong 301" in cleaned
     assert "08:50 Di" not in cleaned
 
+
+def test_ocr_repairs_v21_lii_lai_sdm_len_and_ddi_len() -> None:
+    from slotmend.ocr.vision_ocr import _merge_wrapped_chat_lines
+
+    noisy = [
+        "09:41 5G 98%",
+        "Nhóm Giao Diện",
+        "Nam: Hop ra soat giao diện lii lai 1 ngay luc 15h nhé.",
+        "Huy: An toi nhóm san pham day sdm lén 1 ngay va đổi sang Quan Bếp Xanh nha.",
+        "Nam: Hop ra soat giao diện ddi lén sdm hdn may ngay nhé.",
+    ]
+    cleaned = _merge_wrapped_chat_lines(noisy)
+    assert "lùi lại 1 ngay" in cleaned
+    assert "sớm lên 1 ngay" in cleaned
+    assert "dời lên sớm hơn may ngay" in cleaned
+

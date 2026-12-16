@@ -472,6 +472,11 @@ _OCR_GLITCH_REPLACEMENTS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\b[lI]h(\d{1,2}p?)\b"), r"1h\1"),
     (re.compile(r"\btrvc\s+ti[eéế]p\b", re.IGNORECASE), "trực tiếp"),
     (re.compile(r"\b(trực\s+tiếp)\s+d\s+(?=Ph[oò]ng\b|Qu[aá]n\b)", re.IGNORECASE), r"\1 ở "),
+    (re.compile(r"\bl[il1]{2}\s+l[ae][ij]\b", re.IGNORECASE), "lùi lại"),
+    (re.compile(r"\bsdm(?=\s+(?:l[eéê]n|h[oơd]n|\d))", re.IGNORECASE), "sớm"),
+    (re.compile(r"\blén(?=\s+(?:\d|s[oớ]m|sdm))", re.IGNORECASE), "lên"),
+    (re.compile(r"\b(sớm)\s+hdn\b", re.IGNORECASE), r"\1 hơn"),
+    (re.compile(r"\bddi\s+l[eéê]n\b", re.IGNORECASE), "dời lên"),
 ]
 
 
