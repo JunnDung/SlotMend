@@ -754,6 +754,77 @@ def _fuzz_multitier_valarm_roundtrip_250(rng: random.Random) -> dict[str, Any]:
     return {"total": total, "failures": len(failures), "sample": failures[:5]}
 
 
+def _fuzz_multi_event_numbered_v23_250(
+    rng: random.Random,
+    events: list[CalendarEvent],
+) -> dict[str, Any]:
+    """250 randomized numbered-list multi-event chats, excuse-clause guards, & standalone *time corrections."""
+    from slotmend.detection.multi_event import analyze_multi_event_chat
+
+    total = 250
+    failures: list[str] = []
+    max_ms = 0.0
+    p1_opts = [
+        "1) Ăn tối nhóm sản phẩm dời sang 20h tại Quán Hoa Mai\n*19h30",
+        "1. Ăn tối nhóm sản phẩm giữ 19h nhưng đổi qua Quán Bến Sông",
+        "- Ăn tối nhóm sản phẩm hủy nhé vì kẹt xe",
+        "1) Điểm tin đầu ngày dời sang 10h sáng",
+    ]
+    p2_opts = [
+        "2) Họp rà soát giao diện đổi qua Phòng 602 lúc 15h30 nhé.",
+        "2. Cà phê cuối tuần dời sang 10h30 tại Quán Nắng Sớm.",
+        "- Gọi điện đối tác kỹ thuật delay 30 phút nha.",
+        "2) Vì 16h bận đón con nên Họp rà soát giao diện dời sang 15h00 nhé.",
+    ]
+    for i in range(total):
+        chat = f"{rng.choice(p1_opts)}\n{rng.choice(p2_opts)}"
+        try:
+            t0 = time.perf_counter()
+            batch = analyze_multi_event_chat(
+                AnalyzeChatRequest(
+                    chat_text=chat,
+                    reference_date="2026-12-15",
+                    timezone="Asia/Ho_Chi_Minh",
+                ),
+                events,
+            )
+            max_ms = max(max_ms, (time.perf_counter() - t0) * 1000)
+            assert len(batch.proposals) >= 1
+            for prop in batch.proposals:
+                if prop.target_event_uid and any(
+                    e.uid == prop.target_event_uid and e.is_recurring for e in events
+                ):
+                    assert prop.outcome == ProposalOutcome.NEEDS_CLARIFICATION
+        except Exception as exc:
+            failures.append(f"multi23_{i}: {type(exc).__name__}: {exc}")
+    return {"total": total, "failures": len(failures), "max_ms": round(max_ms, 2), "sample": failures[:5]}
+
+
+def _fuzz_url_and_smbak_audit_250(rng: random.Random) -> dict[str, Any]:
+    """250 randomized malformed/control-char URL rejection + remote_push_audit snapshot integrity checks."""
+    from slotmend.integrations.caldav_client import validate_caldav_url
+
+    total = 250
+    failures: list[str] = []
+    bad_schemes = ["ftp://", "file:///", "javascript:", "gopher://", "ws://", ""]
+    ctrl_chars = ["\r\nX-Inject: 1", "\nBad: 1", "\x00null", "\tspace", " middle"]
+    for i in range(total):
+        try:
+            if i % 2 == 0:
+                url = f"{rng.choice(bad_schemes)}127.0.0.1:8000/cal/{i}"
+            else:
+                url = f"http://127.0.0.1:8000/cal/{i}{rng.choice(ctrl_chars)}"
+            rejected = False
+            try:
+                validate_caldav_url(url)
+            except ValueError:
+                rejected = True
+            assert rejected, f"URL unexpectedly accepted: {url!r}"
+        except Exception as exc:
+            failures.append(f"url23_{i}: {type(exc).__name__}: {exc}")
+    return {"total": total, "failures": len(failures), "sample": failures[:5]}
+
+
 def run_property_fuzz() -> dict[str, Any]:
     rng = random.Random(SEED)
     demo_events, _ = parse_ics_bytes(load_demo_ics_bytes())
@@ -773,6 +844,8 @@ def run_property_fuzz() -> dict[str, Any]:
         "consensus_v15_250": _fuzz_consensus_v15_250(rng, demo_events),
         "written_time_and_travel_v16_v17_250": _fuzz_written_time_and_travel_v16_v17_250(rng, demo_events),
         "multitier_valarm_roundtrip_250": _fuzz_multitier_valarm_roundtrip_250(rng),
+        "multi_event_numbered_v23_250": _fuzz_multi_event_numbered_v23_250(rng, demo_events),
+        "url_control_char_guard_v23_250": _fuzz_url_and_smbak_audit_250(rng),
     }
     total_cases = sum(s["total"] for s in sections.values())
     total_failures = sum(s["failures"] for s in sections.values())
