@@ -842,6 +842,88 @@ CASES: list[SyntheticOcrCase] = [
         theme="dark",
         shadow_vignette=True,
     ),
+    SyntheticOcrCase(
+        case_id="ocr_67_whatsapp_delay_2h15m_and_venue_low_jpeg",
+        header_title="Nhóm Đối Tác",
+        messages=[
+            ("Hùng", "Họp rà soát giao diện delay 2 tiếng 15 phút nha mọi người.", "11:10"),
+            ("Lan", "Ok chốt lùi 2 tiếng 15 phút.", "11:12"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-17T16:15"},
+        theme="whatsapp_light",
+        jpeg_quality=26,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_68_dark_blur_tilted_4field_date_time_venue_rem",
+        header_title="Nhóm Sản Phẩm",
+        messages=[
+            ("Minh", "Ăn tối nhóm sản phẩm chốt dời sang thứ Bảy 18h30 tại Quán Bếp Việt và nhắc trước 45 phút nhé.", "16:40"),
+            ("An", "Ok chốt thứ Bảy 18h30 tại Quán Bếp Việt.", "16:41"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={
+            "start_at": "2026-12-19T18:30",
+            "location": "Bếp Việt",
+            "relative_reminder_minutes": "45",
+        },
+        theme="dark",
+        blur_px=0.6,
+        rotate_deg=-3.2,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_69_viber_purple_2day_and_30m_multitier_q24",
+        header_title="Kỹ Thuật",
+        messages=[
+            ("Vy", "Gọi điện đối tác kỹ thuật giữ 20h nha, nhắc trước 2 ngày và 30 phút nhé.", "10:05"),
+            ("Huy", "Ok chốt nhắc trước 2 ngày và 30 phút.", "10:06"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={
+            "relative_reminder_minutes": "30",
+            "extra_relative_reminders_csv": "2880",
+        },
+        theme="viber_purple",
+        jpeg_quality=24,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_70_two_part_stitch_pronoun_buoi_do_context",
+        header_title="Nhóm Sản Phẩm",
+        messages=[
+            ("Minh", "Về Ăn tối nhóm sản phẩm thứ Sáu này nhé mọi người.", "17:00"),
+            ("Lan", "Buổi đó dời sang 19h30 được không anh?", "17:02"),
+            ("Huy", "Em thấy 19h30 ổn, đổi sang Quán Tre Việt đi.", "17:04"),
+            ("Minh", "Ok chốt 19h30 tại Quán Tre Việt nha.", "17:05"),
+        ],
+        screenshot_slices=((0, 3), (2, 4)),
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T19:30", "location": "Tre Việt"},
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_71_teams_partial_negation_keep_time_only_room_601",
+        header_title="Product Review",
+        date_divider="Unread messages",
+        bottom_input_bar=True,
+        messages=[
+            ("Quân", "Họp rà soát giao diện không đổi giờ nữa, chỉ đổi địa điểm qua Phòng 601 thôi nhé.", "14:15"),
+            ("Lan", "Ok chốt Phòng 601.", "14:16"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"location": "Phòng 601"},
+        theme="teams_light",
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_72_messenger_dark_sunday_19dec_mismatch_ask",
+        header_title="Nhóm Sản Phẩm",
+        reaction_pill="👍 2",
+        messages=[
+            ("Lan", "Ăn tối nhóm sản phẩm chốt dời sang Chủ Nhật ngày 19/12 lúc 19h nhé.", "18:10"),
+            ("Hùng", "Ok đã ghi nhận.", "18:11"),
+        ],
+        expected_outcome="NEEDS_CLARIFICATION",
+        expected_field_contains={},
+        theme="dark",
+    ),
 ]
 
 

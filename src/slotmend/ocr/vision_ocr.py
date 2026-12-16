@@ -292,7 +292,7 @@ _MOBILE_META_LINE_RE = re.compile(
     re.IGNORECASE,
 )
 _INLINE_READ_RECEIPT_RE = re.compile(
-    r"\s+(?:[0-9oOuU]{1,2}[:•.]?[0-9oOuU]{2,3}\s+)?(?:[·•]\s*)?(?:(?:đã|da|dä|đä|oa|oä|0a)\s+)?(?:xem|em|gem|yern|gửi|gui|nhận|nhan|seen|sent|delivered)\s*$|"
+    r"\s+(?:[0-9oOuU]{1,2}[:•.]?[0-9oOuU]{2,3}\s+)?(?:[·•]\s*)?(?:(?:đã|da|dä|đä|oa|oä|0a)\s*)?(?:xem|em|gem|yern|gửi|gui|nhận|nhan|seen|sent|delivered)\s*$|"
     r"\s+\d{2}\s+\d{2}\s+(?:DO|DA|OA|DX)\s*$|"
     r"\s+\d{1,2}\s*[.•:]{2,}[a-z]{1,4}\s*$|"
     r"\s*[·•]\s*(?:yern|xem|em|gem|[a-z]\.[·•][a-z]{1,4})?\s*$",
@@ -411,6 +411,11 @@ _OCR_GLITCH_REPLACEMENTS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"(?<!\d)(1[0-9]|2[0-3]|0?[6-9])b\b"), r"\1h"),
     (re.compile(r"\bch[oóố]t\s+luan\b", re.IGNORECASE), "chốt luôn"),
     (re.compile(r"\bmpi\s+ng[uư][dđ][il1]\b", re.IGNORECASE), "mọi người"),
+    (re.compile(r"\bth[il1]f\b(?=\s+(?:hai|ba|t[uư]|n[aă]m|s[aá]u|b[aả]y|[2-7])\b)", re.IGNORECASE), "thứ"),
+    (re.compile(r"\bl[il1]{2}\s+(?=\d)", re.IGNORECASE), "lùi "),
+    (re.compile(r"\bdl-rgc\b", re.IGNORECASE), "được"),
+    (re.compile(r"\b(đổi|doi|dời|giữ|giu)\s+gid\b", re.IGNORECASE), r"\1 giờ"),
+    (re.compile(r"\bnUa\b"), "nữa"),
     (re.compile(r"\bch6t\b", re.IGNORECASE), "chốt"),
     (re.compile(r"\bchdt\b", re.IGNORECASE), "chốt"),
     (re.compile(r"\bh6p\b", re.IGNORECASE), "họp"),
