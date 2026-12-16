@@ -763,8 +763,29 @@ def create_app(
                 detail=f"Không thể đọc lịch từ nhà cung cấp {req.provider} ({type(exc).__name__}).",
             ) from exc
 
-        import_res = store.import_events([item.event for item in pulled.items], pulled.issues)
+        protected_uids: set[str] = set()
+        clean_synced_uids: set[str] = set()
         for item in pulled.items:
+            existing_link = store.get_caldav_link(item.event.uid)
+            local_ev = store.get_event_by_uid(item.event.uid)
+            if existing_link is not None and local_ev is not None:
+                raw_old = existing_link.get("remote_snapshot")
+                old_snap: dict[str, SnapshotValue] = raw_old if isinstance(raw_old, dict) else {}
+                if compute_outbound_diff(local_ev, old_snap):
+                    # Preserve unpushed local edits AND original base_etag/base_snapshot so 412
+                    # optimistic locking and 3-way reconcile NEVER silently overwrite concurrent server edits.
+                    protected_uids.add(item.event.uid)
+                else:
+                    clean_synced_uids.add(item.event.uid)
+
+        import_res = store.import_events(
+            [item.event for item in pulled.items],
+            pulled.issues,
+            force_update_uids=clean_synced_uids,
+        )
+        for item in pulled.items:
+            if item.event.uid in protected_uids:
+                continue
             store.save_caldav_link(
                 event_uid=item.event.uid,
                 calendar_url=req.endpoint_url,
@@ -775,17 +796,24 @@ def create_app(
                 remote_snapshot=item.event.mutable_snapshot(),
             )
         logger.info(
-            "remote_pull provider=%s imported=%d linked=%d read_only=%s",
+            "remote_pull provider=%s imported=%d linked=%d protected=%d read_only=%s",
             req.provider,
             import_res.imported_count,
             len(pulled.items),
+            len(protected_uids),
             pulled.is_read_only_feed,
         )
+        msg = f"Đã tải {len(pulled.items)} sự kiện từ {req.provider} ở chế độ đọc trước."
+        if protected_uids:
+            msg += (
+                f" Đã giữ nguyên {len(protected_uids)} sự kiện có thay đổi cục bộ chưa đẩy "
+                "để bảo vệ kiểm tra xung đột 412/3 chiều."
+            )
         return CalDavPullResult(
             import_result=import_res,
             linked_count=len(pulled.items),
             read_only_feed=pulled.is_read_only_feed,
-            message=f"Đã tải {len(pulled.items)} sự kiện từ {req.provider} ở chế độ đọc trước.",
+            message=msg,
         )
 
     def _build_remote_preview_for_event(ev: CalendarEvent, link: dict[str, object]) -> RemotePushPreview:

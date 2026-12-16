@@ -274,10 +274,17 @@ class CalendarStore:
         with self._connect(write=False) as conn:
             return self._get_event_in_tx(conn, event_id)
 
+    def get_event_by_uid(self, uid: str) -> CalendarEvent | None:
+        with self._connect(write=False) as conn:
+            row = conn.execute("SELECT * FROM events WHERE uid = ?", (uid,)).fetchone()
+        return self._row_to_event(row) if row is not None else None
+
     def import_events(
         self,
         parsed_events: list[CalendarEvent],
         issues: list[ImportIssue],
+        *,
+        force_update_uids: set[str] | None = None,
     ) -> ImportResult:
         """Idempotently import parsed events by stable UID without clobbering local edits."""
         imported = 0
@@ -348,8 +355,10 @@ class CalendarStore:
                         and existing.relative_reminder_minutes == ev.relative_reminder_minutes
                         and existing.extra_relative_reminders == ev.extra_relative_reminders
                     )
-                    # Never silently overwrite local edits (version > 1) on re-import of source file
-                    if same_data or existing.version > 1:
+                    # Never silently overwrite local edits (version > 1) on re-import of source file,
+                    # unless caller explicitly verified zero unpushed local diff (clean synced fast-forward).
+                    allow_ff = bool(force_update_uids and ev.uid in force_update_uids)
+                    if same_data or (existing.version > 1 and not allow_ff):
                         unchanged += 1
                     else:
                         conn.execute(
