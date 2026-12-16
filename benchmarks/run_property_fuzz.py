@@ -536,6 +536,45 @@ def _fuzz_bilingual_v12_250(rng: random.Random, events: list[CalendarEvent]) -> 
     return {"total": total, "failures": len(failures), "max_ms": round(max_ms, 2), "sample": failures[:5]}
 
 
+def _fuzz_regional_social_v13_250(rng: random.Random, events: list[CalendarEvent]) -> dict[str, Any]:
+    """250 randomized Vietnamese regional dialect, spoken-time, slang-cancel & vague-time fuzz cases."""
+    verbs = ["dời qua", "chốt sang", "đổi qua", "trễ lại", "sớm lại", "dời xuống", "giữ y chang giờ cũ, đổi qua", "bể kèo rồi", "xù kèo", "tưởng bể kèo mà không nha, giữ nguyên"]
+    days = ["bữa mốt", "sáng mốt", "chiều mốt", "bữa kia", "thứ Sáu", "Chủ Nhật", ""]
+    times = ["7 rưỡi tối", "9 kém 15 sáng", "3 giờ rưỡi chiều", "11 giờ 45 trưa", "45p", "30 phút", "20p", "xế chiều", "tầm chiều", "7 rưỡi", ""]
+    addrs = ["Hẻm 42 Lê Lợi, Phường Bến Nghé", "Tầng 5 TTTM Vincom", "Sân Cầu Lông Phú Thọ", "Quán Gió Mới", ""]
+    rems = ["", "nhắc tui trước 45 phút", "nhắc trước 1 tiếng và trước 20 phút", "khỏi dời giờ nha"]
+    tails = ["giùm tui nha.", "nha mọi người.", "có khi nào bể kèo không ta?", "ok chốt!", ""]
+
+    failures: list[str] = []
+    max_ms = 0.0
+    total = 250
+    for i in range(total):
+        ev_name = rng.choice(["Ăn tối nhóm sản phẩm", "Họp rà soát giao diện", "Gọi điện đối tác kỹ thuật"])
+        chat = (
+            f"Vy: {ev_name} {rng.choice(verbs)} {rng.choice(days)} {rng.choice(times)} "
+            f"{('tại ' + addr) if (addr := rng.choice(addrs)) else ''} {rng.choice(rems)} {rng.choice(tails)}"
+        )
+        t0 = time.perf_counter()
+        try:
+            prop = analyze_chat_against_calendar(
+                AnalyzeChatRequest(chat_text=chat, reference_date="2026-12-15", timezone="Asia/Ho_Chi_Minh"),
+                events,
+            )
+            ms = (time.perf_counter() - t0) * 1000
+            max_ms = max(max_ms, ms)
+            assert prop.outcome in {
+                ProposalOutcome.PROPOSE_UPDATE,
+                ProposalOutcome.PROPOSE_CANCEL,
+                ProposalOutcome.NO_CHANGE,
+                ProposalOutcome.NEEDS_CLARIFICATION,
+            }
+            if prop.target_event_uid and any(e.uid == prop.target_event_uid and e.is_recurring for e in events):
+                assert prop.outcome == ProposalOutcome.NEEDS_CLARIFICATION
+        except Exception as exc:
+            failures.append(f"regional_{i}: {type(exc).__name__}: {exc}")
+    return {"total": total, "failures": len(failures), "max_ms": round(max_ms, 2), "sample": failures[:5]}
+
+
 def run_property_fuzz() -> dict[str, Any]:
     rng = random.Random(SEED)
     demo_events, _ = parse_ics_bytes(load_demo_ics_bytes())
@@ -550,6 +589,7 @@ def run_property_fuzz() -> dict[str, Any]:
         "itip_250": _fuzz_itip_250(rng, demo_events),
         "reconcile_3way_250": _fuzz_reconcile_3way_250(rng),
         "bilingual_v12_250": _fuzz_bilingual_v12_250(rng, demo_events),
+        "regional_social_v13_250": _fuzz_regional_social_v13_250(rng, demo_events),
     }
     total_cases = sum(s["total"] for s in sections.values())
     total_failures = sum(s["failures"] for s in sections.values())
