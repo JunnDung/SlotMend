@@ -1252,6 +1252,64 @@ def _audit_page(page: Page, base_url: str) -> list[A11yCheck]:
         )
     )
 
+    # Check 45: v18 chained shift (14h30 + 30m = 15:00) & 'đổi wa Toà nhà Hoà Bình' proposal meets WCAG AA in Dark & Light Mode
+    page.locator("#chat-textarea").fill(
+        "Nam: Họp rà soát giao diện chốt dời sang 14h30 và đổi wa Toà nhà Hoà Bình nhé.\n"
+        "Linh: Thôi lùi thêm 30 phút nữa đi cho chắc nha.\n"
+        "Nam: Ok chốt vậy nhé!"
+    )
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => document.getElementById('field-changes-list').textContent.includes('Toà nhà Hoà Bình')"
+    )
+    fc_45 = page.locator("#field-changes-list").text_content() or ""
+    c_45_dark = page.evaluate(CONTRAST_JS)
+    if page.evaluate("() => document.documentElement.dataset.theme") == "dark":
+        page.keyboard.press("Alt+d")
+    c_45_light = page.evaluate(CONTRAST_JS)
+    checks.append(
+        A11yCheck(
+            "a11y_45_v18_chained_shift_and_old_orthography_wcag_aa",
+            "15:00" in fc_45
+            and "Toà nhà Hoà Bình" in fc_45
+            and len(c_45_dark["issues"]) == 0
+            and len(c_45_light["issues"]) == 0,
+            f"has_1500={'15:00' in fc_45} dark={len(c_45_dark['issues'])} light={len(c_45_light['issues'])}",
+        )
+    )
+
+    # Check 46: Numbered 2-event batch tabs expose roving tabindex, aria-selected & >=36px touch targets
+    page.locator("#chat-textarea").fill(
+        "1) Ăn tối nhóm sản phẩm dời sang 20h tại Quán Hoa Mai\n"
+        "*19h30\n"
+        "2) Họp rà soát giao diện đổi qua Phòng 602 lúc 15h30 nhé."
+    )
+    page.locator("#btn-analyze").click()
+    page.locator("#batch-proposal-tabs button[role='tab']").nth(1).wait_for(state="visible")
+    tab_meta = page.evaluate(
+        """() => {
+            const tabs = Array.from(document.querySelectorAll('#batch-proposal-tabs button[role="tab"]'));
+            return tabs.map((t) => ({
+                selected: t.getAttribute('aria-selected'),
+                tabindex: t.getAttribute('tabindex'),
+                h: Math.round(t.getBoundingClientRect().height),
+                label: (t.textContent || '').trim(),
+            }));
+        }"""
+    )
+    checks.append(
+        A11yCheck(
+            "a11y_46_numbered_batch_tabs_roving_tabindex_and_touch_target",
+            len(tab_meta) == 2
+            and tab_meta[0]["selected"] == "true"
+            and tab_meta[0]["tabindex"] == "0"
+            and tab_meta[1]["selected"] == "false"
+            and tab_meta[1]["tabindex"] == "-1"
+            and all(t["h"] >= 36 and len(t["label"]) > 0 for t in tab_meta),
+            f"tabs={tab_meta}",
+        )
+    )
+
     return checks
 
 

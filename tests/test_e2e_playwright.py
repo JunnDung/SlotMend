@@ -1317,3 +1317,68 @@ def test_e2e_numbered_multi_event_and_star_time_correction_ui(
     )
     assert page_errors == []
     assert console_errors == []
+
+
+@pytest.mark.e2e
+def test_e2e_v18_chained_shift_duration_delta_and_old_orthography_ui(
+    page: Page, live_url: str
+) -> None:
+    """Real browser E2E #23: Chained time shift (14h30 + lùi 30p = 15:00) + 'đổi wa Toà nhà Hoà Bình' -> Apply -> Extend duration 30p -> Old orthography 'huỷ kèo' -> Undo."""
+    page_errors: list[str] = []
+    console_errors: list[str] = []
+    page.on("pageerror", lambda err: page_errors.append(str(err)))
+    page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+
+    page.goto(live_url, wait_until="networkidle")
+    page.locator("#btn-load-demo").click()
+    page.locator("#event-list .event-item").first.wait_for(state="visible")
+
+    # 1. Chained time shift + 'đổi wa' + old orthography 'Toà nhà Hoà Bình'
+    page.locator("#chat-textarea").fill(
+        "Nam: Họp rà soát giao diện chốt dời sang 14h30 và đổi wa Toà nhà Hoà Bình nhé.\n"
+        "Linh: Thôi lùi thêm 30 phút nữa đi cho chắc nha.\n"
+        "Nam: Ok chốt vậy nhé!"
+    )
+    page.locator("#ref-date-input").fill("2026-12-15")
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => document.getElementById('field-changes-list').textContent.includes('Toà nhà Hoà Bình')"
+    )
+    fc1 = page.locator("#field-changes-list").text_content() or ""
+    assert "15:00" in fc1 and "Toà nhà Hoà Bình" in fc1
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        "() => document.getElementById('event-list').textContent.includes('Toà nhà Hoà Bình')"
+    )
+
+    # 2. Duration extension ('kéo dài thêm 30 phút') + keep start_at on Ăn tối nhóm sản phẩm
+    page.locator("#chat-textarea").fill(
+        "Vy: Ăn tối nhóm sản phẩm giữ 19h nha, nhưng kéo dài thêm 30 phút nhé."
+    )
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => document.getElementById('field-changes-list').textContent.includes('21:30')"
+    )
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        "() => (document.getElementById('status-toast').textContent || '').includes('Đã lưu')"
+    )
+
+    # 3. Old orthography cancellation ('huỷ kèo') -> Apply -> Undo restores active status
+    page.locator("#chat-textarea").fill(
+        "Mai: Ăn tối nhóm sản phẩm huỷ kèo nha cả nhà, tuần này ai cũng bận."
+    )
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => document.getElementById('proposal-outcome-badge').textContent.includes('Đề xuất hủy lịch')"
+    )
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        "() => document.getElementById('event-list').textContent.includes('Đã hủy')"
+    )
+    page.locator("#btn-undo").click()
+    page.wait_for_function(
+        "() => !document.getElementById('event-list').textContent.includes('Đã hủy')"
+    )
+    assert page_errors == []
+    assert console_errors == []

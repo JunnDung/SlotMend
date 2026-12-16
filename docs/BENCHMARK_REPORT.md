@@ -1099,6 +1099,49 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
   - **Playwright Chrome E2E:** **`21/21 → 22/22 PASS`** (`0` lỗi console/page; thêm E2E #22 kiểm thử toàn luồng danh sách đánh số 2 cuộc hẹn + `*19h30` → duyệt thẻ tab → Hoàn tác LIFO).
   - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.05 MB`** (`668` file), khởi động lạnh trung vị **`1,174.9 ms`** (`1,160.2 ms` min), **`34/34 → 36/36` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm API tách danh sách đánh số + `*19h30` và chặn URL CRLF `400`), xác minh `SHA256SUMS.txt` 100% (`privacy_scan_clean: true`).
 
+## 96. Cải tiến hậu-1.0 #96 (`77aa9d8`) — Bộ đo tiếng Việt tự nhiên, viết tắt, chính tả cũ & đổi giờ dây chuyền `v18_casual_chains` (24 ca)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_benchmark --dataset benchmarks/dataset_v18_casual_chains.json --split all` và `pytest tests/test_v18_casual_chains.py`.
+- **Kết quả đo trước → sau (24 hội thoại — 6 họ kịch bản):**
+
+| Phương án | Chọn sai | Đổi sai trường | Hỏi đúng lúc | Giải quyết | Acc / Macro-F1 | Độ trễ TB |
+|---|---:|---:|---:|---:|---:|---:|
+| `rules_engine` Trước (`bcd01da`) | 0/24 | 6/19 | 4/4 | 14/20 | `0.917 / 0.798` | `0.78 ms` |
+| `last_message_baseline` | 3/24 | 2/19 | 4/4 | 18/20 | `0.917 / 0.934` | `1.45 ms` |
+| **`rules_engine` Sau #96 (`77aa9d8`, Mặc định)** | **`0/24`** | **`0/19`** | **`4/4 (100%)`** | **`20/20 (100%)`** | **`1.000 / 1.000`** | **`0.79 ms`** |
+
+- **Ghi nhận kỹ thuật:** Phát hiện & vá lỗi regex thật trong `LOCATION_PATTERNS` (từ `"piano"` chứa chuỗi con `"ano"` khớp nhầm `(?:ăn|an)\s*o\b` thành địa điểm!), bổ sung `đổi wa`, `toà`, `tuần này nghỉ` và chuỗi nhắc `với nửa tiếng`. Tổng **18 bộ NLP (`dev`..`v18`): `454/454 (100%, 0 hồi quy)`**. *(Lưu ý: `ollama` không chạy nền lúc đo nhánh #96 nên kết quả đối đầu `qwen3:1.7b` giữ mốc đã đo 12 tập `234/234` vs `60/234`.)*
+
+## 97. Cải tiến hậu-1.0 #97 (`a8a2610`) — OCR cục bộ mở rộng 84 ảnh chụp cực khó (`83/84 → 84/84`, kỷ lục mới `avg_cer=0.1371`)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_ocr_benchmark --engine winrt` và `pytest tests/test_local_ocr.py`.
+- **Kết quả đo trước → sau (100% offline trên Windows WinRT OCR):**
+
+| Chỉ số | Trước (`77aa9d8`) | Sau (`a8a2610`) |
+|---|---:|---:|
+| Khớp đề xuất đầu cuối (84 ảnh) / Tập 76 ảnh khó | `83/84` / `75/76` | **`84/84 (100%)` / `76/76 (100%)`** |
+| CER trung bình toàn tập / tập khó | `0.1415` / `0.1416` | **`0.1371` / `0.1374` (kỷ lục thấp nhất mới, phá mốc `0.14`)** |
+| Độ trễ trung bình / ảnh | `743.0 ms` | **`737.6 ms`** |
+
+## 98. Cải tiến hậu-1.0 #98 (`804611b`) — Ma trận tích hợp 3 nhà cung cấp mock `90/90` & True Partial-Field `PATCH` bảo toàn HTML Outlook
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_integrations_benchmark` và `pytest tests/test_calendar_providers.py`.
+- **Kết quả đo trước → sau (0 tài khoản thật):**
+
+| Chỉ số | Trước (`a8a2610`) | Sau (`804611b`) |
+|---|---:|---:|
+| Ma trận 3 nhà cung cấp mock (`CalDAV` + `Google` + `Microsoft Graph`) | `89/90` (trước khi vá partial PATCH) | **`90/90 (100%, 5,123.5 ms)`** |
+| Đẩy có chọn lọc `approved_fields=["location"]` lên Microsoft Graph | Ghi đè `body` HTML gốc thành text phẳng | **Chỉ gửi `location` trong `PATCH`, bảo toàn 100% HTML `<b>tài liệu</b>` & giữ kín `notes`** |
+
+## 99. Cải tiến hậu-1.0 #99 (Chốt Đợt 24) — WCAG `46/46`, Chrome E2E `23/23`, Fuzz `4,500/4,500` & `slotmend.exe` (`38/38` smoke, `20.05 MB`, `1.17s`) + `SHA256SUMS.txt`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_a11y_audit`, `python -m benchmarks.run_property_fuzz`, `pytest -m e2e`, `.\scripts\prepare-release.ps1 -RebuildWindowsPortable`, và `python -m benchmarks.run_packaging_smoke`.
+- **Kết quả đo cuối Đợt 24:**
+  - **WCAG 2.1 AA trình duyệt thật:** **`44/44 → 46/46 PASS`** (thêm tương phản Light/Dark cho đề xuất `v18` đổi giờ dây chuyền & roving `tabindex` + `>=36px` trên tab danh sách đánh số).
+  - **Playwright Chrome E2E:** **`22/22 → 23/23 PASS`** (`0` lỗi console/page; thêm E2E #23 kiểm thử đổi giờ dây chuyền `14h30 + 30p = 15:00`, `đổi wa Toà nhà Hoà Bình`, `kéo dài thêm 30 phút` & `huỷ kèo` + Hoàn tác).
+  - **Property-based & Fuzz đột biến (`seed=20261216`):** **`4,000/4,000 → 4,500/4,500 PASS (0 lỗi trong 6.48s)`** (thêm `250` ca `v18` & `250` ca bất biến chống rò rỉ trường không duyệt `approved_fields`).
+  - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.05 MB`** (`668` file), khởi động lạnh trung vị **`1,166.4 ms`** (`1,160.4 ms` min), **`36/36 → 38/38` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm API `v18` & xác minh `PATCH` từng phần bảo toàn HTML Outlook), xác minh `SHA256SUMS.txt` 100% (`privacy_scan_clean: true`).
+
 
 
 

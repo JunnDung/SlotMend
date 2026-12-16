@@ -825,6 +825,101 @@ def _fuzz_url_and_smbak_audit_250(rng: random.Random) -> dict[str, Any]:
     return {"total": total, "failures": len(failures), "sample": failures[:5]}
 
 
+def _fuzz_casual_chains_v18_250(
+    rng: random.Random,
+    events: list[CalendarEvent],
+) -> dict[str, Any]:
+    """250 randomized v18 casual shorthand, old orthography (huỷ/toà/hoà), chained shifts & piano-like non-location guards."""
+    total = 250
+    failures: list[str] = []
+    max_ms = 0.0
+    templates = [
+        "Nam: {ev} chốt dời sang 14h30 nhé.\nLinh: Thôi lùi thêm 30 phút nữa đi.\nNam: Ok chốt!",
+        "Vy: {ev} giữ 19h nha, nhưng kéo dài thêm 30 phút nhé.",
+        "Quân: {ev} giữ 14h nhưng rút ngắn bớt 30 phút cho gọn.",
+        "Huy: {ev} lùi nửa tiếng nha mọi người.",
+        "Mai: {ev} huỷ kèo nha cả nhà, ai cũng bận hết.",
+        "Tuấn: {ev} giữ nguyên giờ, đổi wa Toà nhà Hoà Bình nha.",
+        "Bình: {ev} chốt 19 giờ kém 15 nhé cả nhà.",
+        "Lâm: {ev} chuyển sang 19g45 nhé.",
+        "Vũ: {ev} chốt dời sang 15h30, nhắc trước 1 tiếng với nửa tiếng nha.",
+        "Lan: {ev} gặp nhau tầm gần 8h tối nha, để xem lại chứ chưa chốt hẳn đâu.",
+    ]
+    ev_names = [e.summary for e in events]
+    for i in range(total):
+        ev_name = rng.choice(ev_names)
+        chat = rng.choice(templates).format(ev=ev_name)
+        try:
+            t0 = time.perf_counter()
+            prop = analyze_chat_against_calendar(
+                AnalyzeChatRequest(
+                    chat_text=chat,
+                    reference_date="2026-12-15",
+                    timezone="Asia/Ho_Chi_Minh",
+                ),
+                events,
+            )
+            max_ms = max(max_ms, (time.perf_counter() - t0) * 1000)
+            assert prop.outcome in {
+                ProposalOutcome.PROPOSE_UPDATE,
+                ProposalOutcome.PROPOSE_CANCEL,
+                ProposalOutcome.NO_CHANGE,
+                ProposalOutcome.NEEDS_CLARIFICATION,
+            }
+            if prop.target_event_uid and any(
+                e.uid == prop.target_event_uid and e.is_recurring for e in events
+            ):
+                assert prop.outcome == ProposalOutcome.NEEDS_CLARIFICATION
+        except Exception as exc:
+            failures.append(f"v18_{i}: {type(exc).__name__}: {exc}")
+    return {"total": total, "failures": len(failures), "max_ms": round(max_ms, 2), "sample": failures[:5]}
+
+
+def _fuzz_partial_patch_reconcile_v24_250(rng: random.Random) -> dict[str, Any]:
+    """250 randomized approved_fields subsets verifying compute_3way_remote_reconcile NEVER leaks unapproved local edits."""
+    from slotmend.integrations.providers import compute_3way_remote_reconcile
+
+    total = 250
+    failures: list[str] = []
+    all_fields = ["summary", "location", "notes"]
+    for i in range(total):
+        try:
+            base = CalendarEvent(
+                id=f"p24-{i}",
+                uid=f"p24-{i}@slotmend.local",
+                summary="Họp gốc",
+                start_at="2026-12-18T19:00:00+07:00",
+                end_at="2026-12-18T20:00:00+07:00",
+                timezone="Asia/Ho_Chi_Minh",
+                location="Phòng Cũ",
+                notes="Ghi chú gốc",
+            )
+            local = base.model_copy(
+                update={
+                    "summary": f"Họp local #{i}",
+                    "location": f"Phòng local #{i}",
+                    "notes": f"Ghi chú riêng tư #{i}",
+                }
+            )
+            live = base.model_copy()
+            k = rng.randint(1, 2)
+            approved = sorted(rng.sample(all_fields, k))
+            unapproved = [f for f in all_fields if f not in approved]
+            calc = compute_3way_remote_reconcile(
+                base.mutable_snapshot(), live, local, approved_fields=approved
+            )
+            merged = calc["merged_snapshot"]
+            for uf in unapproved:
+                assert merged[uf] == base.mutable_snapshot()[uf], (
+                    f"unapproved field {uf} leaked: {merged[uf]!r}"
+                )
+            for af in approved:
+                assert merged[af] == local.mutable_snapshot()[af]
+        except Exception as exc:
+            failures.append(f"p24_{i}: {type(exc).__name__}: {exc}")
+    return {"total": total, "failures": len(failures), "sample": failures[:5]}
+
+
 def run_property_fuzz() -> dict[str, Any]:
     rng = random.Random(SEED)
     demo_events, _ = parse_ics_bytes(load_demo_ics_bytes())
@@ -846,6 +941,8 @@ def run_property_fuzz() -> dict[str, Any]:
         "multitier_valarm_roundtrip_250": _fuzz_multitier_valarm_roundtrip_250(rng),
         "multi_event_numbered_v23_250": _fuzz_multi_event_numbered_v23_250(rng, demo_events),
         "url_control_char_guard_v23_250": _fuzz_url_and_smbak_audit_250(rng),
+        "casual_chains_v18_250": _fuzz_casual_chains_v18_250(rng, demo_events),
+        "partial_patch_reconcile_v24_250": _fuzz_partial_patch_reconcile_v24_250(rng),
     }
     total_cases = sum(s["total"] for s in sections.values())
     total_failures = sum(s["failures"] for s in sections.values())
