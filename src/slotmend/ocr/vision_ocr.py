@@ -396,6 +396,21 @@ _OCR_GLITCH_REPLACEMENTS: list[tuple[re.Pattern[str], str]] = [
     ),
     (re.compile(r"(\d{1,2})\s+h\s*(\d{2})\b", re.IGNORECASE), r"\1h\2"),
     (re.compile(r"(\d{1,2})\s*gid\b", re.IGNORECASE), r"\1 giờ"),
+    (
+        re.compile(
+            r"\b(m[oộ]t|hai|ba|b[oố]n|t[uư]|n[aă]m|s[aá]u|b[aảẩ]y|t[aá]m|ch[ií]n|m[uư][oờ]i(?:\s+m[oộ]t|\s+hai)?)\s+gid\b",
+            re.IGNORECASE,
+        ),
+        r"\1 giờ",
+    ),
+    (re.compile(r"\bgiff\s+(?=\d{1,2}\s*(?:h|g|:))", re.IGNORECASE), "giữ "),
+    (
+        re.compile(r"\b(ph[uú]t|ti[eéế]ng|gi[oờ])\s+vdi\s+(?=\d{1,2}\s*(?:ph[uú]t|p\b))", re.IGNORECASE),
+        r"\1 với ",
+    ),
+    (re.compile(r"(?<!\d)(1[0-9]|2[0-3]|0?[6-9])b\b"), r"\1h"),
+    (re.compile(r"\bch[oóố]t\s+luan\b", re.IGNORECASE), "chốt luôn"),
+    (re.compile(r"\bmpi\s+ng[uư][dđ][il1]\b", re.IGNORECASE), "mọi người"),
     (re.compile(r"\bch6t\b", re.IGNORECASE), "chốt"),
     (re.compile(r"\bchdt\b", re.IGNORECASE), "chốt"),
     (re.compile(r"\bh6p\b", re.IGNORECASE), "họp"),

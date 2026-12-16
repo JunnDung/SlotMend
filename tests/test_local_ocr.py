@@ -435,3 +435,22 @@ def test_ocr_strips_inline_status_bar_and_repairs_blur_lecture_hall_glitches() -
     assert "SG 98%" not in cleaned
     assert "0902 gem" not in cleaned
     assert "Giang đường 2" in cleaned
+
+
+def test_ocr_repairs_written_time_gid_giff_voi_and_shorthand_glitches() -> None:
+    from slotmend.ocr.vision_ocr import _merge_wrapped_chat_lines
+
+    noisy = [
+        "09:41 5G 98%",
+        "Nhóm Sản Phẩm",
+        "Minh: An toi nhóm san pham chot đổi sang tam gid toi nhé mpi ngudi.",
+        "Thao: Hop ra soat giao dién giff 14h, nhac trước 45 phut vdi 15 phut nha.",
+        "An: Ok chot t6 16b, chot luan nha.",
+    ]
+    cleaned = _merge_wrapped_chat_lines(noisy)
+    assert "tam giờ toi" in cleaned
+    assert "mọi người" in cleaned
+    assert "giữ 14h" in cleaned
+    assert "45 phut với 15 phut" in cleaned
+    assert "t6 16h" in cleaned
+    assert "chốt luôn" in cleaned
