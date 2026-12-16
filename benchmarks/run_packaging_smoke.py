@@ -593,6 +593,66 @@ def _measure_single_launch(exe_path: Path, db_path: Path, run_smoke: bool) -> tu
                     g503_srv.shutdown()
                     g503_srv.server_close()
                 smoke_checks["sync_503_retry_after_and_scale_integrity_api"] = sync_503_ok
+
+                # Verify #88 multi-tier VALARM .ics export/roundtrip ('nhắc trước 2 ngày và 30 phút') inside frozen exe
+                r_rem88 = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": "Vy: Gọi điện đối tác kỹ thuật giữ 20h nha, nhắc trước 2 ngày và 30 phút nhé.",
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                valarm_rt_ok = False
+                if r_rem88.status_code == 200 and r_rem88.json().get("outcome") == "PROPOSE_UPDATE":
+                    ap88 = client.post(
+                        f"{base}/api/proposals/apply",
+                        json={"proposal_id": r_rem88.json()["proposal_id"]},
+                    )
+                    if ap88.status_code == 200 and ap88.json().get("status") == "APPLIED":
+                        exp88 = client.get(f"{base}/api/calendar/export-copy?fmt=ics")
+                        ics_body = exp88.json().get("content", "") if exp88.status_code == 200 else ""
+                        valarm_rt_ok = (
+                            "-PT30M" in ics_body
+                            and ("-P2D" in ics_body or "-PT2880M" in ics_body)
+                        )
+                smoke_checks["multitier_valarm_ics_roundtrip_api"] = valarm_rt_ok
+
+                # Verify #89 v17 partial negation ('không đổi giờ nữa, chỉ đổi qua Phòng 601') & travel delay inside frozen exe
+                r_v17a = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": "Quân: Họp rà soát giao diện không đổi giờ nữa, chỉ đổi địa điểm qua Phòng 601 thôi nhé.",
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                r_v17b = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": "Hùng: Họp rà soát giao diện delay 2 tiếng 15 phút nha mọi người.",
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                v17_ok = False
+                if r_v17a.status_code == 200 and r_v17b.status_code == 200:
+                    ch_a = {
+                        fc["field"]: str(fc["after"] or "")
+                        for fc in r_v17a.json().get("field_changes", [])
+                        if fc.get("kind") == "CHANGE"
+                    }
+                    ch_b = {
+                        fc["field"]: str(fc["after"] or "")
+                        for fc in r_v17b.json().get("field_changes", [])
+                        if fc.get("kind") == "CHANGE"
+                    }
+                    v17_ok = (
+                        ch_a.get("location") == "Phòng 601"
+                        and "start_at" not in ch_a
+                        and ch_b.get("start_at", "").startswith("2026-12-17T16:15")
+                    )
+                smoke_checks["v17_partial_negation_and_travel_delay_api"] = v17_ok
         return cold_ms, smoke_checks
     finally:
         proc.terminate()

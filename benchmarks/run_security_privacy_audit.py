@@ -335,6 +335,64 @@ def run_security_privacy_audit() -> dict[str, Any]:
                         f"leaked={leaked} log_lines={len(log_records)}",
                     )
                 )
+
+                # 21. Cross-origin Origin blocked with 403 on reminder mutation endpoints (snooze & dismiss)
+                evil_hdr = {"Origin": "https://evil-reminders.example.com"}
+                r_sn403 = client.post(
+                    "/api/reminders/snooze",
+                    headers=evil_hdr,
+                    json={"reminder_key": "k1", "minutes": 10},
+                )
+                r_dm403 = client.post(
+                    "/api/reminders/dismiss",
+                    headers=evil_hdr,
+                    json={"reminder_key": "k1"},
+                )
+                checks.append(
+                    SecurityCheck(
+                        "sec_21_csrf_blocks_reminder_snooze_and_dismiss_403",
+                        r_sn403.status_code == 403 and r_dm403.status_code == 403,
+                        f"snooze={r_sn403.status_code} dismiss={r_dm403.status_code}",
+                    )
+                )
+
+                # 22. /api/reminders/upcoming & /api/calendar/stats enforce Cache-Control: no-store
+                r_up_cc = client.get("/api/reminders/upcoming")
+                r_st_cc = client.get("/api/calendar/stats")
+                checks.append(
+                    SecurityCheck(
+                        "sec_22_reminders_and_stats_cache_control_no_store",
+                        "no-store" in r_up_cc.headers.get("cache-control", "").lower()
+                        and "no-store" in r_st_cc.headers.get("cache-control", "").lower(),
+                        f"up={r_up_cc.headers.get('cache-control')} stats={r_st_cc.headers.get('cache-control')}",
+                    )
+                )
+
+                # 23. 422 validation error on /api/backup/export never logs secret passphrase
+                bad_pass_secret = "NeverLog422Passphrase_7711!"
+                r_422 = client.post(
+                    "/api/backup/export",
+                    json={"passphrase": bad_pass_secret, "unexpected_extra_field": 123},
+                )
+                checks.append(
+                    SecurityCheck(
+                        "sec_23_422_validation_error_zero_passphrase_in_logs",
+                        r_422.status_code == 422 and bad_pass_secret not in "\n".join(log_records),
+                        f"status={r_422.status_code}",
+                    )
+                )
+
+                # 24. Sec-Fetch-Site: cross-site blocks /api/proposals/apply & /api/revisions/undo with 403
+                xs_hdr = {"Sec-Fetch-Site": "cross-site"}
+                r_ap403 = client.post("/api/proposals/apply", headers=xs_hdr, json={"proposal_id": "p1"})
+                r_un403 = client.post("/api/revisions/undo", headers=xs_hdr, json={})
+                checks.append(
+                    SecurityCheck(
+                        "sec_24_cross_site_fetch_blocks_apply_and_undo_403",
+                        r_ap403.status_code == 403 and r_un403.status_code == 403,
+                        f"apply={r_ap403.status_code} undo={r_un403.status_code}",
+                    )
+                )
     finally:
         root_logger.removeHandler(h)
         root_logger.setLevel(prev_level)
