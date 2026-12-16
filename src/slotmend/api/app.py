@@ -240,6 +240,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        chat_watcher.load_persisted_config()
         if reminder_worker is not None:
             reminder_worker.start()
         try:

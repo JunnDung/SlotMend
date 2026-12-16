@@ -886,10 +886,12 @@ class ChatWatcherConfig(BaseModel):
 
     enabled: bool = False
     watch_clipboard: bool = True
+    watch_clipboard_images: bool = True
     watch_file_path: str | None = None
     auto_create_new: bool = True
     auto_apply: bool = False
     auto_apply_cancel: bool = False
+    notify_on_auto_action: bool = False
     reference_date: str | None = None
     timezone: str = "Asia/Ho_Chi_Minh"
     poll_interval_seconds: float = Field(default=1.5, ge=0.5, le=30.0)
@@ -900,7 +902,7 @@ class ChatWatchActivityItem(BaseModel):
 
     activity_id: str
     detected_at: str
-    source: Literal["clipboard", "file", "image", "manual_stream"]
+    source: Literal["clipboard", "clipboard_image", "file", "image", "manual_stream"]
     preview: str
     outcome: str
     action_taken: Literal[
@@ -937,7 +939,7 @@ class ChatIngestRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     chat_text: str = Field(min_length=1)
-    source: Literal["clipboard", "file", "image", "manual_stream"] = "manual_stream"
+    source: Literal["clipboard", "clipboard_image", "file", "image", "manual_stream"] = "manual_stream"
     reference_date: str | None = None
     timezone: str | None = None
     engine_mode: Literal["rules", "ollama"] = "rules"

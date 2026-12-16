@@ -319,3 +319,85 @@ def test_watcher_api_endpoints_and_path_validation(tmp_path: Path) -> None:
         # Wipe clears watcher activity feed too
         assert client.delete("/api/calendar/wipe").status_code == 200
         assert client.get("/api/watcher/status").json()["recent_activities"] == []
+
+
+def test_watcher_persists_settings_in_sqlite_and_handles_clipboard_image_ocr_and_toast(
+    tmp_path: Path,
+) -> None:
+    db_path = tmp_path / "persist_watcher.db"
+    img_box: list[bytes | None] = [b"OLD_SCREENSHOT_BYTES"]
+    toasts: list[tuple[str, str]] = []
+
+    store1 = CalendarStore(db_path)
+    try:
+        assert store1.schema_version == 9
+        w1 = LocalChatWatcher(
+            store1,
+            clipboard_reader=lambda: None,
+            clipboard_image_reader=lambda: img_box[0],
+            ocr_extractor=lambda raw: (
+                "Lan: Thứ Sáu này 16h họp thiết kế sản phẩm tại Phòng 402 và nhắc trước 20 phút nhé."
+                if raw == b"NEW_ZALO_SCREENSHOT"
+                else None
+            ),
+            notifier=lambda title, body: (toasts.append((title, body)) or True),
+        )
+        try:
+            w1.configure(
+                ChatWatcherConfig(
+                    enabled=True,
+                    watch_clipboard=False,
+                    watch_clipboard_images=True,
+                    auto_create_new=True,
+                    auto_apply=True,
+                    notify_on_auto_action=True,
+                    reference_date="2026-12-15",
+                    timezone="Asia/Ho_Chi_Minh",
+                    poll_interval_seconds=10.0,
+                )
+            )
+            # Baseline screenshot must NOT trigger on initial poll
+            assert w1.poll_once() == []
+
+            # Simulate Win+Shift+S screenshot of a chat -> local OCR -> Auto-Pilot creates event + fires Toast!
+            img_box[0] = b"NEW_ZALO_SCREENSHOT"
+            acts = w1.poll_once()
+            assert len(acts) == 1
+            assert acts[0].source == "clipboard_image"
+            assert acts[0].action_taken == "AUTO_CREATED"
+            assert len(store1.list_events()) == 1
+            assert store1.list_events()[0].location == "Phòng 402"
+            assert len(toasts) == 1 and "tạo lịch mới" in toasts[0][0].lower()
+
+            # Same screenshot bytes in clipboard must NOT re-trigger (SHA-256 dedup)
+            assert w1.poll_once() == []
+        finally:
+            w1.stop()
+    finally:
+        store1.close()
+
+    # Re-open fresh CalendarStore & LocalChatWatcher -> persisted config is restored automatically!
+    store2 = CalendarStore(db_path)
+    try:
+        w2 = LocalChatWatcher(store2, clipboard_reader=lambda: None, clipboard_image_reader=lambda: None)
+        try:
+            st = w2.load_persisted_config()
+            assert st.running is True
+            assert st.config.watch_clipboard_images is True
+            assert st.config.auto_apply is True
+            assert st.config.notify_on_auto_action is True
+            assert st.config.reference_date == "2026-12-15"
+        finally:
+            w2.stop()
+
+        # Verify .smbak backup/restore preserves persisted app_settings cleanly
+        snap = store2.export_state_snapshot()
+        assert len(snap["app_settings"]) >= 1
+        store2.wipe_all()
+        assert store2.get_setting("watcher_config") is None
+        store2.restore_state_snapshot(snap)
+        restored = store2.get_setting("watcher_config")
+        assert restored is not None and restored.get("auto_apply") is True
+    finally:
+        store2.close()
+
