@@ -11,10 +11,11 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from slotmend import __version__
@@ -157,6 +158,45 @@ def _default_db_path() -> Path:
     return DEFAULT_DB_PATH
 
 
+_ALLOWED_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "testserver"})
+_MUTATING_HTTP_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+_LOCAL_CSP_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob:; "
+    "connect-src 'self'; "
+    "font-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "frame-ancestors 'none'; "
+    "form-action 'self'"
+)
+
+
+def _extract_host_only(host_header: str) -> str:
+    raw = host_header.strip().lower()
+    if not raw:
+        return ""
+    if raw.startswith("["):
+        end_bracket = raw.find("]")
+        if end_bracket != -1:
+            return raw[1:end_bracket]
+        return raw
+    return raw.split(":", 1)[0]
+
+
+def _apply_security_headers(response: Response, path: str) -> Response:
+    response.headers.setdefault("Content-Security-Policy", _LOCAL_CSP_POLICY)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if path.startswith("/api/"):
+        response.headers.setdefault("Cache-Control", "no-store")
+    return response
+
+
 def create_app(
     db_path: str | Path | None = None,
     *,
@@ -209,9 +249,58 @@ def create_app(
 
     @app.middleware("http")
     async def privacy_safe_logging(request: Request, call_next: object) -> Response:
-        """Log only method, route path, status code, and latency — never chat, names, locations, or paths."""
+        """Enforce localhost-only Host/Origin/Sec-Fetch-Site guards, security headers & privacy-safe logging."""
         start = time.perf_counter()
+        host_hdr = request.headers.get("host", "")
+        if host_hdr and _extract_host_only(host_hdr) not in _ALLOWED_LOCAL_HOSTS:
+            resp_403 = JSONResponse(
+                status_code=403,
+                content={
+                    "detail": (
+                        "Từ chối truy cập: SlotMend chỉ chấp nhận kết nối cục bộ "
+                        "(127.0.0.1 / localhost) để chống DNS rebinding."
+                    )
+                },
+            )
+            _apply_security_headers(resp_403, request.url.path)
+            logger.info("http_blocked reason=non_local_host path=%s status=403", request.url.path)
+            return resp_403
+
+        origin_hdr = request.headers.get("origin")
+        if origin_hdr is not None:
+            parsed_origin = urlparse(origin_hdr.strip())
+            orig_host = (parsed_origin.hostname or "").lower()
+            if orig_host not in _ALLOWED_LOCAL_HOSTS:
+                resp_origin = JSONResponse(
+                    status_code=403,
+                    content={
+                        "detail": (
+                            "Từ chối yêu cầu liên nguồn (cross-origin) tới SlotMend localhost "
+                            "để bảo vệ dữ liệu lịch cục bộ."
+                        )
+                    },
+                )
+                _apply_security_headers(resp_origin, request.url.path)
+                logger.info("http_blocked reason=cross_origin path=%s status=403", request.url.path)
+                return resp_origin
+
+        if request.method.upper() in _MUTATING_HTTP_METHODS:
+            sfs = request.headers.get("sec-fetch-site", "").strip().lower()
+            if sfs == "cross-site":
+                resp_sfs = JSONResponse(
+                    status_code=403,
+                    content={
+                        "detail": (
+                            "Từ chối yêu cầu ghi liên trang (cross-site) tới SlotMend localhost."
+                        )
+                    },
+                )
+                _apply_security_headers(resp_sfs, request.url.path)
+                logger.info("http_blocked reason=cross_site_fetch path=%s status=403", request.url.path)
+                return resp_sfs
+
         response: Response = await call_next(request)  # type: ignore[operator]
+        _apply_security_headers(response, request.url.path)
         elapsed_ms = round((time.perf_counter() - start) * 1000, 1)
         logger.info(
             "http_request method=%s path=%s status=%d latency_ms=%.1f",
