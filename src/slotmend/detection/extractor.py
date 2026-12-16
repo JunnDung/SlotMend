@@ -501,12 +501,16 @@ _VN_HOUR_BEFORE_UNIT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
 def _normalize_vietnamese_time_words(text: str) -> str:
     """Convert Vietnamese written-word numbers in time/duration contexts to digits without altering quotes or weekdays."""
     out = text
-    for rx, digit in _VN_HOUR_BEFORE_UNIT_PATTERNS:
-        out = rx.sub(digit, out)
-    for rx, digit in _VN_MIN_BEFORE_UNIT_PATTERNS:
-        out = rx.sub(digit, out)
-    for rx, digit in _VN_MIN_AFTER_HOUR_PATTERNS:
-        out = rx.sub(digit, out)
+    low = text.lower()
+    if any(k in low for k in ("giờ", "gio", "rưỡi", "ruoi", "tiếng", "tieng", "ngày", "ngay")):
+        for rx, digit in _VN_HOUR_BEFORE_UNIT_PATTERNS:
+            out = rx.sub(digit, out)
+    if "phút" in low or "phut" in low:
+        for rx, digit in _VN_MIN_BEFORE_UNIT_PATTERNS:
+            out = rx.sub(digit, out)
+    if any(k in low for k in ("giờ", "gio", "kém", "kem")):
+        for rx, digit in _VN_MIN_AFTER_HOUR_PATTERNS:
+            out = rx.sub(digit, out)
     return out
 
 
