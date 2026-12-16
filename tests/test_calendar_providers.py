@@ -202,11 +202,11 @@ def test_google_calendar_adapter_read_first_preview_and_etag_guarded_push(
 
 
 def test_microsoft_graph_and_unified_three_provider_benchmark() -> None:
-    """Verify CalDAV, Google Calendar, and Microsoft Graph pass all 96/96 safety, CalDAV lossless selective patching, dry-run, accept_remote+undo, REMOTE_DELETED 404, write-confirm, token_file zero-leak & double-rollback idempotency invariants."""
+    """Verify CalDAV, Google Calendar, and Microsoft Graph pass all 102/102 safety, selective rollback, CalDAV lossless selective patching, dry-run, accept_remote+undo, REMOTE_DELETED 404, write-confirm, token_file zero-leak & double-rollback idempotency invariants."""
     from benchmarks.run_integrations_benchmark import run_benchmark
 
     summary = run_benchmark()
-    assert summary["passed"] == summary["total"] == 96, summary
+    assert summary["passed"] == summary["total"] == 102, summary
 
 
 def test_microsoft_graph_malformed_and_html_edge_cases() -> None:

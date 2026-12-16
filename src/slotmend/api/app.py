@@ -1037,6 +1037,11 @@ def create_app(
                 "status": EventStatus(str(rec.before_snapshot.get("status") or ev.status.value)),
             }
         )
+        rollback_fields = [
+            k
+            for k in ("summary", "start_at", "end_at", "location", "notes", "status")
+            if rec.before_snapshot.get(k) != rec.after_snapshot.get(k)
+        ]
         out = push_remote_event(
             provider=rec.provider,
             event=reverted_ev,
@@ -1048,6 +1053,7 @@ def create_app(
             password=password,
             bearer_token=bearer_token,
             allow_insecure_http=allow_insecure_http,
+            approved_fields=rollback_fields or None,
         )
         if out.status == "APPLIED" and out.new_etag is not None:
             store.mark_remote_push_rolled_back(rec.push_id, rec.event_id, rec.before_snapshot)
