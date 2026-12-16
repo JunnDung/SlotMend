@@ -1382,3 +1382,67 @@ def test_e2e_v18_chained_shift_duration_delta_and_old_orthography_ui(
     )
     assert page_errors == []
     assert console_errors == []
+
+
+@pytest.mark.e2e
+def test_e2e_v19_uncancel_cross_week_and_vague_guard_ui(
+    page: Page, live_url: str
+) -> None:
+    """Real browser E2E #24: Un-cancel reversal ('hủy đi' -> 'khoan, đừng hủy, dời sang 16h') -> Apply -> Undo,
+    multi-week cross-year ('thứ Năm tuần sau nữa lúc 15h' -> 31/12/2026) -> Apply -> Undo, and vague 'đầu giờ chiều' safety ask."""
+    page_errors: list[str] = []
+    console_errors: list[str] = []
+    page.on("pageerror", lambda err: page_errors.append(str(err)))
+    page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+
+    page.goto(live_url, wait_until="networkidle")
+    page.locator("#btn-load-demo").click()
+    page.locator("#event-list .event-item").first.wait_for(state="visible")
+    page.locator("#ref-date-input").fill("2026-12-15")
+
+    # 1. Un-cancel + reschedule ('khoan, đừng hủy, dời sang 16h nhé') -> PROPOSE_UPDATE (NOT cancel) -> Apply -> Undo
+    page.locator("#chat-textarea").fill(
+        "Nam: Hủy buổi họp rà soát giao diện thứ Năm đi nhé\n"
+        "Lan: Khoan, đừng hủy, dời sang 16h nhé"
+    )
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => (document.getElementById('field-changes-list').textContent || '').includes('16:00')"
+    )
+    badge_1 = (page.locator("#proposal-outcome-badge").text_content() or "").lower()
+    assert "cập nhật" in badge_1 and "hủy" not in badge_1
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        "() => (document.getElementById('event-list').textContent || '').includes('16:00')"
+    )
+    page.locator("#btn-undo").click()
+    page.wait_for_function(
+        "() => !(document.getElementById('event-list').textContent || '').includes('16:00')"
+    )
+
+    # 2. Multi-week ('thứ Năm tuần sau nữa lúc 15h') -> 31/12/2026 15:00 -> Apply -> Undo
+    page.locator("#chat-textarea").fill(
+        "Minh: Họp rà soát giao diện đổi sang thứ Năm tuần sau nữa lúc 15h nhé."
+    )
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => (document.getElementById('field-changes-list').textContent || '').includes('31/12/2026')"
+    )
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        "() => (document.getElementById('event-list').textContent || '').includes('31/12/2026')"
+    )
+    page.locator("#btn-undo").click()
+    page.wait_for_function(
+        "() => !(document.getElementById('event-list').textContent || '').includes('31/12/2026')"
+    )
+
+    # 3. Vague mid-day window ('đầu giờ chiều thứ Năm') -> NEEDS_CLARIFICATION + Apply disabled
+    page.locator("#chat-textarea").fill(
+        "Lan: Họp rà soát giao diện dời sang đầu giờ chiều thứ Năm nhé."
+    )
+    page.locator("#btn-analyze").click()
+    page.locator("#proposal-clarification").wait_for(state="visible")
+    assert not page.locator("#btn-apply").is_visible()
+    assert page_errors == []
+    assert console_errors == []
