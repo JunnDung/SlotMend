@@ -68,6 +68,7 @@ VAGUE_TIME_OR_DATE_RE = re.compile(
     r"sáng\s*sớm|sang\s*som|"
     r"(?:(?:tuần|tuan)\s*(?:sau|tới|toi)\s*)?(?:rảnh|ranh)\s*(?:hôm|hom|ngày|ngay|lúc|luc|giờ|gio)\s*(?:nào|nao)|"
     r"(?:hôm|hom|ngày|ngay|lúc|luc|giờ|gio)\s*(?:nào|nao)\s*(?:rảnh|ranh)|"
+    r"(?:(?:sớm|som|lùi|lui|trễ|tre|dời|doi|đẩy|day)\s*(?:(?:lên|len|hơn|hon|lại|lai|thêm|them)\s*)?)?(?:mấy|may|vài|vai)\s*(?:ngày|ngay|hôm|hom)|"
     r"(?:dời|đổi|chuyển|doi|chuyen)\s*(?:sang|qua)\s*(?:tuần\s*(?:sau|tới)\s*nữa|tuan\s*(?:sau|toi)\s*nua|(?:\d|hai|ba)\s*(?:tuần|tuan)\s*(?:nữa|nua)|tuần\s*sau|tuan\s*sau|tuần\s*tới|tuan\s*toi)(?=\s*(?:nhé|nha|đi|[,.;!?]|$)))\b",
     re.IGNORECASE,
 )
@@ -111,7 +112,10 @@ BACKGROUND_TIME_CONTEXT_RE = re.compile(
 
 DURATION_RE = re.compile(
     r"(?:kéo\s*dài\s*(?:thành|lên)|keo\s*dai\s*(?:thanh|len)|"
+    r"tăng\s*(?:thời\s*lượng\s*)?(?:lên|thành)|tang\s*(?:thoi\s*luong\s*)?(?:len|thanh)|"
     r"rút\s*ngắn\s*(?:còn)|rut\s*ngan\s*(?:con)|"
+    r"cắt\s*ngắn\s*(?:xuống|còn)|cat\s*ngan\s*(?:xuong|con)|"
+    r"họp\s*(?:gọn|ngắn\s*lại)\s*(?:trong|còn)|hop\s*(?:gon|ngan\s*lai)\s*(?:trong|con)|"
     r"thời\s*lượng|thoi\s*luong|họp\s*(?:trong\s*)?|hop\s*(?:trong\s*)?)\s*"
     r"(?:(n[uử]a)\s*(ti[eếé]ng|gi[oờ])|"
     r"(\d{1,2})\s*(?:ti[eếé]ng|gi[oờ])\s*(r[uư][oỡ]i)|"
@@ -659,6 +663,39 @@ def _parse_times_in_text(text: str) -> list[tuple[int, int, bool, str, int]]:
     return results
 
 
+def _parse_event_day_delta(low_text: str) -> ExtractedDate | None:
+    """Detect event-relative day deltas like 'lùi lại 1 ngày', 'đẩy sớm lên 1 ngày', 'đổi sớm hơn 1 ngày'."""
+    cleaned = REMINDER_RE.sub(" ", low_text)
+    m_ev_early = re.search(
+        r"\b(?:đẩy\s*(?:lên\s*)?sớm|day\s*(?:len\s*)?som|dời\s*(?:lên\s*)?sớm|doi\s*(?:len\s*)?som|"
+        r"đổi\s*sớm|doi\s*som|dịch\s*sớm|dich\s*som|sớm|som)\s*"
+        r"(?:(?:lên|len|hơn|hon|trước|truoc)\s*)?(\d{1,2})\s*(?:ngày|ngay)\b",
+        cleaned,
+    )
+    if m_ev_early:
+        d_shift = int(m_ev_early.group(1))
+        if 1 <= d_shift <= 30:
+            return ExtractedDate(
+                kind="event_offset_days",
+                offset_days=-d_shift,
+                raw_phrase=m_ev_early.group(0).strip(),
+            )
+    m_ev_delay = re.search(
+        r"\b(?:lùi|lui|dời\s*lùi|doi\s*lui|trễ|tre|muộn|muon)\s*"
+        r"(?:(?:lại|lai|thêm|them|sau)\s*)?(\d{1,2})\s*(?:ngày|ngay)\b",
+        cleaned,
+    )
+    if m_ev_delay:
+        d_shift = int(m_ev_delay.group(1))
+        if 1 <= d_shift <= 30:
+            return ExtractedDate(
+                kind="event_offset_days",
+                offset_days=d_shift,
+                raw_phrase=m_ev_delay.group(0).strip(),
+            )
+    return None
+
+
 def _parse_date_in_segment(text: str) -> ExtractedDate | None:
     stripped = text.strip()
     if VENUE_PREFIX_RE.match(stripped):
@@ -754,6 +791,20 @@ def _parse_date_in_segment(text: str) -> ExtractedDate | None:
     if re.search(r"\b(?:hôm\s*nay|hom\s*nay|hnay|today|(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi)\s*nay)\b", low):
         return ExtractedDate(kind="relative_days", offset_days=0, raw_phrase="hôm nay")
 
+    ev_delta = _parse_event_day_delta(low)
+    if ev_delta is not None:
+        return ev_delta
+    m_next_day_ev = re.search(
+        r"\b(?:(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi|ngày|ngay)\s+)?(?:hôm\s*sau|hom\s*sau)\b",
+        low,
+    )
+    if m_next_day_ev:
+        return ExtractedDate(
+            kind="event_offset_days",
+            offset_days=1,
+            raw_phrase=m_next_day_ev.group(0).strip(),
+        )
+
     weeks_ahead = 0
     m_multi_wk = re.search(
         r"\b(?:tu[aầ]n\s*(?:sau|t[oớ]i)\s*n[uữ]a|tu[aầ]n\s*kia|"
@@ -808,6 +859,7 @@ def _clean_location(raw_loc: str) -> str:
     if re.fullmatch(
         r"(?:\d{1,2}\s*(?::|h|g|giờ|rưỡi|r)\s*\d{0,2}\s*(?:sáng|trưa|chiều|tối|am|pm)?|"
         r"thứ\s*\w+|t[2-7]|chủ\s*nhật|cn|mai|ngày\s*mai|mốt|ngày\s*mốt|tuần\s*sau(?:\s*nữa)?|tuần\s*tới(?:\s*nữa)?|"
+        r"(?:(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi|ngày|ngay)\s+)?(?:hôm\s*sau|hom\s*sau)|"
         r"(?:\d|hai|ba|bốn)\s*(?:tuần|tuan)\s*(?:nữa|nua)|"
         r"đầu\s*tuần\s*(?:sau|tới)|cuối\s*tuần(?:\s*này|\s*sau)?|"
         r"(?:đầu|giữa|cuối|dau|giua|cuoi)\s*(?:tháng|thang)(?:\s*này|\s*nay|\s*sau|\s*tới|\s*toi)?|"
@@ -1386,11 +1438,12 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
                     turn_added_tentative.append("time")
 
         # 6. Date changes (scan all shifts in turn and prefer the LAST valid target date, e.g. "định dời thứ Bảy, chốt về Chủ Nhật")
-        last_date_shift: ExtractedDate | None = None
-        for m_ds in DATE_SHIFT_TRIGGER_RE.finditer(text):
-            cand_ed = _parse_date_in_segment(m_ds.group(1))
-            if cand_ed is not None:
-                last_date_shift = cand_ed
+        last_date_shift: ExtractedDate | None = _parse_event_day_delta(text.lower())
+        if last_date_shift is None:
+            for m_ds in DATE_SHIFT_TRIGGER_RE.finditer(text):
+                cand_ed = _parse_date_in_segment(m_ds.group(1))
+                if cand_ed is not None:
+                    last_date_shift = cand_ed
         if last_date_shift is not None:
             last_date_shift.confirmed = confirmed
             last_date_shift.evidence = ev
@@ -1859,6 +1912,40 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
                     extraction.conflict_evidence = [
                         ChatEvidence(turn_index=turn.turn_index, speaker=turn.speaker, quote=turn.raw_line)
                     ]
+                break
+
+    # Guard against invalid out-of-range clock values ("25h30", "15h80", "24:45") that would otherwise silently fall back to NO_CHANGE
+    if (
+        extraction.conflict_question is None
+        and extraction.cancel_intent is None
+        and extraction.time_intent is None
+        and not extraction.explicit_no_change
+    ):
+        for turn in reversed(turns):
+            masked_inv = EXPLICIT_DATE_RE.sub(" ", turn.text)
+            masked_inv = REMINDER_RE.sub(" ", masked_inv)
+            masked_inv = DURATION_RE.sub(" ", masked_inv)
+            for m_inv in re.finditer(
+                r"(?<!\d)(\d{1,2})\s*(?::|h|giờ|gio)\s*(\d{2})(?!\d)|(?<!\d)(2[4-9]|[3-9]\d)\s*(?:h|giờ|gio)\b",
+                masked_inv,
+                re.IGNORECASE,
+            ):
+                before_inv = masked_inv[max(0, m_inv.start() - 14) : m_inv.start()].lower()
+                if re.search(r"\b(?:sau|trong|trước|truoc|hơn|hon|mỗi|moi|vòng|vong|suốt|suot)\s*$", before_inv):
+                    continue
+                h_val = int(m_inv.group(1) or m_inv.group(3))
+                m_val = int(m_inv.group(2)) if m_inv.group(2) is not None else 0
+                if h_val > 23 or m_val > 59:
+                    bad_tok = m_inv.group(0).strip()
+                    extraction.conflict_question = (
+                        f"Mốc giờ '{bad_tok}' không hợp lệ (giờ phải từ 0–23 và phút từ 0–59). "
+                        "Bạn muốn xác nhận khung giờ chính xác nào?"
+                    )
+                    extraction.conflict_evidence = [
+                        ChatEvidence(turn_index=turn.turn_index, speaker=turn.speaker, quote=turn.raw_line)
+                    ]
+                    break
+            if extraction.conflict_question is not None:
                 break
 
     return extraction
