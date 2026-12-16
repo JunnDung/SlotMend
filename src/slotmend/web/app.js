@@ -55,6 +55,7 @@ const ACTIVITY_ACTION_META = {
 
 const WATCHER_SOURCE_LABELS = {
   clipboard: "Clipboard",
+  clipboard_image: "Ảnh Clipboard (OCR)",
   file: "Tệp chat",
   image: "Ảnh OCR",
   manual_stream: "Khung chat",
@@ -2041,7 +2042,13 @@ function wireEvents() {
     await pushWatcherConfig(nextEnabled);
   });
 
-  for (const id of ["toggle-allow-create", "toggle-auto-apply", "toggle-watch-clipboard"]) {
+  for (const id of [
+    "toggle-allow-create",
+    "toggle-auto-apply",
+    "toggle-watch-clipboard",
+    "toggle-watch-clipboard-images",
+    "toggle-watcher-toast",
+  ]) {
     $(id)?.addEventListener("change", async () => {
       if (state.watcherStatus?.running) {
         await pushWatcherConfig(true);
@@ -2099,10 +2106,12 @@ function buildWatcherConfigPayload(enabled) {
   return {
     enabled: Boolean(enabled),
     watch_clipboard: Boolean($("toggle-watch-clipboard")?.checked ?? true),
+    watch_clipboard_images: Boolean($("toggle-watch-clipboard-images")?.checked ?? true),
     watch_file_path: ($("watcher-path-input")?.value || "").trim() || null,
     auto_create_new: Boolean($("toggle-allow-create")?.checked ?? true),
     auto_apply: Boolean($("toggle-auto-apply")?.checked ?? false),
     auto_apply_cancel: false,
+    notify_on_auto_action: Boolean($("toggle-watcher-toast")?.checked ?? false),
     reference_date: $("ref-date-input")?.value || null,
     timezone: ($("tz-input")?.value || "").trim() || "Asia/Ho_Chi_Minh",
     poll_interval_seconds: 1.5,
@@ -2210,11 +2219,26 @@ function renderWatcherStatus(st) {
   if (sub && st) {
     const parts = [];
     if (st.config?.watch_clipboard) parts.push("Clipboard Ctrl+C");
+    if (st.config?.watch_clipboard_images) parts.push("Ảnh Win+Shift+S");
     if (st.config?.watch_file_path) parts.push("Tệp/Ảnh cục bộ");
     const modeTxt = st.config?.auto_apply ? "Tự lưu khi rõ ràng" : "Tự phân tích · Chờ duyệt";
     sub.textContent = running
       ? `Nguồn: ${parts.join(" + ") || "Thủ công"} · Chế độ: ${modeTxt}.`
-      : "Bật để tự bắt đoạn chat khi copy (Ctrl+C) hoặc từ tệp/thư mục ảnh cục bộ.";
+      : "Bật để tự bắt đoạn chat khi copy (Ctrl+C), chụp màn hình (Win+Shift+S) hoặc từ tệp/thư mục ảnh cục bộ.";
+  }
+
+  // Sync persisted config controls on initial load (only when not polling to avoid fighting user clicks)
+  if (st && st.config && state.lastWatcherSeq === -1) {
+    if ($("toggle-allow-create")) $("toggle-allow-create").checked = Boolean(st.config.auto_create_new);
+    if ($("toggle-auto-apply")) $("toggle-auto-apply").checked = Boolean(st.config.auto_apply);
+    if ($("toggle-watch-clipboard")) $("toggle-watch-clipboard").checked = Boolean(st.config.watch_clipboard);
+    if ($("toggle-watch-clipboard-images")) {
+      $("toggle-watch-clipboard-images").checked = Boolean(st.config.watch_clipboard_images);
+    }
+    if ($("toggle-watcher-toast")) $("toggle-watcher-toast").checked = Boolean(st.config.notify_on_auto_action);
+    if ($("watcher-path-input") && st.config.watch_file_path) {
+      $("watcher-path-input").value = st.config.watch_file_path;
+    }
   }
 
   const acts = Array.isArray(st?.recent_activities) ? st.recent_activities : [];
@@ -2295,8 +2319,8 @@ async function refreshWatcherStatus(fromPoll = false) {
   try {
     const st = await apiJson("/api/watcher/status");
     const prevSeq = state.lastWatcherSeq;
-    state.lastWatcherSeq = st.activity_seq;
     renderWatcherStatus(st);
+    state.lastWatcherSeq = st.activity_seq;
     if (fromPoll && prevSeq >= 0 && st.activity_seq > prevSeq) {
       const latest = st.recent_activities?.[0];
       if (latest?.event_id && (latest.action_taken === "AUTO_CREATED" || latest.action_taken === "AUTO_UPDATED")) {

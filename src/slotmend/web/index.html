@@ -82,6 +82,16 @@
     </div>
 
     <div id="watcher-advanced-panel" class="watcher-drawer hidden" role="region" aria-label="Cấu hình theo dõi tệp chat hoặc thư mục ảnh chụp cục bộ">
+      <div class="btn-row">
+        <label class="switch-pill" for="toggle-watch-clipboard-images" title="Chụp ảnh đoạn chat bằng Win+Shift+S là tự đọc OCR cục bộ và phân tích">
+          <input id="toggle-watch-clipboard-images" type="checkbox" checked />
+          <span>Bắt ảnh chụp Clipboard (Win+Shift+S)</span>
+        </label>
+        <label class="switch-pill" for="toggle-watcher-toast" title="Hiển thị thông báo Windows Toast mỗi khi Auto-Pilot tự tạo hoặc sửa lịch">
+          <input id="toggle-watcher-toast" type="checkbox" />
+          <span>Thông báo Windows Toast khi tự lưu</span>
+        </label>
+      </div>
       <div class="watcher-path-row">
         <label for="watcher-path-input" class="field-label">Tệp chat (.txt/.log) hoặc thư mục ảnh chụp màn hình cục bộ (tùy chọn)</label>
         <div class="watcher-path-inputs">

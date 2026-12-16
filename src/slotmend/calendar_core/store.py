@@ -1233,6 +1233,7 @@ class CalendarStore:
                     "SELECT * FROM remote_push_audit ORDER BY created_at ASC, rowid ASC"
                 ).fetchall()
             ]
+            settings = [dict(r) for r in conn.execute("SELECT * FROM app_settings").fetchall()]
         return {
             "events": events,
             "revisions": revisions,
@@ -1241,6 +1242,7 @@ class CalendarStore:
             "fired_reminders": fired,
             "reminder_actions": rem_actions,
             "remote_push_audit": push_audit,
+            "app_settings": settings,
         }
 
     def restore_state_snapshot(self, state_data: dict[str, object]) -> dict[str, int]:
@@ -1252,6 +1254,7 @@ class CalendarStore:
         raw_fired = state_data.get("fired_reminders", [])
         raw_rem_actions = state_data.get("reminder_actions", [])
         raw_push_audit = state_data.get("remote_push_audit", [])
+        raw_settings = state_data.get("app_settings", [])
 
         if (
             not isinstance(raw_events, list)
@@ -1303,6 +1306,7 @@ class CalendarStore:
             conn.execute("DELETE FROM reminder_actions")
             conn.execute("DELETE FROM caldav_links")
             conn.execute("DELETE FROM remote_push_audit")
+            conn.execute("DELETE FROM app_settings")
             conn.execute("DELETE FROM applied_fingerprints")
             conn.execute("DELETE FROM revisions")
             conn.execute("DELETE FROM proposals")
@@ -1453,6 +1457,22 @@ class CalendarStore:
                         str(pa.get("created_at") or now),
                     ),
                 )
+
+            if isinstance(raw_settings, list):
+                for st_row in raw_settings:
+                    if not isinstance(st_row, dict) or not st_row.get("key"):
+                        continue
+                    conn.execute(
+                        """
+                        INSERT OR REPLACE INTO app_settings (key, value_json, updated_at)
+                        VALUES (?, ?, ?)
+                        """,
+                        (
+                            str(st_row["key"]),
+                            str(st_row.get("value_json") or "{}"),
+                            str(st_row.get("updated_at") or now),
+                        ),
+                    )
 
         return {
             "events_restored": len(raw_events),
@@ -1640,9 +1660,35 @@ class CalendarStore:
             )
             return updated
 
-    def wipe_all(self) -> None:
-        """Delete all locally stored calendar data, proposals, links, and history."""
+    def get_setting(self, key: str) -> dict[str, object] | None:
+        with self._connect(write=False) as conn:
+            row = conn.execute(
+                "SELECT value_json FROM app_settings WHERE key = ?",
+                (key,),
+            ).fetchone()
+        if row is None:
+            return None
+        try:
+            val = json.loads(str(row["value_json"]))
+            return val if isinstance(val, dict) else None
+        except Exception:
+            return None
+
+    def set_setting(self, key: str, value: dict[str, object]) -> None:
+        now = _utc_now_iso()
         with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO app_settings (key, value_json, updated_at)
+                VALUES (?, ?, ?)
+                """,
+                (key, json.dumps(value, ensure_ascii=False), now),
+            )
+
+    def wipe_all(self) -> None:
+        """Delete all locally stored calendar data, proposals, links, settings, and history."""
+        with self._connect() as conn:
+            conn.execute("DELETE FROM app_settings")
             conn.execute("DELETE FROM remote_push_audit")
             conn.execute("DELETE FROM fired_reminders")
             conn.execute("DELETE FROM reminder_actions")

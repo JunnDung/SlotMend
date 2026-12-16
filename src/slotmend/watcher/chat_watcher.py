@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import ctypes
 import hashlib
+import io
 import logging
 import re
 import sys
@@ -42,6 +43,7 @@ from slotmend.contracts import (
 from slotmend.detection.matcher import _normalize, _tokens
 from slotmend.detection.multi_event import analyze_multi_event_chat
 from slotmend.ocr.vision_ocr import extract_chat_from_image
+from slotmend.reminders.scheduler import notify_windows_toast
 
 logger = logging.getLogger("slotmend.watcher")
 
@@ -135,6 +137,24 @@ def read_windows_clipboard_text() -> str | None:
             user32.CloseClipboard()
 
 
+def read_windows_clipboard_image_png() -> bytes | None:
+    """Read a screenshot image from the local Windows clipboard (e.g. Win+Shift+S) as PNG bytes."""
+    if sys.platform != "win32":
+        return None
+    try:
+        from PIL import Image, ImageGrab  # type: ignore[import-not-found]
+
+        grabbed = ImageGrab.grabclipboard()
+        if isinstance(grabbed, Image.Image):
+            buf = io.BytesIO()
+            grabbed.save(buf, format="PNG")
+            raw = buf.getvalue()
+            return raw if 0 < len(raw) <= _MAX_IMAGE_BYTES else None
+    except Exception:
+        return None
+    return None
+
+
 def _utc_now_iso() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -158,9 +178,15 @@ class LocalChatWatcher:
         store: CalendarStore,
         *,
         clipboard_reader: Callable[[], str | None] | None = None,
+        clipboard_image_reader: Callable[[], bytes | None] | None = None,
+        ocr_extractor: Callable[[bytes], str | None] | None = None,
+        notifier: Callable[[str, str], bool] | None = None,
     ) -> None:
         self._store = store
         self._clipboard_reader = clipboard_reader or read_windows_clipboard_text
+        self._clipboard_image_reader = clipboard_image_reader or read_windows_clipboard_image_png
+        self._ocr_extractor = ocr_extractor
+        self._notifier = notifier or notify_windows_toast
         self._lock = threading.RLock()
         self._config = ChatWatcherConfig()
         self._stop_event = threading.Event()
@@ -205,8 +231,25 @@ class LocalChatWatcher:
             raise ValueError("Đường dẫn theo dõi phải là tệp văn bản (.txt/.log) hoặc thư mục ảnh chụp.")
         return p.resolve()
 
-    def configure(self, new_config: ChatWatcherConfig) -> ChatWatcherStatus:
-        """Update watcher config atomically and start/stop the background loop accordingly."""
+    def load_persisted_config(self) -> ChatWatcherStatus:
+        """Restore saved watcher preferences from SQLite on app startup (defaults to disabled on fresh DB)."""
+        raw = self._store.get_setting("watcher_config")
+        if not raw:
+            return self.get_status()
+        try:
+            cfg = ChatWatcherConfig.model_validate(raw)
+        except Exception:
+            return self.get_status()
+        # If persisted watch_file_path no longer exists, drop it safely rather than failing startup
+        if cfg.watch_file_path:
+            try:
+                self._validate_watch_path(cfg.watch_file_path)
+            except ValueError:
+                cfg = cfg.model_copy(update={"watch_file_path": None})
+        return self.configure(cfg, persist=False)
+
+    def configure(self, new_config: ChatWatcherConfig, *, persist: bool = True) -> ChatWatcherStatus:
+        """Update watcher config atomically, persist to SQLite, and start/stop the background loop."""
         resolved = self._validate_watch_path(new_config.watch_file_path)
         with self._lock:
             was_running = self._thread is not None and self._thread.is_alive()
@@ -222,6 +265,11 @@ class LocalChatWatcher:
                         cur_clip = self._clipboard_reader()
                         if cur_clip and cur_clip.strip():
                             self._remember_hash(_text_hash(cur_clip))
+                if new_config.watch_clipboard_images and not was_running:
+                    with suppress(Exception):
+                        cur_img = self._clipboard_image_reader()
+                        if cur_img:
+                            self._remember_hash("img:" + hashlib.sha256(cur_img).hexdigest())
                 if resolved != self._watched_path_resolved:
                     self._watched_path_resolved = resolved
                     self._file_offset = 0
@@ -240,10 +288,17 @@ class LocalChatWatcher:
                 self._watched_path_resolved = resolved
                 self._stop_locked()
 
+            persisted_payload = self._config.model_dump()
+
+        if persist:
+            with suppress(Exception):
+                self._store.set_setting("watcher_config", persisted_payload)
+
         logger.info(
-            "watcher_config enabled=%s clipboard=%s has_path=%s auto_create=%s auto_apply=%s",
+            "watcher_config enabled=%s clipboard=%s clip_img=%s has_path=%s auto_create=%s auto_apply=%s",
             new_config.enabled,
             new_config.watch_clipboard,
+            new_config.watch_clipboard_images,
             resolved is not None,
             new_config.auto_create_new,
             new_config.auto_apply,
@@ -360,6 +415,38 @@ class LocalChatWatcher:
                         )
                         created_activities.extend(res.activities)
 
+        # 1b. Clipboard image source (e.g., Win+Shift+S chat screenshot -> 100% offline local OCR)
+        if cfg.watch_clipboard_images:
+            clip_img: bytes | None = None
+            with suppress(Exception):
+                clip_img = self._clipboard_image_reader()
+            if clip_img and 0 < len(clip_img) <= _MAX_IMAGE_BYTES:
+                img_hash = "img:" + hashlib.sha256(clip_img).hexdigest()
+                is_new_img = False
+                with self._lock:
+                    is_new_img = self._remember_hash(img_hash)
+                if is_new_img:
+                    ocr_text = self._extract_ocr_text(clip_img)
+                    if ocr_text:
+                        txt_hash = _text_hash(ocr_text)
+                        with self._lock:
+                            txt_new = self._remember_hash(txt_hash)
+                        if txt_new:
+                            events = self._store.list_events()
+                            if looks_like_scheduling_chat(ocr_text, events):
+                                res = self.ingest_chat(
+                                    ChatIngestRequest(
+                                        chat_text=ocr_text,
+                                        source="clipboard_image",
+                                        reference_date=cfg.reference_date,
+                                        timezone=cfg.timezone,
+                                        allow_create_new=cfg.auto_create_new,
+                                        auto_apply=cfg.auto_apply,
+                                        auto_apply_cancel=cfg.auto_apply_cancel,
+                                    )
+                                )
+                                created_activities.extend(res.activities)
+
         # 2. Local text file or screenshot folder source
         if watched_path is not None and watched_path.exists():
             if watched_path.is_file():
@@ -414,6 +501,15 @@ class LocalChatWatcher:
         )
         return res.activities
 
+    def _extract_ocr_text(self, raw_bytes: bytes) -> str | None:
+        if self._ocr_extractor is not None:
+            txt = self._ocr_extractor(raw_bytes)
+            return txt.strip() if txt and txt.strip() else None
+        ocr_res = extract_chat_from_image(raw_bytes, engine="auto")
+        if not ocr_res.ok or not ocr_res.chat_text.strip():
+            return None
+        return ocr_res.chat_text.strip()
+
     def _poll_image_folder(self, folder: Path, cfg: ChatWatcherConfig) -> list[ChatWatchActivityItem]:
         new_files: list[Path] = []
         try:
@@ -438,19 +534,19 @@ class LocalChatWatcher:
                 continue
             if not raw or len(raw) > _MAX_IMAGE_BYTES:
                 continue
-            ocr_res = extract_chat_from_image(raw, engine="auto")
-            if not ocr_res.ok or not ocr_res.chat_text.strip():
+            ocr_text = self._extract_ocr_text(raw)
+            if not ocr_text:
                 continue
-            h = _text_hash(ocr_res.chat_text)
+            h = _text_hash(ocr_text)
             with self._lock:
                 if not self._remember_hash(h):
                     continue
             events = self._store.list_events()
-            if not looks_like_scheduling_chat(ocr_res.chat_text, events):
+            if not looks_like_scheduling_chat(ocr_text, events):
                 continue
             res = self.ingest_chat(
                 ChatIngestRequest(
-                    chat_text=ocr_res.chat_text,
+                    chat_text=ocr_text,
                     source="image",
                     reference_date=cfg.reference_date,
                     timezone=cfg.timezone,
@@ -567,6 +663,7 @@ class LocalChatWatcher:
             activities.append(item)
 
         with self._lock:
+            notify_enabled = bool(self._config.notify_on_auto_action)
             for item in activities:
                 self._recent_activities.appendleft(item)
                 self._items_processed += 1
@@ -575,6 +672,17 @@ class LocalChatWatcher:
                 elif item.action_taken == "NEEDS_REVIEW":
                     self._pending_review_count += 1
             self._activity_seq += 1
+
+        if notify_enabled and auto_applied > 0:
+            for item in activities:
+                if item.action_taken in ("AUTO_CREATED", "AUTO_UPDATED", "AUTO_CANCELLED"):
+                    title = (
+                        "SlotMend: Đã tạo lịch mới"
+                        if item.action_taken == "AUTO_CREATED"
+                        else "SlotMend: Đã cập nhật lịch"
+                    )
+                    with suppress(Exception):
+                        self._notifier(title, item.message)
 
         logger.info(
             "watcher_ingest source=%s proposals=%d auto_applied=%d pending_review=%d",
