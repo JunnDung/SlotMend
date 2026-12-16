@@ -56,6 +56,7 @@ class SyntheticOcrCase:
     ultra_compact: bool = False
     wide_desktop: bool = False
     expected_multi_count: int | None = None
+    expected_multi_outcomes: tuple[str, ...] | None = None
 
 
 CASES: list[SyntheticOcrCase] = [
@@ -924,6 +925,84 @@ CASES: list[SyntheticOcrCase] = [
         expected_field_contains={},
         theme="dark",
     ),
+    SyntheticOcrCase(
+        case_id="ocr_73_dark_numbered_list_2_events_single_bubble",
+        header_title="Kế Hoạch Tuần",
+        messages=[
+            (
+                "Minh",
+                "Chốt lịch nhé: 1) Họp rà soát giao diện dời sang 15h30 2) Ăn tối nhóm sản phẩm giữ 19h đổi sang Quán Gió Mới nha.",
+                "16:00",
+            ),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={},
+        expected_multi_count=2,
+        theme="dark",
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_74_whatsapp_bullets_written_time_and_2day_rem_2_events",
+        header_title="Lịch Công Việc",
+        messages=[
+            ("Lan", "Họp rà soát giao diện chuyển sang ba giờ rưỡi chiều nha.", "14:10"),
+            ("Huy", "Còn Gọi điện đối tác kỹ thuật giữ 20h, nhắc trước 2 ngày và 30 phút nhé.", "14:12"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={},
+        expected_multi_count=2,
+        theme="whatsapp_light",
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_75_multi_event_valid_plus_recurring_locked",
+        header_title="Nhóm Vận Hành",
+        messages=[
+            ("An", "Ăn tối nhóm sản phẩm dời sang 20h nhé.", "17:10"),
+            ("Bình", "Còn Điểm tin đầu ngày chốt gấp dời sang 10h sáng nhé.", "17:12"),
+        ],
+        expected_outcome="MULTI_EVENT_2",
+        expected_field_contains={},
+        expected_multi_count=2,
+        expected_multi_outcomes=("PROPOSE_UPDATE", "NEEDS_CLARIFICATION"),
+        theme="teams_light",
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_76_light_glare_standalone_asterisk_correction",
+        header_title="Nhóm Sản Phẩm",
+        messages=[
+            ("An", "Ăn tối nhóm sản phẩm dời sang 18h30 tại Quán Bếp Việt nhé.", "18:00"),
+            ("An", "*19h30", "18:01"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T19:30", "location": "Bếp Việt"},
+        theme="light_glare",
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_77_q22_tilted_4deg_delay_2h15m_excuse_guard",
+        header_title="Nhóm Giao Diện",
+        messages=[
+            ("Hùng", "Họp rà soát giao diện delay 2 tiếng 15 phút nha vì trước đó mình bận đi Ăn tối nhóm sản phẩm.", "10:15"),
+            ("Lan", "Ok chốt lùi 2 tiếng 15 phút.", "10:16"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-17T16:15"},
+        jpeg_quality=22,
+        rotate_deg=4.0,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_78_three_part_stitch_6_turns_venue_and_reminder",
+        header_title="Nhóm Sản Phẩm",
+        messages=[
+            ("Minh", "Mọi người ơi lịch Ăn tối nhóm sản phẩm thứ Sáu này sao rồi?", "17:00"),
+            ("Lan", "Mình thấy 20h hơi muộn, vẫn giữ 19h nhé.", "17:01"),
+            ("Huy", "Vậy giữ 19h nhưng đổi sang Quán Tre Việt cho rộng.", "17:02"),
+            ("An", "Đồng ý Quán Tre Việt, nhớ nhắc trước 45 phút nha.", "17:03"),
+            ("Vy", "+1", "17:04"),
+            ("Minh", "Ok chốt 19h tại Quán Tre Việt và nhắc trước 45 phút nhé.", "17:05"),
+        ],
+        screenshot_slices=((0, 3), (2, 5), (4, 6)),
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"location": "Tre Việt", "relative_reminder_minutes": "45"},
+    ),
 ]
 
 
@@ -1180,10 +1259,23 @@ def run_ocr_benchmark(engine: str = "winrt", use_batch_stitch: bool = True) -> d
                     events,
                 )
                 got_outcome = f"MULTI_EVENT_{len(batch_res.proposals)}"
+                if case.expected_multi_outcomes is not None:
+                    outcomes_ok = sorted(p.outcome.value for p in batch_res.proposals) == sorted(
+                        case.expected_multi_outcomes
+                    )
+                    if outcomes_ok and "NEEDS_CLARIFICATION" in case.expected_multi_outcomes:
+                        # Ensure recurring-locked test actually detected the recurring event reason
+                        outcomes_ok = any(
+                            p.outcome.value == "NEEDS_CLARIFICATION"
+                            and "lặp" in (p.clarification_question or "").lower()
+                            for p in batch_res.proposals
+                        )
+                else:
+                    outcomes_ok = all(p.outcome.value == "PROPOSE_UPDATE" for p in batch_res.proposals)
                 e2e_ok = (
                     batch_res.is_multi_event
                     and len(batch_res.proposals) == case.expected_multi_count
-                    and all(p.outcome.value == "PROPOSE_UPDATE" for p in batch_res.proposals)
+                    and outcomes_ok
                 )
             elif res.ok:
                 prop = analyze_chat_against_calendar(

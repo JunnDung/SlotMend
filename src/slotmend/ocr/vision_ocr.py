@@ -445,7 +445,8 @@ _OCR_GLITCH_REPLACEMENTS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bb[Cct][ft]a\s+m[oôố]t\b", re.IGNORECASE), "bữa mốt"),
     (re.compile(r"\bddi\s+xu[6oô]ng\b", re.IGNORECASE), "dời xuống"),
     (re.compile(r"(?<=\d\s)r[du][dđ][il1]\b", re.IGNORECASE), "rưỡi"),
-    (re.compile(r"(?<=\d\sgi[oờ]\s)r[du][dđ][il1]\b", re.IGNORECASE), "rưỡi"),
+    (re.compile(r"\b(gi[oờ]|ti[eéế]ng)\s+r[du][dđ][il1]\b", re.IGNORECASE), r"\1 rưỡi"),
+    (re.compile(r"\bchiéu\b(?=\s|$|[.,!?])", re.IGNORECASE), "chiều"),
     (re.compile(r"\bT\s+TTM\b"), "TTTM"),
 ]
 
