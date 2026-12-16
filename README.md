@@ -83,7 +83,7 @@ Mở trình duyệt tại `http://127.0.0.1:8000` và bấm **Nạp dữ liệu 
 ## Đóng gói & cài đặt độc lập trên Windows (không cần Python, không cần quyền Admin)
 
 ```powershell
-# Đóng gói bản portable khởi động nhanh (20.06 MB zip kèm AES-256-GCM, khởi động lạnh ~1.17s, 44/44 smoke PASS, 0 giải nén ổ C:)
+# Đóng gói bản portable khởi động nhanh (20.06 MB zip kèm AES-256-GCM, khởi động lạnh ~1.17s, 46/46 smoke PASS, 0 giải nén ổ C:)
 .\scripts\build-windows-exe.ps1 -Mode onedir
 
 # Cài vào %LOCALAPPDATA%\SlotMend + Start Menu + Add/Remove Programs (không cần Admin)

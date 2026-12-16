@@ -1271,6 +1271,49 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
   - **Property-based & Fuzz đột biến (`seed=20261216`):** **`5,500/5,500 → 6,000/6,000 PASS (0 lỗi trong 9.16s)`** (chạm mốc 6,000 ca: thêm `250` ca `v21` + khóa giờ sai và `250` ca bất biến `force_update_uids`).
   - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.06 MB`** (`668` file), khởi động lạnh trung vị **`1,172.3 ms`** (`1,152.9 ms` min), **`42/42 → 44/44` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm API `v21` & xác minh khóa `412` sau re-pull), xác minh `SHA256SUMS.txt` 100% (`privacy_scan_clean: true`).
 
+## 112. Cải tiến hậu-1.0 #112 (`3232437`) — Bộ đo dịch tuần tương đối, `hôm trước`, nhắc viết chữ & sửa lỗi thật `12h30 đêm` (`v22_week_deltas_and_word_reminders`, 24 ca)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_benchmark` và `pytest tests/test_v22_week_deltas_and_word_reminders.py`.
+- **Kết quả đo trước → sau (24 hội thoại):**
+
+| Hệ thống | Đúng đầy đủ (20 ca) | Nhầm sự kiện | Sai trường | Hỏi lại đúng lúc (4 ca) | Accuracy | Macro-F1 | Độ trễ TB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `last_message_baseline` | `18/20 (90.0%)` | `0/24` | `2/20` | `3/4 (75.0%)` | `0.9167` | `0.8737` | `1.12 ms` |
+| `rules_engine` Trước (`27847dd`) | `5/20 (25.0%)` | `0/24` | `15/20` | `3/4 (75.0%)` | `0.6667` | `0.5483` | `0.96 ms` |
+| `rules_engine` Sau (`3232437`) | **`20/20 (100%)`** | **`0/24`** | **`0/20`** | **`4/4 (100%)`** | **`1.0000`** | **`1.0000`** | **`1.03 ms`** |
+
+- **Tổng cộng 22 bộ đo NLP tiếng Việt:** **`550/550 (100%, 0 hồi quy)`**.
+
+## 113. Cải tiến hậu-1.0 #113 (`1ab36a4`) — OCR ảnh chụp cục bộ `106/106` (`hard: 98/98`, kỷ lục mới `avg_cer=0.1313`, 100% offline)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_ocr_benchmark` và `pytest tests/test_local_ocr.py`.
+- **Kết quả đo trước → sau (6 ảnh khó mới `ocr_101`–`ocr_106`):**
+
+| Chỉ số | Trước (`3232437`) | Sau (`1ab36a4`) |
+|---|---:|---:|
+| Khớp đề xuất đầu cuối (106 ảnh) / Tập 98 ảnh khó | `105/106` / `97/98` | **`106/106 (100%)` / `98/98 (100%)`** |
+| CER trung bình toàn tập / tập khó | `0.1330` / `0.1330` | **`0.1313` / `0.1311` (kỷ lục thấp nhất mới)** |
+| Độ trễ trung bình / ảnh | `732.1 ms` | **`728.4 ms`** |
+
+## 114. Cải tiến hậu-1.0 #114 (`7d3f51e`) — Đồng bộ đầy đủ lớp an toàn cho CalDAV legacy (`caldav/pull` + `caldav/push`) & Ma trận 3 nhà cung cấp mock `114/114`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_integrations_benchmark` và `pytest tests/test_calendar_providers.py`.
+- **Kết quả đo trước → sau (0 tài khoản thật):**
+
+| Chỉ số | Trước (`1ab36a4`) | Sau (`7d3f51e`) |
+|---|---:|---:|
+| Ma trận 3 nhà cung cấp mock (`CalDAV` + `Google` + `Microsoft Graph`) | `110/114` (`caldav/pull` không lưu `remote_snapshot` và ghi đè `ETag` cục bộ; `caldav/push` không ghi `remote_push_audit`) | **`114/114 (100%, 7,068.4 ms)`** |
+| Parity an toàn endpoint CalDAV legacy | Thiếu `push/preview` diff, thiếu khóa re-pull `412`, không thể hoàn tác từ xa 1 chạm | **100% tương đương endpoint hợp nhất: `remote_snapshot` + khóa re-pull `ETag` + `remote_push_audit` + Hoàn tác 1 chạm + `VALARM` đa tầng bảo toàn `ORGANIZER`/`ATTENDEE`** |
+
+## 115. Cải tiến hậu-1.0 #115 (Chốt Đợt 28) — WCAG `54/54`, Chrome E2E `27/27`, Fuzz `6,500/6,500` & `slotmend.exe` (`46/46` smoke, `20.06 MB`, `1.17s`) + `SHA256SUMS.txt`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_a11y_audit`, `python -m benchmarks.run_property_fuzz`, `pytest -m e2e`, `.\scripts\prepare-release.ps1 -RebuildWindowsPortable`, và `python -m benchmarks.run_packaging_smoke`.
+- **Kết quả đo cuối Đợt 28:**
+  - **WCAG 2.1 AA trình duyệt thật:** **`52/52 → 54/54 PASS`** (`0` lỗi tương phản, `0px` tràn ngang `360px` cho đề xuất `lùi lại 1 tuần` + `nhắc trước hai tiếng` & thẻ hỏi lại ngày không nhuận `29/02/2027`).
+  - **Playwright Chrome E2E:** **`26/26 → 27/27 PASS`** (`0` lỗi console/page; thêm E2E #27 kiểm thử `lùi lại 1 tuần` + `nhắc trước hai tiếng`, `hôm trước lúc 15h` & ngày không nhuận `29/02/2027` + Hoàn tác).
+  - **Property-based & Fuzz đột biến (`seed=20261216`):** **`6,000/6,000 → 6,500/6,500 PASS (0 lỗi trong 9.09s)`** (thêm `250` ca `v22` dịch tuần/nhắc viết chữ/`12h30 đêm`/không nhuận và `250` ca bất biến diff `remote_snapshot` + `patch_ics_vevent` `VALARM`/`ORGANIZER`).
+  - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.06 MB`** (`668` file), khởi động lạnh trung vị **`1,171.9 ms`** (`1,152.1–1,171.6 ms` min), **`44/44 → 46/46` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm API `v22` & xác minh parity `caldav/pull` → `push/preview` → `caldav/push` → `push/rollback`), xác minh `SHA256SUMS.txt` 100% (`privacy_scan_clean: true`).
+
 
 
 

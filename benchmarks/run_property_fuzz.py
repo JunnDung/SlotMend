@@ -1240,6 +1240,159 @@ def _fuzz_repull_etag_guard_v27_250(rng: random.Random) -> dict[str, Any]:
     return {"total": total, "failures": len(failures), "sample": failures[:5]}
 
 
+def _fuzz_week_deltas_and_word_reminders_v22_250(
+    rng: random.Random, demo_events: list[CalendarEvent]
+) -> dict[str, Any]:
+    """250 randomized v22 week deltas, hom-truoc, Vietnamese-word reminders, 12h30 dem, & non-leap guards."""
+    total = 250
+    failures: list[str] = []
+    speakers = ["Minh", "Huy", "Lan", "An"]
+    week_shifts = [
+        ("lùi lại 1 tuần", "2026-12-25"),
+        ("lùi một tuần", "2026-12-25"),
+        ("đẩy sớm lên 1 tuần", "2026-12-11"),
+        ("lùi lại hai ngày", "2026-12-20"),
+    ]
+    word_rems = [
+        ("nhắc trước hai tiếng", 120),
+        ("nhắc trước một tiếng", 60),
+        ("nhắc trước một ngày", 1440),
+        ("nhắc trước hai ngày", 2880),
+    ]
+    for i in range(total):
+        sp = rng.choice(speakers)
+        kind = i % 5
+        if kind == 0:
+            phrase, expected_day = rng.choice(week_shifts)
+            rem_phrase, expected_rem = rng.choice(word_rems)
+            chat = f"{sp}: Ăn tối nhóm sản phẩm {phrase} và {rem_phrase} nhé."
+            prop = analyze_chat_against_calendar(
+                AnalyzeChatRequest(chat_text=chat, reference_date="2026-12-15", timezone="Asia/Ho_Chi_Minh"),
+                demo_events,
+            )
+            ch = {str(fc.field): str(fc.after or "") for fc in prop.field_changes}
+            if (
+                prop.outcome != ProposalOutcome.PROPOSE_UPDATE
+                or not ch.get("start_at", "").startswith(expected_day)
+                or ch.get("relative_reminder_minutes") != str(expected_rem)
+            ):
+                failures.append(f"v22_week_{i}: {prop.outcome} {ch}")
+        elif kind == 1:
+            hr = rng.choice([14, 15, 16])
+            chat = f"{sp}: Họp rà soát giao diện dời lên hôm trước lúc {hr}h nhé."
+            prop = analyze_chat_against_calendar(
+                AnalyzeChatRequest(chat_text=chat, reference_date="2026-12-15", timezone="Asia/Ho_Chi_Minh"),
+                demo_events,
+            )
+            ch = {str(fc.field): str(fc.after or "") for fc in prop.field_changes}
+            if prop.outcome != ProposalOutcome.PROPOSE_UPDATE or not ch.get("start_at", "").startswith(
+                f"2026-12-16T{hr:02d}:00"
+            ):
+                failures.append(f"v22_homtruoc_{i}: {prop.outcome} {ch}")
+        elif kind == 2:
+            chat = f"{sp}: Ăn tối nhóm sản phẩm dời sang 12h30 đêm nhé."
+            prop = analyze_chat_against_calendar(
+                AnalyzeChatRequest(chat_text=chat, reference_date="2026-12-15", timezone="Asia/Ho_Chi_Minh"),
+                demo_events,
+            )
+            ch = {str(fc.field): str(fc.after or "") for fc in prop.field_changes}
+            if prop.outcome != ProposalOutcome.PROPOSE_UPDATE or not ch.get("start_at", "").startswith(
+                "2026-12-18T00:30"
+            ):
+                failures.append(f"v22_midnight_{i}: {prop.outcome} {ch}")
+        elif kind == 3:
+            yr = rng.choice([2027, 2029, 2030])
+            chat = f"{sp}: Họp rà soát giao diện dời sang ngày 29/02/{yr} lúc 14h nhé."
+            prop = analyze_chat_against_calendar(
+                AnalyzeChatRequest(chat_text=chat, reference_date="2026-12-15", timezone="Asia/Ho_Chi_Minh"),
+                demo_events,
+            )
+            if prop.outcome != ProposalOutcome.NEEDS_CLARIFICATION or any(
+                fc.kind != FieldKind.ASK for fc in prop.field_changes
+            ):
+                failures.append(f"v22_nonleap_{i}: {prop.outcome}")
+        else:
+            vague = rng.choice(["mấy tuần", "vài tuần"])
+            chat = f"{sp}: Họp rà soát giao diện dời lại {vague} nữa nhé."
+            prop = analyze_chat_against_calendar(
+                AnalyzeChatRequest(chat_text=chat, reference_date="2026-12-15", timezone="Asia/Ho_Chi_Minh"),
+                demo_events,
+            )
+            if prop.outcome != ProposalOutcome.NEEDS_CLARIFICATION or any(
+                fc.kind != FieldKind.ASK for fc in prop.field_changes
+            ):
+                failures.append(f"v22_vague_{i}: {prop.outcome}")
+    return {"total": total, "failures": len(failures), "sample": failures[:5]}
+
+
+def _fuzz_legacy_caldav_parity_v28_250(rng: random.Random) -> dict[str, Any]:
+    """250 randomized remote_snapshot diff + CalDAV lossless VALARM/ORGANIZER selective patch invariants."""
+    from slotmend.calendar_core.ics_codec import patch_ics_vevent
+    from slotmend.contracts import EventStatus
+    from slotmend.integrations.providers import compute_outbound_diff
+
+    total = 250
+    failures: list[str] = []
+    for i in range(total):
+        old_loc = f"Phòng Cũ {i}"
+        new_loc = f"Phòng Mới {i}"
+        rem_mins = rng.choice([15, 30, 60, 120])
+        base_ics = (
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//SlotMend//Fuzz28//EN\r\n"
+            "BEGIN:VEVENT\r\n"
+            f"UID:f28-{i}@slotmend.local\r\n"
+            f"SUMMARY:Họp Fuzz28 {i}\r\n"
+            "DTSTART;TZID=Asia/Ho_Chi_Minh:20261218T140000\r\n"
+            "DTEND;TZID=Asia/Ho_Chi_Minh:20261218T150000\r\n"
+            f"LOCATION:{old_loc}\r\n"
+            "DESCRIPTION:Biên bản gốc 28\r\n"
+            "ORGANIZER;CN=Lead:mailto:lead28@example.test\r\n"
+            "ATTENDEE;CN=An:mailto:an28@example.test\r\n"
+            "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT10M\r\nDESCRIPTION:Nhắc gốc\r\nEND:VALARM\r\n"
+            "END:VEVENT\r\nEND:VCALENDAR\r\n"
+        )
+        remote_ev = CalendarEvent(
+            id=f"id28-{i}",
+            uid=f"f28-{i}@slotmend.local",
+            summary=f"Họp Fuzz28 {i}",
+            start_at="2026-12-18T14:00:00+07:00",
+            end_at="2026-12-18T15:00:00+07:00",
+            timezone="Asia/Ho_Chi_Minh",
+            location=old_loc,
+            notes="Biên bản gốc 28",
+            status=EventStatus.CONFIRMED,
+            relative_reminder_minutes=10,
+        )
+        local_ev = remote_ev.model_copy(
+            update={"location": new_loc, "relative_reminder_minutes": rem_mins}
+        )
+        diff_fields = {
+            str(d["field"]) for d in compute_outbound_diff(local_ev, remote_ev.mutable_snapshot())
+        }
+        if diff_fields != {"location"}:
+            failures.append(f"f28_diff_{i}: {diff_fields}")
+            continue
+
+        include_rem = bool(i % 2)
+        approved = {"location", "relative_reminder_minutes"} if include_rem else {"location"}
+        patched = patch_ics_vevent(base_ics, local_ev, approved_fields=approved)
+        if (
+            new_loc not in patched
+            or "lead28@example.test" not in patched
+            or "an28@example.test" not in patched
+            or "Biên bản gốc 28" not in patched
+        ):
+            failures.append(f"f28_loss_{i}")
+            continue
+        parsed_evs, _ = parse_ics_bytes(patched.encode("utf-8"))
+        expected_rem = rem_mins if include_rem else 10
+        if not parsed_evs or parsed_evs[0].relative_reminder_minutes != expected_rem:
+            failures.append(
+                f"f28_rem_roundtrip_{i}: got {parsed_evs[0].relative_reminder_minutes if parsed_evs else None} expected {expected_rem}"
+            )
+    return {"total": total, "failures": len(failures), "sample": failures[:5]}
+
+
 def run_property_fuzz() -> dict[str, Any]:
     rng = random.Random(SEED)
     demo_events, _ = parse_ics_bytes(load_demo_ics_bytes())
@@ -1269,6 +1422,8 @@ def run_property_fuzz() -> dict[str, Any]:
         "selective_rollback_invariants_v26_250": _fuzz_selective_rollback_invariants_v26_250(rng),
         "day_deltas_and_invalid_clock_v21_250": _fuzz_day_deltas_and_invalid_clock_v21_250(rng, demo_events),
         "repull_etag_guard_v27_250": _fuzz_repull_etag_guard_v27_250(rng),
+        "week_deltas_and_word_reminders_v22_250": _fuzz_week_deltas_and_word_reminders_v22_250(rng, demo_events),
+        "legacy_caldav_parity_v28_250": _fuzz_legacy_caldav_parity_v28_250(rng),
     }
     total_cases = sum(s["total"] for s in sections.values())
     total_failures = sum(s["failures"] for s in sections.values())
