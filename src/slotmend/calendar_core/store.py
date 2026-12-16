@@ -1096,6 +1096,12 @@ class CalendarStore:
             links = [dict(r) for r in conn.execute("SELECT * FROM caldav_links").fetchall()]
             fired = [dict(r) for r in conn.execute("SELECT * FROM fired_reminders").fetchall()]
             rem_actions = [dict(r) for r in conn.execute("SELECT * FROM reminder_actions").fetchall()]
+            push_audit = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM remote_push_audit ORDER BY created_at ASC, rowid ASC"
+                ).fetchall()
+            ]
         return {
             "events": events,
             "revisions": revisions,
@@ -1103,6 +1109,7 @@ class CalendarStore:
             "caldav_links": links,
             "fired_reminders": fired,
             "reminder_actions": rem_actions,
+            "remote_push_audit": push_audit,
         }
 
     def restore_state_snapshot(self, state_data: dict[str, object]) -> dict[str, int]:
@@ -1113,6 +1120,7 @@ class CalendarStore:
         raw_links = state_data.get("caldav_links")
         raw_fired = state_data.get("fired_reminders", [])
         raw_rem_actions = state_data.get("reminder_actions", [])
+        raw_push_audit = state_data.get("remote_push_audit", [])
 
         if (
             not isinstance(raw_events, list)
@@ -1121,6 +1129,7 @@ class CalendarStore:
             or not isinstance(raw_links, list)
             or not isinstance(raw_fired, list)
             or not isinstance(raw_rem_actions, list)
+            or not isinstance(raw_push_audit, list)
         ):
             raise ValueError("Cấu trúc bảng dữ liệu trong bản sao lưu không hợp lệ.")
 
@@ -1162,6 +1171,7 @@ class CalendarStore:
             conn.execute("DELETE FROM fired_reminders")
             conn.execute("DELETE FROM reminder_actions")
             conn.execute("DELETE FROM caldav_links")
+            conn.execute("DELETE FROM remote_push_audit")
             conn.execute("DELETE FROM applied_fingerprints")
             conn.execute("DELETE FROM revisions")
             conn.execute("DELETE FROM proposals")
@@ -1284,6 +1294,32 @@ class CalendarStore:
                         str(ra["action"]),
                         str(ra["snooze_until"]) if ra.get("snooze_until") is not None else None,
                         str(ra.get("updated_at") or now),
+                    ),
+                )
+
+            for pa in raw_push_audit:
+                conn.execute(
+                    """
+                    INSERT INTO remote_push_audit (
+                        push_id, batch_id, event_id, event_uid, provider, remote_href,
+                        before_etag, after_etag, before_snapshot_json, after_snapshot_json,
+                        status, rolled_back, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        str(pa["push_id"]),
+                        str(pa["batch_id"]) if pa.get("batch_id") is not None else None,
+                        str(pa["event_id"]),
+                        str(pa["event_uid"]),
+                        str(pa["provider"]),
+                        str(pa["remote_href"]),
+                        str(pa.get("before_etag", "")),
+                        str(pa.get("after_etag", "")),
+                        str(pa.get("before_snapshot_json", "{}") or "{}"),
+                        str(pa.get("after_snapshot_json", "{}") or "{}"),
+                        str(pa.get("status", "APPLIED")),
+                        int(bool(pa.get("rolled_back", 0))),
+                        str(pa.get("created_at") or now),
                     ),
                 )
 
@@ -1463,6 +1499,7 @@ class CalendarStore:
             conn.execute("DELETE FROM fired_reminders")
             conn.execute("DELETE FROM reminder_actions")
             conn.execute("DELETE FROM caldav_links")
+            conn.execute("DELETE FROM remote_push_audit")
             conn.execute("DELETE FROM applied_fingerprints")
             conn.execute("DELETE FROM revisions")
             conn.execute("DELETE FROM proposals")

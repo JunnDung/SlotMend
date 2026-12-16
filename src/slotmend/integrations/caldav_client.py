@@ -57,6 +57,8 @@ class CalDavPushOutput:
 
 def validate_caldav_url(url: str) -> str:
     cleaned = url.strip()
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F or ch.isspace() for ch in cleaned):
+        raise ValueError("URL không hợp lệ (chứa ký tự điều khiển hoặc khoảng trắng).")
     parsed = urlparse(cleaned)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise ValueError("URL CalDAV phải dùng giao thức http:// hoặc https:// hợp lệ.")

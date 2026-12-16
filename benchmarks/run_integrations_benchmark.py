@@ -2727,6 +2727,9 @@ def run_benchmark() -> dict[str, Any]:
             ms_srv.shutdown()
             ms_srv.server_close()
 
+    with tempfile.TemporaryDirectory() as tmp13:
+        results.extend(_run_group13_checks(Path(tmp13)))
+
     passed = sum(1 for r in results if r.passed)
     return {
         "passed": passed,
@@ -2737,6 +2740,283 @@ def run_benchmark() -> dict[str, Any]:
             for r in results
         ],
     }
+
+
+def _run_group13_checks(tmp_root: Path) -> list[CheckResult]:
+    """Group 13 (#94): Batch 3-way reconcile mixed outcomes, TOCTOU stop_on_conflict,
+    3-provider recurring lock, offline sync-audit CLI, malformed URL guard & .smbak audit roundtrip."""
+    import copy
+    import io
+    from contextlib import redirect_stdout
+
+    from slotmend.cli import main as cli_main
+
+    out: list[CheckResult] = []
+    g13_state = _GoogleState()
+    g13_state.events["g-2"] = {
+        "id": "g-2",
+        "iCalUID": "g-evt-2@slotmend.local",
+        "etag": '"g-etag-2"',
+        "summary": "Họp kỹ thuật Google M13",
+        "location": "Phòng 201",
+        "description": "Biên bản gốc",
+        "status": "confirmed",
+        "start": {"dateTime": "2026-12-19T10:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+        "end": {"dateTime": "2026-12-19T11:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+    }
+    g13_state.events["g-3"] = {
+        "id": "g-3",
+        "iCalUID": "g-evt-3@slotmend.local",
+        "etag": '"g-etag-3"',
+        "summary": "Cà phê đối tác Google M13",
+        "location": "Quán Cũ G3",
+        "description": "Gặp nhanh",
+        "status": "confirmed",
+        "start": {"dateTime": "2026-12-20T15:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+        "end": {"dateTime": "2026-12-20T16:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+    }
+    ms13_state = _MsGraphState()
+    cd13_state = _CalDavState()
+
+    g13_srv, g13_url = _start_mock_google(g13_state)
+    ms13_srv, ms13_url = _start_mock_msgraph(ms13_state)
+    cd13_srv, cd13_url = _start_mock_caldav(cd13_state)
+    db13 = tmp_root / "group13.db"
+    shared_state: dict[str, Any] = {"batch_id": ""}
+
+    try:
+        app13 = create_app(db_path=db13)
+        with TestClient(app13) as c13:
+            assert c13.post(
+                "/api/integrations/pull",
+                json={"provider": "google_calendar", "endpoint_url": g13_url, "bearer_token": "ya29.M13_TOK"},
+            ).status_code == 200
+            assert c13.post(
+                "/api/integrations/pull",
+                json={"provider": "microsoft_graph", "endpoint_url": ms13_url, "bearer_token": "eyJ.M13_MS"},
+            ).status_code == 200
+            assert c13.post(
+                "/api/integrations/pull",
+                json={"provider": "caldav", "endpoint_url": cd13_url},
+            ).status_code == 200
+
+            def m13_1() -> str:
+                evs_map = {e["uid"]: e for e in c13.get("/api/events").json()}
+                e1, e2, e3 = (
+                    evs_map["g-evt-1@slotmend.local"],
+                    evs_map["g-evt-2@slotmend.local"],
+                    evs_map["g-evt-3@slotmend.local"],
+                )
+                id1, id2, id3 = e1["id"], e2["id"], e3["id"]
+                # g-1: local-only location edit -> FAST_FORWARD_PUSH
+                assert c13.patch(
+                    f"/api/events/{id1}",
+                    json={"expected_version": e1["version"], "location": "Quán Mới G1 M13"},
+                ).status_code == 200
+                # g-2: disjoint server summary drift + local location edit -> SAFE_MERGE_AVAILABLE
+                g13_state.events["g-2"]["summary"] = "Họp kỹ thuật (Server đổi tên)"
+                g13_state.events["g-2"]["etag"] = '"g-etag-2-drift"'
+                assert c13.patch(
+                    f"/api/events/{id2}",
+                    json={"expected_version": e2["version"], "location": "Phòng 202 Mới"},
+                ).status_code == 200
+                # g-3: same-field location conflict on server & local -> CONFLICT_STOPPED
+                g13_state.events["g-3"]["location"] = "Quán Server G3"
+                g13_state.events["g-3"]["etag"] = '"g-etag-3-drift"'
+                assert c13.patch(
+                    f"/api/events/{id3}",
+                    json={"expected_version": e3["version"], "location": "Quán Local G3"},
+                ).status_code == 200
+
+                patches_b = g13_state.patch_count
+                prev = c13.post(
+                    "/api/integrations/queue/reconcile-preview",
+                    json={"provider": "google_calendar", "bearer_token": "ya29.M13_TOK"},
+                ).json()
+                assert g13_state.patch_count == patches_b
+                by_id = {it["event_id"]: it for it in prev["items"]}
+                assert by_id[id1]["status"] == "FAST_FORWARD_PUSH"
+                assert by_id[id2]["status"] == "SAFE_MERGE_AVAILABLE"
+                assert by_id[id3]["status"] == "CONFLICT_STOPPED"
+
+                push_res = c13.post(
+                    "/api/integrations/queue/reconcile-push",
+                    json={
+                        "items": [
+                            {"event_id": id1, "expected_live_etag": by_id[id1]["live_remote_etag"], "allow_safe_merge": True},
+                            {"event_id": id2, "expected_live_etag": by_id[id2]["live_remote_etag"], "allow_safe_merge": True},
+                            {"event_id": id3, "expected_live_etag": by_id[id3]["live_remote_etag"], "allow_safe_merge": True},
+                        ],
+                        "allow_write": True,
+                        "confirm_merge": True,
+                        "stop_on_conflict": False,
+                        "bearer_token": "ya29.M13_TOK",
+                    },
+                ).json()
+                assert push_res["pushed_count"] == 2 and push_res["conflict_count"] == 1
+                assert g13_state.events["g-1"]["location"] == "Quán Mới G1 M13"
+                assert g13_state.events["g-2"]["location"] == "Phòng 202 Mới"
+                assert g13_state.events["g-2"]["summary"] == "Họp kỹ thuật (Server đổi tên)"
+                assert g13_state.events["g-3"]["location"] == "Quán Server G3"
+                bid = push_res["batch_id"]
+                assert bid
+                shared_state["batch_id"] = bid
+
+                rb = c13.post(
+                    "/api/integrations/queue/rollback",
+                    json={"batch_id": bid, "allow_write": True, "confirm_rollback": True, "bearer_token": "ya29.M13_TOK"},
+                ).json()
+                assert rb["rolled_back_count"] == 2 and rb["conflict_count"] == 0
+                assert g13_state.events["g-1"]["location"] == "Quán Cũ Google"
+                assert g13_state.events["g-2"]["location"] == "Phòng 201"
+                return f"mixed_3_outcomes_pushed=2_conflict=1_rollback=2_batch={bid[:8]}"
+
+            def m13_2() -> str:
+                evs_map = {e["uid"]: e for e in c13.get("/api/events").json()}
+                e1, e2 = evs_map["g-evt-1@slotmend.local"], evs_map["g-evt-2@slotmend.local"]
+                id1, id2 = e1["id"], e2["id"]
+                assert c13.patch(
+                    f"/api/events/{id1}",
+                    json={"expected_version": e1["version"], "location": "Quán TOCTOU 1"},
+                ).status_code == 200
+                assert c13.patch(
+                    f"/api/events/{id2}",
+                    json={"expected_version": e2["version"], "location": "Phòng TOCTOU 2"},
+                ).status_code == 200
+                prev = c13.post(
+                    "/api/integrations/queue/reconcile-preview",
+                    json={"provider": "google_calendar", "bearer_token": "ya29.M13_TOK"},
+                ).json()
+                by_id = {it["event_id"]: it for it in prev["items"]}
+                # Simulate race: server ETag changes on g-1 AFTER preview, BEFORE push
+                g13_state.events["g-1"]["etag"] = '"g-etag-1-race-toctou"'
+                patches_b = g13_state.patch_count
+                snap2_b = copy.deepcopy(g13_state.events["g-2"])
+                res = c13.post(
+                    "/api/integrations/queue/reconcile-push",
+                    json={
+                        "items": [
+                            {"event_id": id1, "expected_live_etag": by_id[id1]["live_remote_etag"], "allow_safe_merge": True},
+                            {"event_id": id2, "expected_live_etag": by_id[id2]["live_remote_etag"], "allow_safe_merge": True},
+                        ],
+                        "allow_write": True,
+                        "confirm_merge": True,
+                        "stop_on_conflict": True,
+                        "bearer_token": "ya29.M13_TOK",
+                    },
+                ).json()
+                assert res["pushed_count"] == 0 and res["conflict_count"] >= 1
+                assert g13_state.patch_count == patches_b
+                assert g13_state.events["g-2"] == snap2_b
+                return "toctou_stop_on_conflict=0_http_writes"
+
+            def m13_3() -> str:
+                evs = {e["uid"]: e["id"] for e in c13.get("/api/events").json()}
+                rec_ids = [
+                    ("google_calendar", evs["g-recur-1@slotmend.local"], "ya29.M13_TOK"),
+                    ("microsoft_graph", evs["ms-recur-01@slotmend.local"], "eyJ.M13_MS"),
+                    ("caldav", evs["cd-recur-1@slotmend.local"], None),
+                ]
+                gp_b, msp_b, cdp_b = g13_state.patch_count, ms13_state.patch_count, cd13_state.put_count
+                for _, rid, tok in rec_ids:
+                    payload_p: dict[str, Any] = {"event_id": rid, "allow_write": True, "confirm_push": True}
+                    payload_q: dict[str, Any] = {"items": [{"event_id": rid}], "allow_write": True, "confirm_push": True}
+                    payload_r: dict[str, Any] = {
+                        "event_id": rid,
+                        "resolution": "merge_and_push",
+                        "allow_write": True,
+                        "confirm_merge": True,
+                    }
+                    if tok:
+                        payload_p["bearer_token"] = tok
+                        payload_q["bearer_token"] = tok
+                        payload_r["bearer_token"] = tok
+                    rp = c13.post("/api/integrations/push", json=payload_p)
+                    assert rp.status_code in (200, 400)
+                    if rp.status_code == 200:
+                        assert rp.json()["status"] == "REJECTED"
+                    rq = c13.post("/api/integrations/queue/push", json=payload_q)
+                    assert rq.status_code == 200 and rq.json()["applied_count"] == 0
+                    rr = c13.post("/api/integrations/push/reconcile", json=payload_r)
+                    assert rr.status_code in (200, 400)
+                    if rr.status_code == 200:
+                        assert rr.json()["status"] in ("REJECTED", "CONFLICT_STOPPED")
+                assert (g13_state.patch_count, ms13_state.patch_count, cd13_state.put_count) == (gp_b, msp_b, cdp_b)
+                return "recurring_rrule_3_providers_3_routes=0_writes"
+
+            def m13_4() -> str:
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    rc = cli_main(
+                        [
+                            "sync-audit",
+                            "--db-path",
+                            str(db13),
+                            "--provider",
+                            "google_calendar",
+                            "--batch-id",
+                            shared_state["batch_id"],
+                            "--json",
+                        ]
+                    )
+                assert rc == 0
+                raw_out = buf.getvalue()
+                assert "ya29.M13_TOK" not in raw_out
+                rows = json.loads(raw_out)
+                assert len(rows) == 2 and all(r["rolled_back"] is True for r in rows)
+                return f"cli_sync_audit_json_rows={len(rows)}_all_rolled_back=true"
+
+            def m13_5() -> str:
+                bad_urls = [
+                    "ftp://127.0.0.1:21/cal",
+                    "file:///etc/passwd",
+                    "http://127.0.0.1:9999/cal\r\nX-Inject: 1",
+                    "javascript:alert(1)",
+                ]
+                for bad in bad_urls:
+                    r = c13.post("/api/integrations/pull", json={"provider": "caldav", "endpoint_url": bad})
+                    assert r.status_code == 400, f"expected 400 for {bad!r}, got {r.status_code}"
+                return f"malformed_urls_blocked={len(bad_urls)}/4"
+
+            def m13_6() -> str:
+                aud_before = c13.get("/api/integrations/push/audit").json()
+                assert len(aud_before) >= 2
+                exp_res = c13.post("/api/backup/export", json={"passphrase": "SlotMend-M13-Backup-Pass!"})
+                assert exp_res.status_code == 200
+                blob = exp_res.content
+                assert c13.delete("/api/calendar/wipe").status_code == 200
+                assert len(c13.get("/api/integrations/push/audit").json()) == 0
+                assert len(c13.get("/api/events").json()) == 0
+                rest = c13.post(
+                    "/api/backup/restore",
+                    files={"file": ("m13.smbak", blob, "application/octet-stream")},
+                    data={"passphrase": "SlotMend-M13-Backup-Pass!"},
+                )
+                assert rest.status_code == 200
+                aud_after = c13.get("/api/integrations/push/audit").json()
+                assert len(aud_after) == len(aud_before), f"audit lost after restore: {len(aud_after)} vs {len(aud_before)}"
+                assert {r["push_id"] for r in aud_after} == {r["push_id"] for r in aud_before}
+                assert {r["batch_id"] for r in aud_after} == {r["batch_id"] for r in aud_before}
+                assert all(r["rolled_back"] is True for r in aud_after if r["batch_id"] == shared_state["batch_id"])
+                return f"smbak_roundtrip_preserved_audit={len(aud_after)}_links={rest.json()['links_restored']}"
+
+            for name, fn in [
+                ("batch_reconcile_mixed_3_outcomes_and_shared_batch_rollback", m13_1),
+                ("batch_reconcile_toctou_drift_with_stop_on_conflict_halts_cleanly", m13_2),
+                ("recurring_rrule_write_lock_across_3_providers_all_write_routes", m13_3),
+                ("offline_cli_sync_audit_json_reports_pushed_and_rolled_back_rows", m13_4),
+                ("malformed_and_control_char_endpoint_urls_rejected_400_zero_outbound", m13_5),
+                ("encrypted_smbak_backup_restore_preserves_remote_push_audit_and_links", m13_6),
+            ]:
+                out.append(_run_check(name, fn))
+    finally:
+        g13_srv.shutdown()
+        g13_srv.server_close()
+        ms13_srv.shutdown()
+        ms13_srv.server_close()
+        cd13_srv.shutdown()
+        cd13_srv.server_close()
+    return out
 
 
 if __name__ == "__main__":
