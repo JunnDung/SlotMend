@@ -162,7 +162,7 @@ AMBIGUOUS_TIMEZONE_RE = re.compile(
 
 ONLINE_PLATFORM_RE = re.compile(
     r"(?:(?:chuyển|chuyen|đổi|doi|họp|hop|switch|move)\s*(?:sang|qua|to)?\s*(?:họp\s*|hop\s*)?(?:(?:online|trực\s*tuyến|truc\s*tuyen)\s*)?(?:qua\s+|bằng\s+|trên\s+|on\s+)?|"
-    r"(?:trên|tren|via|on)\s+)\b(Google\s*Meet|Microsoft\s*Teams|MS\s*Teams|Zoom|Teams)\b",
+    r"(?:trên|tren|via|on|qua)\s+)\b(Google\s*Meet|Microsoft\s*Teams|MS\s*Teams|Zoom|Teams)\b",
     re.IGNORECASE,
 )
 
@@ -202,6 +202,12 @@ LOCATION_PATTERNS: list[re.Pattern[str]] = [
         r"(?:ý\s*mình\s*là|y\s*minh\s*la|mới\s*đúng\s*là|moi\s*dung\s*la|chính\s*xác\s*là)\s+|"
         r"(?:địa\s*điểm|dia\s*diem|venue)\s*(?:mới\s*|moi\s*)?(?:là|la|:))\s*"
         r"([^.,;!?\n]+(?:,\s*(?:quận|quan|q\.?\s*\d|phường|phuong|p\.?\s*\d|tòa|toa|tầng|tang|lầu|lau|khu|tp\.?|thành\s*phố|hà\s*nội|hcm)[^.,;!?\n]*)?)",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"(?:\d{1,2}\s*(?:(?::|h|g)\d{0,2}|(?:giờ|gio)\s*(?:rưỡi|ruoi|\d{0,2})|rưỡi|ruoi)\s*(?:trưa|trua|sáng|sang|chiều|chieu|tối|toi|am|pm)?\s+)"
+        r"(?:ở|o|tại|tai)\s+"
+        r"((?:quán|quan|phòng|phong|khách\s*sạn|khach\s*san|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|tầng|tang|lầu|lau|sảnh|sanh|cơ\s*sở|hẻm|hem|ngõ|ngo|sân|san|cổng|cong)\b[^.,;!?\n]+)",
         re.IGNORECASE,
     ),
 ]
@@ -1177,7 +1183,7 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
         # 4b. End-only extension ("kéo dài đến 16:30") or explicit start-end range ("19h–20h30", "từ 15:00 đến 16:30")
         range_handled = False
         m_ext_end = EXTEND_END_ONLY_RE.search(text)
-        if m_ext_end and not keep_time_handled:
+        if m_ext_end:
             end_parsed = _parse_times_in_text(m_ext_end.group(0))
             if end_parsed:
                 eh, em, eamb, eraw, _ = end_parsed[-1]
