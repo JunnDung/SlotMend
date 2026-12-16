@@ -754,8 +754,8 @@ function renderProposal(proposal) {
   if (proposal.alternative_slots && proposal.alternative_slots.length) {
     const chips = proposal.alternative_slots
       .map(
-        (s) =>
-          `<span class="free-slot-chip" title="${escapeHtml(s.reason || "")}">${escapeHtml(s.display_label)}</span>`
+        (s, idx) =>
+          `<button type="button" class="free-slot-chip btn-pick-free-slot" data-slot-idx="${idx}" title="Bấm để chuyển đề xuất sang khung giờ trống này">${escapeHtml(s.display_label)}</button>`
       )
       .join("");
     const replyHtml = proposal.suggested_reply_vi
@@ -765,10 +765,34 @@ function renderProposal(proposal) {
          </div>`
       : "";
     freeBox.innerHTML =
-      `<strong>Khung giờ trống gần nhất (không trùng lịch khác):</strong>` +
+      `<strong>Khung giờ trống gần nhất (bấm vào khung giờ để chuyển ngay, không trùng lịch khác):</strong>` +
       `<div class="free-slots-list">${chips}</div>` +
       replyHtml;
     freeBox.classList.remove("hidden");
+    for (const chipBtn of freeBox.querySelectorAll(".btn-pick-free-slot")) {
+      chipBtn.addEventListener("click", () => {
+        const slot = proposal.alternative_slots[Number(chipBtn.dataset.slotIdx)];
+        if (!slot || !slot.start_at || !slot.end_at) return;
+        const dPart = slot.start_at.slice(0, 10).split("-").reverse().join("/");
+        const stClock = slot.start_at.slice(11, 16);
+        const enClock = slot.end_at.slice(11, 16);
+        const baseChat = ($("chat-textarea")?.value || state.lastAnalyzePayload?.chat_text || "").trim();
+        const followLine = `Chốt chuyển sang ngày ${dPart} từ ${stClock} đến ${enClock} nhé.`;
+        const nextChat = baseChat ? `${baseChat}\n${followLine}` : followLine;
+        if ($("chat-textarea")) $("chat-textarea").value = nextChat;
+        const basePayload = state.lastAnalyzePayload || {
+          reference_date: $("ref-date-input")?.value || null,
+          timezone: $("tz-input")?.value.trim() || "Asia/Ho_Chi_Minh",
+          engine_mode: $("engine-select")?.value || "rules",
+          allow_create_new: Boolean($("toggle-allow-create")?.checked),
+        };
+        runAnalyze({
+          ...basePayload,
+          chat_text: nextChat,
+          target_event_id: proposal.target_event_id || null,
+        });
+      });
+    }
     const copyBtn = $("btn-copy-conflict-reply");
     if (copyBtn && proposal.suggested_reply_vi) {
       copyBtn.addEventListener("click", async () => {
@@ -787,13 +811,69 @@ function renderProposal(proposal) {
     freeBox.innerHTML = "";
   }
 
-  // Clarification
+  // Clarification + 1-click quick resolution buttons
   const clarBox = $("proposal-clarification");
   if (proposal.clarification_question) {
-    clarBox.textContent = proposal.clarification_question;
+    const reasons = Array.isArray(proposal.clarification_reasons) ? proposal.clarification_reasons : [];
+    const quickButtons = [];
+    if (reasons.includes("AMBIGUOUS_12H_TIME")) {
+      const mTimes = proposal.clarification_question.match(/(\d{2}:\d{2})\s+hay\s+(\d{2}:\d{2})/i);
+      if (mTimes) {
+        quickButtons.push(
+          `<button type="button" class="btn btn-secondary btn-small btn-quick-clarify" data-clarify-append="Chốt lúc ${escapeHtml(mTimes[1])} nhé.">Chọn ${escapeHtml(mTimes[1])} (Sáng)</button>`,
+          `<button type="button" class="btn btn-secondary btn-small btn-quick-clarify" data-clarify-append="Chốt lúc ${escapeHtml(mTimes[2])} nhé.">Chọn ${escapeHtml(mTimes[2])} (Tối)</button>`
+        );
+      }
+    }
+    if (reasons.includes("MISSING_ANCHOR_DATE")) {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      quickButtons.push(
+        `<button type="button" class="btn btn-secondary btn-small btn-quick-clarify" data-clarify-refdate="${todayIso}">Dùng hôm nay (${todayIso}) làm ngày mốc</button>`
+      );
+    }
+    if (reasons.includes("MISSING_TIMEZONE") || reasons.includes("INVALID_TIMEZONE")) {
+      quickButtons.push(
+        `<button type="button" class="btn btn-secondary btn-small btn-quick-clarify" data-clarify-tz="Asia/Ho_Chi_Minh">Dùng múi giờ Asia/Ho_Chi_Minh</button>`
+      );
+    }
+    clarBox.innerHTML =
+      `<div>${escapeHtml(proposal.clarification_question)}</div>` +
+      (quickButtons.length ? `<div class="quick-clarify-actions">${quickButtons.join("")}</div>` : "");
     clarBox.classList.remove("hidden");
+    for (const qBtn of clarBox.querySelectorAll(".btn-quick-clarify")) {
+      qBtn.addEventListener("click", () => {
+        const basePayload = state.lastAnalyzePayload || {
+          chat_text: ($("chat-textarea")?.value || "").trim(),
+          reference_date: $("ref-date-input")?.value || null,
+          timezone: $("tz-input")?.value.trim() || null,
+          engine_mode: $("engine-select")?.value || "rules",
+          allow_create_new: Boolean($("toggle-allow-create")?.checked),
+        };
+        const nextPayload = { ...basePayload };
+        if (qBtn.dataset.clarifyAppend) {
+          const curTxt = ($("chat-textarea")?.value || nextPayload.chat_text || "").trim();
+          nextPayload.chat_text = curTxt
+            ? `${curTxt}\n${qBtn.dataset.clarifyAppend}`
+            : qBtn.dataset.clarifyAppend;
+          if ($("chat-textarea")) $("chat-textarea").value = nextPayload.chat_text;
+        }
+        if (qBtn.dataset.clarifyRefdate) {
+          nextPayload.reference_date = qBtn.dataset.clarifyRefdate;
+          if ($("ref-date-input")) $("ref-date-input").value = qBtn.dataset.clarifyRefdate;
+        }
+        if (qBtn.dataset.clarifyTz) {
+          nextPayload.timezone = qBtn.dataset.clarifyTz;
+          if ($("tz-input")) $("tz-input").value = qBtn.dataset.clarifyTz;
+        }
+        if (proposal.target_event_id) {
+          nextPayload.target_event_id = proposal.target_event_id;
+        }
+        runAnalyze(nextPayload);
+      });
+    }
   } else {
     clarBox.classList.add("hidden");
+    clarBox.innerHTML = "";
   }
 
   // Candidate picker when ambiguous, OR opt-in single-occurrence detach when recurring
