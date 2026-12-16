@@ -807,7 +807,7 @@ def _extract_reminder(text: str, evidence: ChatEvidence, confirmed: bool) -> Ext
             # Check for chained secondary tier right after "và <N> phút/tiếng" (e.g., "nhắc trước 1 tiếng và 20 phút")
             tail_seg = text[m.end() : m.end() + 36]
             m_chain = re.match(
-                r"^\s*(?:và|va|,)\s*(?:trước\s*|truoc\s*)?(\d{1,3})\s*(phút|phut|p\b|mins?|tiếng|tieng|giờ|gio|h\b)",
+                r"^\s*(?:và|va|với|voi|,|\+|&)\s*(?:trước\s*|truoc\s*)?(\d{1,3})\s*(phút|phut|p\b|mins?|tiếng|tieng|giờ|gio|h\b)",
                 tail_seg,
                 re.IGNORECASE,
             )
