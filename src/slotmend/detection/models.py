@@ -26,6 +26,7 @@ class ExtractedDate:
     stated_weekday_phrase: str = ""
     offset_days: int | None = None
     next_week: bool = False
+    weeks_ahead: int = 0
     raw_phrase: str = ""
     is_keep: bool = False
     confirmed: bool = False

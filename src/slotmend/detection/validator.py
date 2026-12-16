@@ -91,10 +91,11 @@ def _resolve_date(
 
     if extracted.kind == "weekday" and extracted.weekday is not None:
         days_ahead = (extracted.weekday - ref_date.weekday()) % 7
-        if extracted.next_week:
-            # Start of next ISO week (next Monday) + target weekday
+        eff_weeks = max(extracted.weeks_ahead, 1 if extracted.next_week else 0)
+        if eff_weeks >= 1:
+            # Start of next ISO week (next Monday) + additional weeks + target weekday
             days_to_next_monday = 7 - ref_date.weekday()
-            return ref_date + timedelta(days=days_to_next_monday + extracted.weekday)
+            return ref_date + timedelta(days=days_to_next_monday + 7 * (eff_weeks - 1) + extracted.weekday)
         if days_ahead == 0:
             return ref_date
         return ref_date + timedelta(days=days_ahead)
