@@ -39,7 +39,7 @@ EXPLICIT_DATE_RE = re.compile(
 )
 
 TIME_RE = re.compile(
-    r"(?<!\d)(\d{1,2})\s*(?:(?::|giờ|gio|h|g)\s*(\d\d|\d[oO](?![a-zA-ZÀ-ỹ0-9])|\d)?|rưỡi|ruoi|r\b|(?=\s*(?:am|pm|o['’]?clock)\b))\s*"
+    r"(?<!\d)(\d{1,2})\s*(?:(?::|giờ|gio|h|g)\s*(?:rưỡi|ruoi|(\d\d|\d[oO](?![a-zA-ZÀ-ỹ0-9])|\d))?|rưỡi|ruoi|r\b|(?=\s*(?:am|pm|o['’]?clock)\b))\s*"
     r"(sáng|trưa|trua|chiều|chieu|tối|đêm|dem|am|pm|o['’]?clock|"
     r"sang(?=\s*(?:nhé|nhe|nha|đi|di|ạ|nhỉ|nhi|với|voi|tại|tai|[,.;!?\n]|$))|"
     r"toi(?=\s*(?:nhé|nhe|nha|đi|di|ạ|nhỉ|nhi|với|voi|tại|tai|[,.;!?\n]|$)))?",
@@ -47,7 +47,7 @@ TIME_RE = re.compile(
 )
 
 TIME_KEM_RE = re.compile(
-    r"(?<!\d)(\d{1,2})\s*(?:h|g|giờ|gio)\s*(?:kém|kem)\s*(\d{1,2})(?:\s*(?:phút|phut|p\b))?\s*"
+    r"(?<!\d)(\d{1,2})\s*(?:h|g|giờ|gio)?\s*(?:kém|kem)\s*(\d{1,2})(?:\s*(?:phút|phut|p\b))?\s*"
     r"(sáng|trưa|trua|chiều|chieu|tối|đêm|dem|am|pm|sang|toi)?\b",
     re.IGNORECASE,
 )
@@ -61,13 +61,15 @@ VAGUE_TIME_OR_DATE_RE = re.compile(
     r"\b(cuối\s*tuần(?:\s*này|\s*sau)?|cuoi\s*tuan(?:\s*nay|\s*sau)?|"
     r"(?:đầu|giữa|cuối|dau|giua|cuoi)\s*(?:tháng|thang)(?:\s*này|\s*nay|\s*sau|\s*tới|\s*toi)?|"
     r"sau\s*giờ\s*làm|sau\s*gio\s*lam|chiều\s*muộn|chieu\s*muon|"
+    r"xế\s*chiều|xe\s*chieu|tầm\s*(?:sáng|trưa|chiều|tối)|tam\s*(?:sang|trua|chieu|toi)|"
+    r"cuối\s*giờ\s*chiều|cuoi\s*gio\s*chieu|"
     r"sáng\s*sớm|sang\s*som|"
     r"(?:dời|đổi|chuyển|doi|chuyen)\s*(?:sang|qua)\s*(?:tuần\s*sau|tuan\s*sau|tuần\s*tới|tuan\s*toi)(?=\s*(?:nhé|nha|đi|[,.;!?]|$)))\b",
     re.IGNORECASE,
 )
 
 REMINDER_BILINGUAL_RE = re.compile(
-    r"(?:remind(?:\s*me|\s*us)?|nhắc(?:\s*nhở|\s*mình|\s*lịch)?|nhac(?:\s*nho|\s*minh|\s*lich)?)\s+"
+    r"(?:remind(?:\s*me|\s*us)?|nhắc(?:\s*nhở|\s*mình|\s*tui|\s*em|\s*lịch|\s*nhóm)?|nhac(?:\s*nho|\s*minh|\s*tui|\s*em|\s*lich|\s*nhom)?)\s+"
     r"(\d{1,3})\s*(mins?|minutes?|m\b|phút|phut|p\b|hrs?|hours?|tiếng|tieng|giờ|gio|h\b)\s*"
     r"(?:before|trước|truoc|trc)\b",
     re.IGNORECASE,
@@ -75,7 +77,8 @@ REMINDER_BILINGUAL_RE = re.compile(
 
 REMINDER_RE = re.compile(
     r"(?:rời\s*nhà|roi\s*nha|xuất\s*phát|xuat\s*phat|chuẩn\s*bị|chuan\s*bi|\bđi\b|"
-    r"nhắc(?:\s*nhở|\s*mình|\s*lịch|\s*rời\s*nhà)?|nhac(?:\s*nho|\s*minh|\s*lich|\s*roi\s*nha)?|báo|bao)\s*"
+    r"nhắc(?:\s*nhở|\s*mình|\s*tui|\s*tụi\s*mình|\s*em|\s*anh|\s*chị|\s*mọi\s*người|\s*cả\s*nhà|\s*lịch|\s*rời\s*nhà)?|"
+    r"nhac(?:\s*nho|\s*minh|\s*tui|\s*tui\s*minh|\s*em|\s*anh|\s*chi|\s*moi\s*nguoi|\s*ca\s*nha|\s*lich|\s*roi\s*nha)?|báo|bao)\s*"
     r"(?:lại\s*|lai\s*)?(?:trước|truoc|trc)\s*"
     r"(?:(nửa|nua)\s*(tiếng|tieng|giờ|gio)|"
     r"(\d{1,2})\s*(?:tiếng|tieng|giờ|gio)\s*(rưỡi|ruoi)|"
@@ -163,7 +166,8 @@ ONLINE_PLATFORM_RE = re.compile(
 
 TIME_DELTA_DELAY_RE = re.compile(
     r"(?:(?:lùi|lũi|lui)\s*(?:[^\d,.;!?]{1,40}?\s+)?(?:lại|lai|thêm|them)\s*|"
-    r"(?:lùi|lũi|lui|trễ|tre|muộn|muon|dời\s*(?:trễ|muộn|lại)|doi\s*(?:tre|muon|lai)|push\s*back|move\s*back|delay(?:\s*by)?)\s*"
+    r"(?:lùi|lũi|lui|trễ|tre|muộn|muon|dời\s*(?:trễ|muộn|lại|xuống)|doi\s*(?:tre|muon|lai|xuong)|"
+    r"chuyển\s*xuống|chuyen\s*xuong|push\s*back|move\s*back|delay(?:\s*by)?)\s*"
     r"(?:(?:lại|lai|thêm|them|hơn|hon|sau|by)\s*)?)"
     r"(?:(nửa|nua)\s*(tiếng|tieng|giờ|gio)|"
     r"(\d{1,2})\s*(?:tiếng|tieng|giờ|gio)\s*(rưỡi|ruoi)|"
@@ -327,6 +331,7 @@ CANCEL_NEG_RE = re.compile(
 GLOBAL_NO_CHANGE_RE = re.compile(
     r"\b(?:(?:giữ|giu)\s*(?:nguyên|nguyen)\s*(?:lịch|lich|như\s*cũ|nhu\s*cu|tất\s*cả|hết)|"
     r"(?:không|ko|khong|khum|hong|hông)\s*(?:đổi|doi)\s*(?:gì|gi|lịch|lich|nữa|nua)|"
+    r"(?:khỏi|khoi)\s*(?:đổi|doi)\s*(?:gì|gi|lịch|lich|hết|het)|"
     r"(?:đừng|dung)\s*(?:đổi|doi)|(?:vẫn|van)\s*(?:như\s*cũ|nhu\s*cu|y\s*cũ|y\s*cu)|"
     r"(?:không|ko|khong|khum)\s*(?:dời|doi|zời)\s*(?:nữa|nua)|no\s*change)\b",
     re.IGNORECASE,
@@ -359,6 +364,7 @@ DATE_SHIFT_TRIGGER_RE = re.compile(
 
 LOCATION_TAIL_CLEAN_RE = re.compile(
     r"\s*(?:\b(?:nhé|nhe|nha|nhá|đi|di|hen|ha|ạ|nhỉ|thôi|thoi|như\s*cũ|nhu\s*cu|như\s*lịch\s*cũ|nha mọi người|mọi người|moi nguoi|mn|team|"
+    r"(?:giùm|dùm|gium|dum)\s*(?:tui|mình|minh|em|anh|chị|chi|nhóm|nhom|nha|nhé|nhe)?|"
     r"mới đúng|moi dung|được không|duoc khong|được ko|duoc ko|đc ko|dc ko|đc k|dc k|có được không|thấy sao|nghĩ sao|"
     r"cho tiện|cho gần|cho mát|cho rộng|lúc\s+\d.*|luc\s+\d.*|vào\s+lúc.*|vào\s+thứ.*|"
     r"nhưng.*|nhung.*|còn\s+giờ.*|(?:và|va)\s+nhớ\s+rời.*|nhớ\s+rời.*|(?:và|va)\s+nhắc.*|nhắc\s+(?:trước|trc).*|rời\s+nhà.*|và|va))$",
@@ -626,6 +632,9 @@ def _clean_location(raw_loc: str) -> str:
         r"đầu\s*tuần\s*(?:sau|tới)|cuối\s*tuần(?:\s*này|\s*sau)?|"
         r"(?:đầu|giữa|cuối|dau|giua|cuoi)\s*(?:tháng|thang)(?:\s*này|\s*nay|\s*sau|\s*tới|\s*toi)?|"
         r"sau\s*giờ\s*làm|chiều\s*muộn(?:\s+thứ\s*\w+)?|sáng\s*sớm(?:\s+thứ\s*\w+)?|"
+        r"xế\s*chiều(?:\s+thứ\s*\w+)?|xe\s*chieu(?:\s+thu\s*\w+)?|"
+        r"tầm\s*(?:sáng|trưa|chiều|tối)(?:\s+thứ\s*\w+)?|tam\s*(?:sang|trua|chieu|toi)(?:\s+thu\s*\w+)?|"
+        r"cuối\s*giờ\s*chiều(?:\s+thứ\s*\w+)?|cuoi\s*gio\s*chieu(?:\s+thu\s*\w+)?|"
         r"giữa\s*trưa(?:\s+thứ\s*\w+)?|đúng\s*(?:trưa|ngọ)(?:\s+thứ\s*\w+)?|"
         r"\d{1,2}\s*ngày\s*nữa|"
         r"(?:quán|chỗ|phòng|địa\s*điểm|nơi)\s*cũ|"
@@ -1576,7 +1585,13 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
                 phrase = m_vague.group(1).strip()
                 # If a specific date WAS already resolved (e.g. "chiều muộn thứ Sáu"), only ask when phrase is a vague time idiom
                 is_vague_time = bool(
-                    re.search(r"giờ\s*làm|gio\s*lam|chiều\s*muộn|chieu\s*muon|sáng\s*sớm|sang\s*som", phrase, re.IGNORECASE)
+                    re.search(
+                        r"giờ\s*làm|gio\s*lam|chiều\s*muộn|chieu\s*muon|sáng\s*sớm|sang\s*som|"
+                        r"xế\s*chiều|xe\s*chieu|tầm\s*(?:sáng|trưa|chiều|tối)|tam\s*(?:sang|trua|chieu|toi)|"
+                        r"cuối\s*giờ\s*chiều|cuoi\s*gio\s*chieu",
+                        phrase,
+                        re.IGNORECASE,
+                    )
                 )
                 if extraction.date_intent is None or is_vague_time:
                     extraction.conflict_question = (
