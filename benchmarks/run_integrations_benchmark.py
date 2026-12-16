@@ -47,6 +47,8 @@ class _CalDavState:
             "RRULE:FREQ=WEEKLY;BYDAY=MO\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
         )
         self.put_count = 0
+        self.force_next_put_status = 0
+        self.resources: dict[str, dict[str, str]] | None = None
 
 
 def _start_mock_caldav(state: _CalDavState) -> tuple[HTTPServer, str]:
@@ -58,13 +60,25 @@ def _start_mock_caldav(state: _CalDavState) -> tuple[HTTPServer, str]:
             length = int(self.headers.get("Content-Length", "0"))
             if length > 0:
                 self.rfile.read(length)
+            if state.resources is not None:
+                items_xml = "".join(
+                    f"<d:response><d:href>{href}</d:href><d:propstat><d:prop>"
+                    f"<d:getetag>{res['etag']}</d:getetag>"
+                    f"<c:calendar-data>{res['ics']}</c:calendar-data>"
+                    "</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
+                    for href, res in state.resources.items()
+                )
+            else:
+                items_xml = (
+                    "<d:response><d:href>/cal/evt1.ics</d:href><d:propstat><d:prop>"
+                    f"<d:getetag>{state.etag}</d:getetag>"
+                    f"<c:calendar-data>{state.ics}</c:calendar-data>"
+                    "</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
+                )
             xml = (
                 '<?xml version="1.0" encoding="utf-8"?>'
                 '<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">'
-                "<d:response><d:href>/cal/evt1.ics</d:href><d:propstat><d:prop>"
-                f"<d:getetag>{state.etag}</d:getetag>"
-                f"<c:calendar-data>{state.ics}</c:calendar-data>"
-                "</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
+                f"{items_xml}"
                 "</d:multistatus>"
             ).encode()
             self.send_response(207)
@@ -76,7 +90,34 @@ def _start_mock_caldav(state: _CalDavState) -> tuple[HTTPServer, str]:
         def do_PUT(self) -> None:  # noqa: N802
             length = int(self.headers.get("Content-Length", "0"))
             raw = self.rfile.read(length) if length > 0 else b""
+            if state.force_next_put_status:
+                code = state.force_next_put_status
+                state.force_next_put_status = 0
+                self.send_response(code)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             if_match = self.headers.get("If-Match", "")
+            if state.resources is not None:
+                res = state.resources.get(self.path)
+                if res is None:
+                    self.send_response(404)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                if if_match and if_match != res["etag"]:
+                    self.send_response(412)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                state.put_count += 1
+                res["ics"] = raw.decode("utf-8")
+                res["etag"] = f'"cd-etag-{state.put_count + 1}"'
+                self.send_response(204)
+                self.send_header("ETag", res["etag"])
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             if if_match and if_match != state.etag:
                 self.send_response(412)
                 self.send_header("Content-Length", "0")
@@ -127,6 +168,7 @@ class _GoogleState:
         self.get_count = 0
         self.patch_count = 0
         self.force_next_patch_412 = False
+        self.force_next_patch_status = 0
 
 
 def _start_mock_google(state: _GoogleState) -> tuple[HTTPServer, str]:
@@ -146,10 +188,24 @@ def _start_mock_google(state: _GoogleState) -> tuple[HTTPServer, str]:
         def do_PATCH(self) -> None:  # noqa: N802
             length = int(self.headers.get("Content-Length", "0"))
             raw = self.rfile.read(length) if length > 0 else b"{}"
+            if state.force_next_patch_status:
+                code = state.force_next_patch_status
+                state.force_next_patch_status = 0
+                self.send_response(code)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             ev_id = self.path.rsplit("/", 1)[-1]
             ev = state.events.get(ev_id)
             if ev is None:
                 self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if state.force_next_patch_status:
+                code = state.force_next_patch_status
+                state.force_next_patch_status = 0
+                self.send_response(code)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
@@ -241,6 +297,7 @@ class _MsGraphState:
         }
         self.patch_count = 0
         self.cancel_count = 0
+        self.force_next_patch_status = 0
 
 
 def _start_mock_msgraph(state: _MsGraphState) -> tuple[HTTPServer, str]:
@@ -259,6 +316,13 @@ def _start_mock_msgraph(state: _MsGraphState) -> tuple[HTTPServer, str]:
         def do_PATCH(self) -> None:  # noqa: N802
             length = int(self.headers.get("Content-Length", "0"))
             raw = self.rfile.read(length) if length > 0 else b"{}"
+            if state.force_next_patch_status:
+                code = state.force_next_patch_status
+                state.force_next_patch_status = 0
+                self.send_response(code)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             ev_id = self.path.rsplit("/", 1)[-1]
             ev = state.events.get(ev_id)
             if ev is None:
@@ -1756,6 +1820,261 @@ def run_benchmark() -> dict[str, Any]:
                                                     ("cli_sync_audit_offline_json_and_zero_secret_leak", m8_6),
                                                 ]:
                                                     results.append(_run_check(n, f))
+
+                                                # ----------------------------------------------------------
+                                                # 9. Batch Rollback 412 Isolation & 502/503 Resilience (6 cases -> 58/58)
+                                                # ----------------------------------------------------------
+                                                cd9_state = _CalDavState()
+                                                cd9_state.resources = {
+                                                    "/cal/b1.ics": {
+                                                        "etag": '"cd9-b1-v1"',
+                                                        "ics": (
+                                                            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//SlotMend//CD9//EN\r\n"
+                                                            "BEGIN:VEVENT\r\nUID:cd9-b1@slotmend.local\r\nSUMMARY:Họp CD9 Một\r\n"
+                                                            "DTSTART;TZID=Asia/Ho_Chi_Minh:20261218T090000\r\n"
+                                                            "DTEND;TZID=Asia/Ho_Chi_Minh:20261218T100000\r\n"
+                                                            "LOCATION:Phòng CD9-1 Gốc\r\nSTATUS:CONFIRMED\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+                                                        ),
+                                                    },
+                                                    "/cal/b2.ics": {
+                                                        "etag": '"cd9-b2-v1"',
+                                                        "ics": (
+                                                            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//SlotMend//CD9//EN\r\n"
+                                                            "BEGIN:VEVENT\r\nUID:cd9-b2@slotmend.local\r\nSUMMARY:Họp CD9 Hai\r\n"
+                                                            "DTSTART;TZID=Asia/Ho_Chi_Minh:20261218T130000\r\n"
+                                                            "DTEND;TZID=Asia/Ho_Chi_Minh:20261218T140000\r\n"
+                                                            "LOCATION:Phòng CD9-2 Gốc\r\nSTATUS:CONFIRMED\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+                                                        ),
+                                                    },
+                                                }
+                                                cd9_srv, cd9_url = _start_mock_caldav(cd9_state)
+                                                g9_state = _GoogleState()
+                                                g9_state.events["g-2"] = {
+                                                    "id": "g-2",
+                                                    "iCalUID": "g-evt-2@slotmend.local",
+                                                    "etag": '"g-etag-2-v1"',
+                                                    "summary": "Họp Google Thứ Hai",
+                                                    "location": "Phòng G2 Gốc",
+                                                    "description": "Ghi chú G2",
+                                                    "status": "confirmed",
+                                                    "start": {"dateTime": "2026-12-19T10:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+                                                    "end": {"dateTime": "2026-12-19T11:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+                                                }
+                                                g9_srv, g9_url = _start_mock_google(g9_state)
+                                                ms9_state = _MsGraphState()
+                                                ms9_srv, ms9_url = _start_mock_msgraph(ms9_state)
+                                                try:
+                                                    with TestClient(create_app(db_path=str(Path(tmp) / "m9_resilience.db"))) as c9:
+
+                                                        def m9_1() -> str:
+                                                            # CalDAV batch rollback isolates 412 conflict on event #2 while restoring event #1
+                                                            c9.post("/api/integrations/pull", json={"provider": "caldav", "endpoint_url": cd9_url})
+                                                            evs = {e["uid"]: e["id"] for e in c9.get("/api/events").json()}
+                                                            id1, id2 = evs["cd9-b1@slotmend.local"], evs["cd9-b2@slotmend.local"]
+                                                            c9.patch(f"/api/events/{id1}", json={"location": "Phòng CD9-1 Đợt"})
+                                                            c9.patch(f"/api/events/{id2}", json={"location": "Phòng CD9-2 Đợt"})
+                                                            qp = c9.post(
+                                                                "/api/integrations/queue/push",
+                                                                json={
+                                                                    "items": [{"event_id": id1}, {"event_id": id2}],
+                                                                    "allow_write": True,
+                                                                    "confirm_push": True,
+                                                                },
+                                                            ).json()
+                                                            assert qp["applied_count"] == 2
+                                                            # Remote edits b2 independently after batch push -> bumps ETag
+                                                            assert cd9_state.resources is not None
+                                                            cd9_state.resources["/cal/b2.ics"]["ics"] = cd9_state.resources["/cal/b2.ics"]["ics"].replace(
+                                                                "Phòng CD9-2 Đợt", "Phòng CD9-2 Từ Xa Mới"
+                                                            )
+                                                            cd9_state.resources["/cal/b2.ics"]["etag"] = '"cd9-b2-remote-newer"'
+
+                                                            rb = c9.post(
+                                                                "/api/integrations/queue/rollback",
+                                                                json={
+                                                                    "batch_id": qp["batch_id"],
+                                                                    "allow_write": True,
+                                                                    "confirm_rollback": True,
+                                                                },
+                                                            ).json()
+                                                            assert rb["rolled_back_count"] == 1
+                                                            assert rb["conflict_count"] == 1
+                                                            assert "Phòng CD9-1 Gốc" in cd9_state.resources["/cal/b1.ics"]["ics"]
+                                                            assert "Phòng CD9-2 Từ Xa Mới" in cd9_state.resources["/cal/b2.ics"]["ics"]
+                                                            return "caldav_batch_rb_412_isolated=1_ok_1_conflict"
+
+                                                        def m9_2() -> str:
+                                                            # Google batch rollback isolates 412 conflict on event #2 while restoring event #1
+                                                            c9.post(
+                                                                "/api/integrations/pull",
+                                                                json={
+                                                                    "provider": "google_calendar",
+                                                                    "endpoint_url": g9_url,
+                                                                    "bearer_token": "ya29.M9_G_SECRET",
+                                                                },
+                                                            )
+                                                            evs = {e["uid"]: e["id"] for e in c9.get("/api/events").json()}
+                                                            id1, id2 = evs["g-evt-1@slotmend.local"], evs["g-evt-2@slotmend.local"]
+                                                            c9.patch(f"/api/events/{id1}", json={"location": "Quán G1 Đợt"})
+                                                            c9.patch(f"/api/events/{id2}", json={"location": "Phòng G2 Đợt"})
+                                                            qp = c9.post(
+                                                                "/api/integrations/queue/push",
+                                                                json={
+                                                                    "items": [{"event_id": id1}, {"event_id": id2}],
+                                                                    "allow_write": True,
+                                                                    "confirm_push": True,
+                                                                    "bearer_token": "ya29.M9_G_SECRET",
+                                                                },
+                                                            ).json()
+                                                            assert qp["applied_count"] == 2
+                                                            g9_state.events["g-2"]["location"] = "Phòng G2 Remote Newer"
+                                                            g9_state.events["g-2"]["etag"] = '"g-etag-2-remote-newer"'
+
+                                                            rb = c9.post(
+                                                                "/api/integrations/queue/rollback",
+                                                                json={
+                                                                    "batch_id": qp["batch_id"],
+                                                                    "allow_write": True,
+                                                                    "confirm_rollback": True,
+                                                                    "bearer_token": "ya29.M9_G_SECRET",
+                                                                },
+                                                            ).json()
+                                                            assert rb["rolled_back_count"] == 1
+                                                            assert rb["conflict_count"] == 1
+                                                            assert g9_state.events["g-1"]["location"] == "Quán Cũ Google"
+                                                            assert g9_state.events["g-2"]["location"] == "Phòng G2 Remote Newer"
+                                                            return "google_batch_rb_412_isolated=1_ok_1_conflict"
+
+                                                        def m9_3() -> str:
+                                                            # Outlook/Graph batch rollback isolates 412 conflict on event #2 while restoring event #1
+                                                            c9.post(
+                                                                "/api/integrations/pull",
+                                                                json={
+                                                                    "provider": "microsoft_graph",
+                                                                    "endpoint_url": ms9_url,
+                                                                    "bearer_token": "eyJ.M9_MS_SECRET",
+                                                                },
+                                                            )
+                                                            evs = {e["uid"]: e["id"] for e in c9.get("/api/events").json()}
+                                                            id1, id2 = evs["ms-dinner-01@slotmend.local"], evs["ms-tokyo-01@slotmend.local"]
+                                                            c9.patch(f"/api/events/{id1}", json={"location": "Quán MS1 Đợt"})
+                                                            c9.patch(f"/api/events/{id2}", json={"location": "Teams MS2 Đợt"})
+                                                            qp = c9.post(
+                                                                "/api/integrations/queue/push",
+                                                                json={
+                                                                    "items": [{"event_id": id1}, {"event_id": id2}],
+                                                                    "allow_write": True,
+                                                                    "confirm_push": True,
+                                                                    "bearer_token": "eyJ.M9_MS_SECRET",
+                                                                },
+                                                            ).json()
+                                                            assert qp["applied_count"] == 2
+                                                            ms9_state.events["ms-tokyo-1"]["location"] = {"displayName": "Teams MS2 Remote Newer"}
+                                                            ms9_state.events["ms-tokyo-1"]["@odata.etag"] = 'W/"ms-tokyo-remote-newer"'
+
+                                                            rb = c9.post(
+                                                                "/api/integrations/queue/rollback",
+                                                                json={
+                                                                    "batch_id": qp["batch_id"],
+                                                                    "allow_write": True,
+                                                                    "confirm_rollback": True,
+                                                                    "bearer_token": "eyJ.M9_MS_SECRET",
+                                                                },
+                                                            ).json()
+                                                            assert rb["rolled_back_count"] == 1
+                                                            assert rb["conflict_count"] == 1
+                                                            assert ms9_state.events["ms-evt-1"]["location"]["displayName"] == "Quán Cũ Outlook"
+                                                            assert ms9_state.events["ms-tokyo-1"]["location"]["displayName"] == "Teams MS2 Remote Newer"
+                                                            return "outlook_batch_rb_412_isolated=1_ok_1_conflict"
+
+                                                        def m9_4() -> str:
+                                                            # CalDAV transient HTTP 503 preserves local calendar, ETag & writes 0 false audit rows
+                                                            evs = {e["uid"]: e["id"] for e in c9.get("/api/events").json()}
+                                                            id1 = evs["cd9-b1@slotmend.local"]
+                                                            aud_before = len(c9.get("/api/integrations/push/audit?provider=caldav").json())
+                                                            c9.patch(f"/api/events/{id1}", json={"location": "Phòng CD9-1 Thử 503"})
+                                                            cd9_state.force_next_put_status = 503
+                                                            res = c9.post(
+                                                                "/api/integrations/push",
+                                                                json={
+                                                                    "event_id": id1,
+                                                                    "allow_write": True,
+                                                                    "confirm_push": True,
+                                                                    "password": "CD9_503_PASSWORD_XYZ",
+                                                                },
+                                                            )
+                                                            assert res.status_code == 200
+                                                            body = res.json()
+                                                            assert body["status"] == "REJECTED" and "503" in body["message"]
+                                                            assert len(c9.get("/api/integrations/push/audit?provider=caldav").json()) == aud_before
+                                                            assert next(e for e in c9.get("/api/events").json() if e["id"] == id1)["location"] == "Phòng CD9-1 Thử 503"
+                                                            assert "CD9_503_PASSWORD_XYZ" not in "\n".join(log_records)
+                                                            return "caldav_503_safe_reject_0_audit=ok"
+
+                                                        def m9_5() -> str:
+                                                            # Google transient HTTP 502 preserves local calendar, ETag & writes 0 false audit rows
+                                                            evs = {e["uid"]: e["id"] for e in c9.get("/api/events").json()}
+                                                            id1 = evs["g-evt-1@slotmend.local"]
+                                                            aud_before = len(c9.get("/api/integrations/push/audit?provider=google_calendar").json())
+                                                            c9.patch(f"/api/events/{id1}", json={"location": "Quán G1 Thử 502"})
+                                                            g9_state.force_next_patch_status = 502
+                                                            res = c9.post(
+                                                                "/api/integrations/push",
+                                                                json={
+                                                                    "event_id": id1,
+                                                                    "allow_write": True,
+                                                                    "confirm_push": True,
+                                                                    "bearer_token": "ya29.G9_502_SECRET_XYZ",
+                                                                },
+                                                            )
+                                                            assert res.status_code == 200
+                                                            body = res.json()
+                                                            assert body["status"] == "REJECTED" and "502" in body["message"]
+                                                            assert len(c9.get("/api/integrations/push/audit?provider=google_calendar").json()) == aud_before
+                                                            assert next(e for e in c9.get("/api/events").json() if e["id"] == id1)["location"] == "Quán G1 Thử 502"
+                                                            assert "G9_502_SECRET_XYZ" not in "\n".join(log_records)
+                                                            return "google_502_safe_reject_0_audit=ok"
+
+                                                        def m9_6() -> str:
+                                                            # Outlook/Graph transient HTTP 502 preserves local calendar, ETag & writes 0 false audit rows
+                                                            evs = {e["uid"]: e["id"] for e in c9.get("/api/events").json()}
+                                                            id1 = evs["ms-dinner-01@slotmend.local"]
+                                                            aud_before = len(c9.get("/api/integrations/push/audit?provider=microsoft_graph").json())
+                                                            c9.patch(f"/api/events/{id1}", json={"location": "Quán MS1 Thử 502"})
+                                                            ms9_state.force_next_patch_status = 502
+                                                            res = c9.post(
+                                                                "/api/integrations/push",
+                                                                json={
+                                                                    "event_id": id1,
+                                                                    "allow_write": True,
+                                                                    "confirm_push": True,
+                                                                    "bearer_token": "eyJ.MS9_502_SECRET_XYZ",
+                                                                },
+                                                            )
+                                                            assert res.status_code == 200
+                                                            body = res.json()
+                                                            assert body["status"] == "REJECTED" and "502" in body["message"]
+                                                            assert len(c9.get("/api/integrations/push/audit?provider=microsoft_graph").json()) == aud_before
+                                                            assert next(e for e in c9.get("/api/events").json() if e["id"] == id1)["location"] == "Quán MS1 Thử 502"
+                                                            assert "MS9_502_SECRET_XYZ" not in "\n".join(log_records)
+                                                            return "outlook_502_safe_reject_0_audit=ok"
+
+                                                        for n, f in [
+                                                            ("caldav_batch_rollback_isolates_412_conflict", m9_1),
+                                                            ("google_batch_rollback_isolates_412_conflict", m9_2),
+                                                            ("outlook_batch_rollback_isolates_412_conflict", m9_3),
+                                                            ("caldav_503_transient_error_preserves_state_and_audit", m9_4),
+                                                            ("google_502_transient_error_preserves_state_and_audit", m9_5),
+                                                            ("outlook_502_transient_error_preserves_state_and_audit", m9_6),
+                                                        ]:
+                                                            results.append(_run_check(n, f))
+                                                finally:
+                                                    cd9_srv.shutdown()
+                                                    cd9_srv.server_close()
+                                                    g9_srv.shutdown()
+                                                    g9_srv.server_close()
+                                                    ms9_srv.shutdown()
+                                                    ms9_srv.server_close()
                                         finally:
                                             cd8_srv.shutdown()
                                             cd8_srv.server_close()

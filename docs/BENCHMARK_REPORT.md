@@ -802,13 +802,53 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Số lệnh CLI ngoại tuyến | `12` | **`13`** (thêm `slotmend sync-audit --provider/--batch-id/--json`) |
 | Hoàn tác lịch sử từng lần trên Web UI & lọc `GET /api/integrations/push/audit` | Chỉ hoàn tác lần cuối | **Bảng lịch sử + hoàn tác chọn lọc theo `push_id` khóa `allow_write` & `If-Match`** |
 
-## 67. Cải tiến hậu-1.0 #67 (Chốt Đợt 16) — Fuzz `2,250/2,250`, Chrome E2E `15/15`, WCAG `30/30` & Đóng gói `slotmend.exe` (`22/22` smoke, `20.03 MB`, `1.17s`) + `SHA256SUMS.txt`
+## 67. Cải tiến hậu-1.0 #67 (`809c418`, Chốt Đợt 16) — Fuzz `2,250/2,250`, Chrome E2E `15/15`, WCAG `30/30` & Đóng gói `slotmend.exe` (`22/22` smoke, `20.03 MB`, `1.17s`) + `SHA256SUMS.txt`
 
 - **Lệnh tái hiện:** `python -m benchmarks.run_property_fuzz`, `pytest tests/test_e2e_playwright.py tests/test_a11y_audit.py`, `.\scripts\build-windows-exe.ps1 -Mode onedir`, `python -m benchmarks.run_packaging_smoke`, và `python scripts/prepare_release.py`.
 - **Kết quả đo cuối Đợt 16:**
   - **Property-based & Fuzz (`seed=20261216`):** **`2,000/2,000 → 2,250/2,250 PASS (0 lỗi trong 3.06s)`** (thêm `250/250` ca song ngữ Việt–Anh + địa chỉ + nhắc việc).
   - **Trình duyệt thật Chrome:** Playwright E2E **`14/14 → 15/15 PASS`** (ca #15 xác minh trọn luồng Đẩy → Lịch sử kiểm toán → khóa chỉ đọc → Hoàn tác chọn lọc `If-Match`); WCAG 2.1 AA **`28/28 → 30/30 PASS`** (`7/7` region landmarks có nhãn duy nhất hợp lệ, `0` lỗi tương phản, `>= 36px`, `0px` tràn ngang `360px`).
   - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.03 MB`** (`43.04 MB` giải nén, `668` tệp), khởi động lạnh trung vị **`1,174.9 ms`** (`1,169.2 ms` min), **`22/22` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm `v12` song ngữ + địa chỉ & `slotmend.exe sync-audit --json`), xác minh `SHA256SUMS.txt` 100%.
+
+## 68. Cải tiến hậu-1.0 #68 (`cb2ae17`) — Nhắc việc tương đối đa tầng (`[-60, -20]`, gộp bổ sung, `schema v8`) & Benchmark nhắc việc `26/26`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_reminders_benchmark` và `pytest tests/test_reminder_scheduler.py`.
+- **Kết quả đo trước → sau:**
+
+| Chỉ số | Trước (`809c418`) | Sau (`cb2ae17`) |
+|---|---:|---:|
+| Kịch bản kiểm định bộ lập lịch nhắc việc cục bộ | `20/20` (`schema v7`) | **`26/26 (100%, schema v8)`** |
+| Hỗ trợ nhiều tầng nhắc trong 1 hội thoại & gộp bổ sung | 1 tầng tương đối | **Đa tầng (`60p + 20p`, thêm tầng mới giữ nguyên tầng cũ & giữ `VALARM` cố định, hoãn/xong độc lập từng tầng, bảo toàn qua `.smbak` & Hoàn tác)** |
+
+## 69. Cải tiến hậu-1.0 #69 (`0a5cebb`) — OCR cục bộ mở rộng 48 ảnh chụp cực khó (`42/42 → 48/48`: vignette, `10px`, Telegram Dark, ALL-CAPS, crop desktop rộng, nghiêng `4.2°`)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_ocr_benchmark` và `pytest tests/test_local_ocr.py`.
+- **Kết quả đo trước → sau (100% offline trên Windows WinRT OCR):**
+
+| Chỉ số | Trước (`cb2ae17`) | Sau (`0a5cebb`) |
+|---|---:|---:|
+| Khớp đề xuất đầu cuối (48 ảnh) | `42/42` (tập cũ) | **`48/48 (100%)`** |
+| Tập 40 ảnh khó | `34/34` (tập cũ) | **`40/40 (100%)`** |
+| CER trung bình toàn tập (48 ảnh) | `0.1587` | **`0.1467`** (`ocr_47` desktop crop giảm CER **`3.0×`**) |
+
+## 70. Cải tiến hậu-1.0 #70 (`7196086`) — Giao diện Tối / Sáng (`Dark Mode`) WCAG 2.1 AA (`Alt+D`, `localStorage`), WCAG `34/34` & Chrome E2E #16
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_a11y_audit` và `pytest tests/test_a11y_audit.py tests/test_e2e_playwright.py`.
+- **Kết quả đo trước → sau trên Chrome thật:**
+
+| Chỉ số | Trước (`0a5cebb`) | Sau (`7196086`) |
+|---|---:|---:|
+| Hạng mục kiểm định WCAG 2.1 AA + Bàn phím + Màn hình hẹp | `30/30` (chỉ Light Mode) | **`34/34 (100%, cả Light & Dark Mode)`** |
+| Tương phản văn bản Dark Mode (toàn vùng làm việc + bảng gộp + hộp thoại) | Chưa có Dark Mode | **`149/149` phần tử `>= 4.5:1` (`0` lỗi), `0px` tràn ngang `360px`/`375px`** |
+| Playwright Chrome E2E | `15/15` | **`16/16 PASS`** (kiểm nút chuyển, lưu `localStorage` qua `reload`, `Alt+D`, phân tích & áp dụng trong Dark Mode) |
+
+## 71. Cải tiến hậu-1.0 #71 (Chốt Đợt 17) — Hoàn tác cả đợt (`batch_id`) trên Web UI, Ma trận 3 nhà cung cấp mock `58/58`, Chrome E2E `17/17` & `slotmend.exe` (`24/24` smoke, `20.03 MB`, `1.17s`) + `SHA256SUMS.txt`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_integrations_benchmark`, `pytest tests/test_calendar_providers.py tests/test_e2e_playwright.py`, `.\scripts\prepare-release.ps1 -RebuildWindowsPortable`, và `python -m benchmarks.run_packaging_smoke`.
+- **Kết quả đo cuối Đợt 17:**
+  - **Ma trận an toàn 3 nhà cung cấp mock cục bộ (`CalDAV` + `Google` + `Outlook`, `0` tài khoản thật):** **`52/52 → 58/58 (100%, 2,854.1 ms)`** — chứng minh cô lập `HTTP 412` theo từng sự kiện khi hoàn tác cả đợt `batch_id` trên cả 3 giao thức (sự kiện chưa đổi hoàn tác sạch, sự kiện đổi bên lịch ngoài giữ nguyên 100%) và chống lỗi mạng thoáng qua `HTTP 502`/`503` (bảo toàn lịch cục bộ, `0` bản ghi kiểm toán giả, `0` lộ token/mật khẩu).
+  - **Trình duyệt thật Chrome:** Playwright E2E **`16/16 → 17/17 PASS`** (ca #17 kiểm trọn luồng đẩy 2 sự kiện chung `batch_id` → mở Lịch sử kiểm toán → kiểm khóa chỉ đọc nút **"Hoàn tác cả đợt"** → bật `allow_write` → 1-nhấp hoàn tác cả 2 sự kiện & tự tắt `allow_write`).
+  - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.03 MB`** (`43.05 MB` giải nén, `668` tệp), khởi động lạnh trung vị **`1,167.3 ms`** (`1,155.2 ms` min), **`24/24` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm nhắc việc tương đối đa tầng `60p + 20p`, `schema v8` & tài sản Dark Mode / hoàn tác đợt), xác minh `SHA256SUMS.txt` 100% (`privacy_scan_clean: true`).
 
 
 

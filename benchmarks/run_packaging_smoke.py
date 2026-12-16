@@ -314,6 +314,55 @@ def _measure_single_launch(exe_path: Path, db_path: Path, run_smoke: bool) -> tu
                         and ch12.get("location") == "125 Nguyễn Huệ, Quận 1"
                     )
                 smoke_checks["v12_bilingual_and_address_api"] = v12_ok
+
+                # Verify #68 multi-tier relative reminders (60m + 20m) inside frozen exe
+                r_mt = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": (
+                            "Minh: Họp rà soát giao diện giữ nguyên giờ nhé, "
+                            "nhắc trước 1 tiếng và trước 20 phút để chuẩn bị."
+                        ),
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                mt_ok = False
+                if r_mt.status_code == 200:
+                    pmt = r_mt.json()
+                    if pmt.get("outcome") == "PROPOSE_UPDATE" and pmt.get("proposal_id"):
+                        r_mt_ap = client.post(
+                            f"{base}/api/proposals/apply",
+                            json={"proposal_id": pmt["proposal_id"]},
+                        )
+                        if r_mt_ap.status_code == 200 and r_mt_ap.json().get("status") == "APPLIED":
+                            r_evs = client.get(f"{base}/api/events").json()
+                            rev_mt = next(
+                                (e for e in r_evs if e.get("uid") == "demo-design-review@slotmend.local"),
+                                None,
+                            )
+                            if rev_mt:
+                                tiers = set()
+                                if rev_mt.get("relative_reminder_minutes"):
+                                    tiers.add(int(rev_mt["relative_reminder_minutes"]))
+                                for extra_m in rev_mt.get("extra_relative_reminders", []):
+                                    tiers.add(int(extra_m))
+                                mt_ok = {60, 20}.issubset(tiers)
+                smoke_checks["multi_tier_relative_reminders_api"] = mt_ok
+
+                # Verify #70 Dark Mode WCAG assets & #71 batch rollback UI bundled inside frozen exe
+                r_html = client.get(f"{base}/")
+                r_css = client.get(f"{base}/static/styles.css")
+                r_js = client.get(f"{base}/static/app.js")
+                smoke_checks["dark_mode_and_batch_rollback_ui_assets"] = (
+                    r_html.status_code == 200
+                    and 'id="btn-theme-toggle"' in r_html.text
+                    and r_css.status_code == 200
+                    and '[data-theme="dark"]' in r_css.text
+                    and r_js.status_code == 200
+                    and "slotmend_theme" in r_js.text
+                    and "btn-remote-audit-rollback-batch" in r_js.text
+                )
         return cold_ms, smoke_checks
     finally:
         proc.terminate()
@@ -360,7 +409,7 @@ def run_packaging_smoke(
         doc_ok = False
         if doc_proc.returncode == 0 and doc_proc.stdout.strip():
             doc_json = json.loads(doc_proc.stdout)
-            doc_ok = bool(doc_json.get("db_healthy")) and int(doc_json.get("schema_version", 0)) >= 7
+            doc_ok = bool(doc_json.get("db_healthy")) and int(doc_json.get("schema_version", 0)) >= 8
         smoke_checks["frozen_cli_doctor_json"] = doc_ok
 
         # Direct offline CLI reminders check (`slotmend.exe reminders --json`)

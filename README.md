@@ -73,6 +73,7 @@ Mở trình duyệt tại `http://127.0.0.1:8000` và bấm **Nạp dữ liệu 
 - `Ctrl+Enter` trong ô chat: Phân tích đề xuất
 - `Alt+A`: Duyệt & Lưu đề xuất hiện tại
 - `Alt+Z`: Hoàn tác thay đổi gần nhất
+- `Alt+D`: Chuyển giao diện Tối / Sáng chuẩn WCAG 2.1 AA (lưu cục bộ)
 - `/`: Nhảy nhanh tới ô tìm kiếm cuộc hẹn
 - `?`: Mở bảng hướng dẫn phím tắt
 - `Esc`: Đóng hộp thoại hoặc bảng xem trước bản gộp
@@ -80,7 +81,7 @@ Mở trình duyệt tại `http://127.0.0.1:8000` và bấm **Nạp dữ liệu 
 ## Đóng gói & cài đặt độc lập trên Windows (không cần Python, không cần quyền Admin)
 
 ```powershell
-# Đóng gói bản portable khởi động nhanh (20.01 MB zip kèm AES-256-GCM, khởi động lạnh ~1.15s, 0 giải nén ổ C:)
+# Đóng gói bản portable khởi động nhanh (20.03 MB zip kèm AES-256-GCM, khởi động lạnh ~1.17s, 24/24 smoke PASS, 0 giải nén ổ C:)
 .\scripts\build-windows-exe.ps1 -Mode onedir
 
 # Cài vào %LOCALAPPDATA%\SlotMend + Start Menu + Add/Remove Programs (không cần Admin)
@@ -144,7 +145,7 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 - [CHANGELOG.md](CHANGELOG.md) — Ghi chú phát hành đầy đủ từ v1.0.0 tới v1.1.0
 - [docs/HANDOFF.md](docs/HANDOFF.md) — Bản giao việc và tiêu chí nghiệm thu v1.0
 - [docs/DECISIONS.md](docs/DECISIONS.md) — Các quyết định kiến trúc (ADR)
-- [docs/BENCHMARK_REPORT.md](docs/BENCHMARK_REPORT.md) — Báo cáo đo 262 hội thoại (10 tập), 34 ca đồng bộ lịch ngoài, 24 ca iTIP, 30 ảnh OCR, 2,000 ca fuzz & toàn bộ phép đo hậu-1.0
+- [docs/BENCHMARK_REPORT.md](docs/BENCHMARK_REPORT.md) — Báo cáo đo 310 hội thoại (12 tập), 58 ca đồng bộ lịch ngoài, 26 ca nhắc việc đa tầng, 24 ca iTIP, 48 ảnh OCR, 2,250 ca fuzz, 34/34 WCAG & toàn bộ phép đo hậu-1.0
 - [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) — Kịch bản demo 60–90 giây
 - [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) — Sơ đồ kiến trúc và hướng dẫn sử dụng hằng ngày
 - [docs/LICENSES.md](docs/LICENSES.md) — Danh sách giấy phép và phụ thuộc đã kiểm tra
