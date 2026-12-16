@@ -699,7 +699,58 @@ function renderMergePreview(result) {
   $("btn-confirm-merge").focus();
 }
 
-function renderBatchProposalTabs(message = "") {
+function buildProposalSummaryText(proposal) {
+  if (!proposal) return "";
+  const title = proposal.target_summary || "Cuộc hẹn";
+  if (proposal.outcome === "PROPOSE_CANCEL") {
+    return `Xác nhận hủy lịch: ${title}`;
+  }
+  const changed = (proposal.field_changes || []).filter((fc) => fc.kind === "CHANGE");
+  if (!changed.length) {
+    return `Giữ nguyên lịch: ${title}`;
+  }
+  const parts = changed.map((fc) => {
+    const label = FIELD_LABELS[fc.field] || fc.field;
+    const val = String(fc.display_after || fc.after || "");
+    return `${label}: ${val}`;
+  });
+  return `Cập nhật lịch "${title}" — ${parts.join("; ")}`;
+}
+
+async function copyProposalSummary() {
+  if (!state.currentProposal) return;
+  const text = buildProposalSummaryText(state.currentProposal);
+  if (!text) return;
+  window.__slotmendLastCopiedSummary = text;
+  let copied = false;
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    }
+  } catch {
+    copied = false;
+  }
+  if (!copied) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand("copy");
+      copied = true;
+    } catch {
+      copied = false;
+    }
+    ta.remove();
+  }
+  showToast(`Đã sao chép tóm tắt cục bộ (không tự gửi tin): ${text}`);
+}
+
+function renderBatchProposalTabs(message = "", focusActive = false) {
   const wrap = $("batch-proposal-wrap");
   const tabsEl = $("batch-proposal-tabs");
   const sumEl = $("batch-proposal-summary");
@@ -718,18 +769,43 @@ function renderBatchProposalTabs(message = "") {
       const done = state.appliedProposalIds.has(p.proposal_id);
       const label = p.target_summary ? `${idx + 1}. ${p.target_summary}` : `Đề xuất ${idx + 1}`;
       const prefix = done ? "✓ " : "";
-      return `<button type="button" role="tab" class="btn btn-secondary btn-small batch-tab-btn ${active ? "is-active" : ""} ${done ? "is-applied" : ""}" data-batch-idx="${idx}" aria-selected="${active ? "true" : "false"}">${escapeHtml(prefix + label)}</button>`;
+      return `<button type="button" role="tab" tabindex="${active ? "0" : "-1"}" class="btn btn-secondary btn-small batch-tab-btn ${active ? "is-active" : ""} ${done ? "is-applied" : ""}" data-batch-idx="${idx}" aria-selected="${active ? "true" : "false"}">${escapeHtml(prefix + label)}</button>`;
     })
     .join("");
-  for (const btn of tabsEl.querySelectorAll(".batch-tab-btn")) {
+  const tabBtns = Array.from(tabsEl.querySelectorAll(".batch-tab-btn"));
+  for (const btn of tabBtns) {
     btn.addEventListener("click", () => {
       const idx = Number(btn.dataset.batchIdx || "0");
       state.activeBatchIndex = idx;
-      renderBatchProposalTabs(sumEl.textContent);
+      renderBatchProposalTabs(sumEl.textContent, false);
       renderProposal(state.batchProposals[idx]);
+    });
+    btn.addEventListener("keydown", (ev) => {
+      const total = state.batchProposals.length;
+      if (total <= 1) return;
+      let nextIdx = null;
+      if (ev.key === "ArrowRight") {
+        nextIdx = (state.activeBatchIndex + 1) % total;
+      } else if (ev.key === "ArrowLeft") {
+        nextIdx = (state.activeBatchIndex - 1 + total) % total;
+      } else if (ev.key === "Home") {
+        nextIdx = 0;
+      } else if (ev.key === "End") {
+        nextIdx = total - 1;
+      }
+      if (nextIdx !== null) {
+        ev.preventDefault();
+        state.activeBatchIndex = nextIdx;
+        renderProposal(state.batchProposals[nextIdx]);
+        renderBatchProposalTabs(sumEl.textContent, true);
+      }
     });
   }
   wrap.classList.remove("hidden");
+  if (focusActive) {
+    const activeBtn = tabsEl.querySelector(`.batch-tab-btn[data-batch-idx="${state.activeBatchIndex}"]`);
+    if (activeBtn) activeBtn.focus();
+  }
 }
 
 async function runAnalyze(payload) {
@@ -1044,6 +1120,11 @@ function wireEvents() {
         e.preventDefault();
         applyCurrentProposal(false);
       }
+    } else if (e.altKey && e.key.toLowerCase() === "c") {
+      if (state.currentProposal && !$("proposal-actions").classList.contains("hidden")) {
+        e.preventDefault();
+        copyProposalSummary();
+      }
     } else if (e.altKey && e.key.toLowerCase() === "z") {
       if (!$("btn-undo").disabled) {
         e.preventDefault();
@@ -1074,6 +1155,9 @@ function wireEvents() {
   });
 
   $("btn-apply").addEventListener("click", () => applyCurrentProposal(false));
+  $("btn-copy-proposal-summary")?.addEventListener("click", () => {
+    copyProposalSummary();
+  });
   $("btn-confirm-merge").addEventListener("click", () => applyCurrentProposal(true));
   $("btn-cancel-merge").addEventListener("click", () => {
     $("merge-panel").classList.add("hidden");

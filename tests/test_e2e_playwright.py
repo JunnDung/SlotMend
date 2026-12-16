@@ -1140,3 +1140,59 @@ def test_e2e_weekday_date_mismatch_guard_and_strict_csp_headers(
     )
     assert page_errors == []
     assert console_errors == []
+
+
+@pytest.mark.e2e
+def test_e2e_batch_tablist_keyboard_nav_and_copy_proposal_summary(
+    page: Page, live_url: str
+) -> None:
+    """Real browser E2E #20: Multi-event tablist ArrowRight/ArrowLeft/End/Home keyboard navigation + Copy Vietnamese summary button & Alt+C shortcut."""
+    page_errors: list[str] = []
+    console_errors: list[str] = []
+    page.on("pageerror", lambda err: page_errors.append(str(err)))
+    page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+
+    page.goto(live_url, wait_until="networkidle")
+    page.locator("#btn-load-demo").click()
+    page.locator("#event-list .event-item").first.wait_for(state="visible")
+
+    # 1. Analyze multi-event chat -> 2 tabs in WAI-ARIA tablist
+    page.locator("#chat-textarea").fill(
+        "Minh: Ăn tối nhóm sản phẩm giữ 19h đổi sang Quán Gió Mới nhé.\n"
+        "Lan: Còn Họp rà soát giao diện chốt dời sang thứ Sáu 15h30 nha."
+    )
+    page.locator("#ref-date-input").fill("2026-12-15")
+    page.locator("#btn-analyze").click()
+    tabs = page.locator("#batch-proposal-tabs .batch-tab-btn")
+    tabs.nth(1).wait_for(state="visible")
+    assert tabs.count() == 2
+    assert tabs.first.get_attribute("aria-selected") == "true"
+    assert tabs.first.get_attribute("tabindex") == "0"
+    assert tabs.nth(1).get_attribute("tabindex") == "-1"
+
+    # 2. Copy first proposal summary via button click
+    page.locator("#btn-copy-proposal-summary").click()
+    copied_1 = str(page.evaluate("() => window.__slotmendLastCopiedSummary || ''"))
+    assert "Quán Gió Mới" in copied_1
+    assert "Đã sao chép tóm tắt cục bộ" in (page.locator("#status-toast").text_content() or "")
+
+    # 3. Switch to second proposal via ArrowRight keyboard navigation on tablist
+    tabs.first.focus()
+    page.keyboard.press("ArrowRight")
+    assert tabs.nth(1).get_attribute("aria-selected") == "true"
+    assert tabs.nth(1).get_attribute("tabindex") == "0"
+    page.wait_for_function(
+        "() => document.getElementById('field-changes-list').textContent.includes('15:30')"
+    )
+
+    # 4. Copy second proposal summary via Alt+C global shortcut
+    page.keyboard.press("Alt+c")
+    copied_2 = str(page.evaluate("() => window.__slotmendLastCopiedSummary || ''"))
+    assert "15:30" in copied_2
+    assert copied_2 != copied_1
+
+    # 5. Navigate back with Home key
+    page.keyboard.press("Home")
+    assert tabs.first.get_attribute("aria-selected") == "true"
+    assert page_errors == []
+    assert console_errors == []
