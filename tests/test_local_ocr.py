@@ -98,7 +98,7 @@ def test_postprocess_strips_mobile_chrome_and_normalizes_latin_ocr_glitches() ->
     assert "18:02" not in cleaned
     assert "18:05" not in cleaned
     assert "Minh: Toi thu Sau an toi nhóm san pham giữ 19h nhé." in cleaned
-    assert "Ok chot đổi sang Quan Bép Xanh" in cleaned
+    assert "Ok chot đổi sang Quan Bếp Xanh" in cleaned
     assert "rời nhà trước 30 phut" in cleaned
 
 
@@ -502,4 +502,26 @@ def test_ocr_repairs_tentative_chufa_chot_de_xem_and_doi_wa() -> None:
     assert "chưa chốt" in cleaned
     assert "đổi wa" in cleaned
     assert "giao diện" in cleaned
+
+
+def test_ocr_repairs_v19_tilted_thcr_bep_xua_dau_gid_and_truncated_da() -> None:
+    from slotmend.ocr.vision_ocr import _merge_wrapped_chat_lines
+
+    noisy = [
+        "09:41 5G 98%",
+        "Nhóm Giao Diện",
+        "Minh: Hop ra soat giao diện đổi sang thc'r Nam tuan sau nữa luc 15h nhé. 11:10 .Da",
+        "Huy: An toi nhóm san pham lùi 1 tiếng rưỡi va đổi sang Quan Bép Xda nhé.",
+        "Mai: Ok chot Quan Bép Xtra.",
+        "Linh: Ok chot 16h SGT va nhac trc(dc 45 phut.",
+        "Nam: Hop ra soat giao diện đổi sang dau gid chiều thu Nam nhé.",
+    ]
+    cleaned = _merge_wrapped_chat_lines(noisy)
+    assert "11:10 .Da" not in cleaned
+    assert "thứ Nam" in cleaned
+    assert "Bếp Xưa" in cleaned
+    assert "Bép Xda" not in cleaned
+    assert "Bép Xtra" not in cleaned
+    assert "trước 45 phut" in cleaned
+    assert "dau giờ chiều" in cleaned
 

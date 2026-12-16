@@ -1074,6 +1074,75 @@ CASES: list[SyntheticOcrCase] = [
         theme="viber_purple",
         jpeg_quality=24,
     ),
+    SyntheticOcrCase(
+        case_id="ocr_85_dark_uncancel_reschedule_16h",
+        header_title="Nhóm Giao Diện",
+        messages=[
+            ("Nam", "Họp rà soát giao diện hủy đi nhé.", "10:05"),
+            ("Lan", "Khoan, đừng hủy, dời sang 16h nhé.", "10:06"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-17T16:00"},
+        theme="dark",
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_86_q20_tilted_neg4deg_tuan_sau_nua",
+        header_title="Nhóm Giao Diện",
+        messages=[
+            ("Minh", "Họp rà soát giao diện đổi sang thứ Năm tuần sau nữa lúc 15h nhé.", "11:10"),
+            ("An", "Ok chốt thứ Năm tuần sau nữa 15h.", "11:11"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-31T15:00"},
+        jpeg_quality=20,
+        rotate_deg=-4.2,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_87_night_shift_lui_1_tieng_ruoi_and_venue",
+        header_title="Nhóm Sản Phẩm",
+        messages=[
+            ("Huy", "Ăn tối nhóm sản phẩm lùi 1 tiếng rưỡi và đổi sang Quán Bếp Xưa nhé.", "16:40"),
+            ("Mai", "Ok chốt Quán Bếp Xưa.", "16:41"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T20:30", "location": "Bếp Xưa"},
+        theme="night_shift",
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_88_whatsapp_sgt_timezone_and_reminder",
+        header_title="Nhóm Giao Diện",
+        messages=[
+            ("Tuấn", "Họp rà soát giao diện đối tác chốt dời sang 16h SGT thứ Năm, nhắc trước 45 phút nhé.", "14:20"),
+            ("Linh", "Ok chốt 16h SGT và nhắc trước 45 phút.", "14:21"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-17T15:00", "relative_reminder_minutes": "45"},
+        theme="whatsapp_green",
+        jpeg_quality=24,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_89_two_part_stitch_reply_quote_chot_lai_la",
+        header_title="Nhóm Sản Phẩm",
+        reply_quote="Trả lời Minh: Ăn tối thứ Sáu 19h",
+        messages=[
+            ("An", "Ăn tối nhóm sản phẩm dời sang 19h30 ở Quán Phố Cổ nha.", "17:10"),
+            ("An", "À nhầm, đổi lại thành 20h ở Quán Vườn Trúc nhé.", "17:12"),
+            ("Vy", "Ok chốt 20h Quán Vườn Trúc.", "17:13"),
+        ],
+        screenshot_slices=((0, 2), (1, 3)),
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T20:00", "location": "Vườn Trúc"},
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_90_dark_low_contrast_vague_dau_gio_chieu_ask",
+        header_title="Nhóm Giao Diện",
+        messages=[
+            ("Nam", "Họp rà soát giao diện dời sang đầu giờ chiều thứ Năm nhé.", "09:45"),
+        ],
+        expected_outcome="NEEDS_CLARIFICATION",
+        expected_field_contains={},
+        theme="dark_low_contrast",
+    ),
 ]
 
 
@@ -1097,6 +1166,8 @@ def _levenshtein(a: str, b: str) -> int:
 def _render_chat_html(
     case: SyntheticOcrCase,
     messages: list[tuple[str, str, str]] | None = None,
+    *,
+    show_reply_quote: bool = True,
 ) -> str:
     msgs = messages if messages is not None else case.messages
     bubbles = []
@@ -1111,7 +1182,7 @@ def _render_chat_html(
         )
         quote_html = (
             f'<div class="reply-quote">{case.reply_quote}</div>'
-            if case.reply_quote and idx == 0
+            if show_reply_quote and case.reply_quote and idx == 0
             else ""
         )
         fwd_html = (
@@ -1283,7 +1354,14 @@ def run_ocr_benchmark(engine: str = "winrt", use_batch_stitch: bool = True) -> d
                 slices = case.screenshot_slices or ((0, len(case.messages)),)
                 paths: list[Path] = []
                 for idx, (s_start, s_end) in enumerate(slices):
-                    page.set_content(_render_chat_html(case, case.messages[s_start:s_end]), wait_until="load")
+                    page.set_content(
+                        _render_chat_html(
+                            case,
+                            case.messages[s_start:s_end],
+                            show_reply_quote=(idx == 0),
+                        ),
+                        wait_until="load",
+                    )
                     if case.jpeg_quality is not None:
                         out = tmp_dir / f"{case.case_id}_p{idx}.jpg"
                         page.screenshot(path=str(out), full_page=True, type="jpeg", quality=case.jpeg_quality)
