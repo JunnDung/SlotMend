@@ -191,24 +191,24 @@ TIME_DELTA_EARLY_RE = re.compile(
 
 LOCATION_PATTERNS: list[re.Pattern[str]] = [
     re.compile(
-        r"(?:(?:đổi|doi)\s*(?:quán|quan|địa\s*điểm|dia\s*diem|chỗ|chổ|cho|phòng|phong|venue|location)?\s*(?:sang|qua|thành|thanh|về|ve)\b|"
-        r"(?:chuyển|chuyen|switch)\s*(?:quán|quan|địa\s*điểm|dia\s*diem|chỗ|chổ|cho|phòng|phong|venue|location)?\s*(?:sang|qua|về|ve|to)\b|"
-        r"(?:dời|zời|doi)\s*(?:quán|quan|địa\s*điểm|dia\s*diem|chỗ|chổ|cho|phòng|phong|venue|location)\s*(?:sang|qua|về|ve)\b|"
+        r"(?:(?:đổi|doi)\s*(?:quán|quan|địa\s*điểm|dia\s*diem|chỗ|chổ|cho|phòng|phong|venue|location)?\s*(?:sang|qua|wa|thành|thanh|về|ve)\b|"
+        r"(?:chuyển|chuyen|switch)\s*(?:quán|quan|địa\s*điểm|dia\s*diem|chỗ|chổ|cho|phòng|phong|venue|location)?\s*(?:sang|qua|wa|về|ve|to)\b|"
+        r"(?:dời|zời|doi)\s*(?:quán|quan|địa\s*điểm|dia\s*diem|chỗ|chổ|cho|phòng|phong|venue|location)\s*(?:sang|qua|wa|về|ve)\b|"
         r"(?:quay\s*lại|quay\s*lai|trở\s*lại|tro\s*lai|về\s*lại|ve\s*lai)\s+|"
-        r"(?:qua|sang|chốt|chot)\s+(?=(?:quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|tầng|tang|lầu|lau|số\s+\d|so\s+\d|sảnh|sanh|cơ\s*sở|hẻm|hem|ngõ|ngo|sân|san|cổng|cong|xưởng|xuong)\b)|"
-        r"(?:\d{1,2}\s*(?:(?::|h|g|\/)\d{0,2}|(?:giờ|gio)\s*(?:rưỡi|ruoi|\d{0,2})|rưỡi|ruoi)\s*(?:trưa|trua|sáng|sang|chiều|chieu|tối|toi|am|pm)?\s*(?:ngày\s*\d{1,2}/\d{1,2})?\s+)(?:(?:ở|o|tại|tai)\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|tầng|tang|lầu|lau|số|so\s+\d|sảnh|sanh|cơ\s*sở|hẻm|hem|ngõ|ngo|sân|san|\d+\s+[A-ZÀ-Ỹ])|(?=(?:phòng|phong)\s+\d[A-Za-z0-9]*\b))|"
-        r"(?:\d{1,3}\s*(?:phút|phut|tiếng|tieng|giờ|gio)\s+)(?:ở|o|tại|tai)\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|tầng|tang|lầu|lau|số|so\s+\d|sảnh|sanh|cơ\s*sở)|"
-        r"(?:gặp|gap)\s*(?:nhau\s*|trực\s*tiếp\s*|truc\s*tiep\s*)?(?:ở|o|tại|tai)\b|(?:họp|hop)\s*(?:ở|o|tại|tai)\b|(?:ăn|an)\s*(?:ở|o|tại|tai)\b|"
+        r"\b(?:qua|wa|sang|chốt|chot)\s+(?=(?:quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toà|toa|tầng|tang|lầu|lau|số\s+\d|so\s+\d|sảnh|sanh|cơ\s*sở|hẻm|hem|ngõ|ngo|sân|san|cổng|cong|xưởng|xuong)\b)|"
+        r"(?:\d{1,2}\s*(?:(?::|h|g|\/)\d{0,2}|(?:giờ|gio)\s*(?:rưỡi|ruoi|\d{0,2})|rưỡi|ruoi)\s*(?:trưa|trua|sáng|sang|chiều|chieu|tối|toi|am|pm)?\s*(?:ngày\s*\d{1,2}/\d{1,2})?\s+)(?:(?:ở|o|tại|tai)\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toà|toa|tầng|tang|lầu|lau|số|so\s+\d|sảnh|sanh|cơ\s*sở|hẻm|hem|ngõ|ngo|sân|san|\d+\s+[A-ZÀ-Ỹ])|(?=(?:phòng|phong)\s+\d[A-Za-z0-9]*\b))|"
+        r"(?:\d{1,3}\s*(?:phút|phut|tiếng|tieng|giờ|gio)\s+)(?:ở|o|tại|tai)\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toà|toa|tầng|tang|lầu|lau|số|so\s+\d|sảnh|sanh|cơ\s*sở)|"
+        r"\b(?:gặp|gap)\s+(?:(?:nhau|trực\s*tiếp|truc\s*tiep)\s+)?(?:ở|o|tại|tai)\b|\b(?:họp|hop)\s+(?:ở|o|tại|tai)\b|\b(?:ăn|an)\s+(?:ở|o|tại|tai)\b|"
         r"(?:ý\s*mình\s*là|y\s*minh\s*la|mới\s*đúng\s*là|moi\s*dung\s*la|chính\s*xác\s*là)\s+|"
         r"(?:địa\s*điểm|dia\s*diem|venue)\s*(?:mới\s*|moi\s*)?(?:là|la|:))\s*"
-        r"([^.,;!?\n]+(?:,\s*(?:quận|quan|q\.?\s*\d|phường|phuong|p\.?\s*\d|tòa|toa|tầng|tang|lầu|lau|khu|tp\.?|thành\s*phố|hà\s*nội|hcm)[^.,;!?\n]*)?)",
+        r"([^.,;!?\n]+(?:,\s*(?:quận|quan|q\.?\s*\d|phường|phuong|p\.?\s*\d|tòa|toà|toa|tầng|tang|lầu|lau|khu|tp\.?|thành\s*phố|hà\s*nội|hcm)[^.,;!?\n]*)?)",
         re.IGNORECASE,
     ),
     re.compile(
         r"(?:\d{1,2}\s*(?:(?::|h|g)\d{0,2}|(?:giờ|gio)\s*(?:rưỡi|ruoi|\d{0,2})|rưỡi|ruoi)\s*(?:trưa|trua|sáng|sang|chiều|chieu|tối|toi|am|pm)?\s+)"
         r"(?:ở|o|tại|tai)\s+"
-        r"((?:quán|quan|phòng|phong|khách\s*sạn|khach\s*san|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|tầng|tang|lầu|lau|sảnh|sanh|cơ\s*sở|hẻm|hem|ngõ|ngo|sân|san|cổng|cong)\b[^.,;!?\n]+"
-        r"(?:,\s*(?:quận|quan|q\.?\s*\d|phường|phuong|p\.?\s*\d|tòa|toa|tầng|tang|lầu|lau|khu|tp\.?|thành\s*phố|hà\s*nội|hcm)[^.,;!?\n]*)?)",
+        r"((?:quán|quan|phòng|phong|khách\s*sạn|khach\s*san|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toà|toa|tầng|tang|lầu|lau|sảnh|sanh|cơ\s*sở|hẻm|hem|ngõ|ngo|sân|san|cổng|cong)\b[^.,;!?\n]+"
+        r"(?:,\s*(?:quận|quan|q\.?\s*\d|phường|phuong|p\.?\s*\d|tòa|toà|toa|tầng|tang|lầu|lau|khu|tp\.?|thành\s*phố|hà\s*nội|hcm)[^.,;!?\n]*)?)",
         re.IGNORECASE,
     ),
 ]
@@ -329,7 +329,8 @@ CANCEL_POS_RE = re.compile(
     r"(?:chot|ok|oke|da|xin|se|muon|se|quyet\s*dinh)\s+huy\b|"
     r"huy\s+(?:lich|keo|buoi|hop|hen|cuoc|luon|nha|nhe|di|giup)\b|"
     r"(?:không|ko|khong|khum|hong|hông)\s*(?:họp|hop)\s*(?:nữa|nua)|(?:nghỉ|nghi)\s*(?:họp|hop)|"
-    r"(?:khỏi|khoi)\s*(?:họp|hop)|(?:không|ko|khong|khum)\s*(?:đi|di)\s*(?:nữa|nua)|"
+    r"(?:khỏi|khoi)\s*(?:họp|hop)|(?:không|ko|khong|khum|k)\s*(?:đi|di)\s*(?:nữa|nua)|"
+    r"(?:tuần\s*này|tuan\s*nay|hôm\s*nay|hom\s*nay|buổi\s*này|buoi\s*nay)\s*(?:nghỉ|nghi)|"
     r"(?:dừng|dung)\s*(?:buổi|buoi)|(?:hủy|huỷ|hụy|huy)\s*(?:lịch|lich))\b",
     re.IGNORECASE,
 )
@@ -873,22 +874,27 @@ def _extract_reminder(text: str, evidence: ChatEvidence, confirmed: bool) -> Ext
             continue
         if 0 < mins <= 10_080:
             found.append((m.start(), mins, m.group(0).strip()))
-            # Check for chained secondary tier right after "và <N> phút/tiếng/ngày" (e.g., "nhắc trước 2 ngày và 30 phút")
-            tail_seg = text[m.end() : m.end() + 36]
+            # Check for chained secondary tier right after "và/với <N> phút/tiếng/ngày" or "với nửa tiếng"
+            tail_seg = text[m.end() : m.end() + 40]
             m_chain = re.match(
-                r"^\s*(?:và|va|với|voi|,|\+|&)\s*(?:trước\s*|truoc\s*)?(\d{1,3})\s*(phút|phut|p\b|mins?|tiếng|tieng|giờ|gio|h\b|ngày|ngay|days?)",
+                r"^\s*(?:và|va|với|voi|,|\+|&)\s*(?:trước\s*|truoc\s*)?"
+                r"(?:(nửa|nua)\s*(tiếng|tieng|giờ|gio)|"
+                r"(\d{1,3})\s*(phút|phut|p\b|mins?|tiếng|tieng|giờ|gio|h\b|ngày|ngay|days?))",
                 tail_seg,
                 re.IGNORECASE,
             )
             if m_chain:
-                c_val = int(m_chain.group(1))
-                c_unit = m_chain.group(2).lower()
-                if c_unit in ("ngày", "ngay", "day", "days"):
-                    c_mins = c_val * 1440
-                elif c_unit in ("tiếng", "tieng", "giờ", "gio", "h"):
-                    c_mins = c_val * 60
+                if m_chain.group(1):
+                    c_mins = 30
                 else:
-                    c_mins = c_val
+                    c_val = int(m_chain.group(3))
+                    c_unit = m_chain.group(4).lower()
+                    if c_unit in ("ngày", "ngay", "day", "days"):
+                        c_mins = c_val * 1440
+                    elif c_unit in ("tiếng", "tieng", "giờ", "gio", "h"):
+                        c_mins = c_val * 60
+                    else:
+                        c_mins = c_val
                 if 0 < c_mins <= 10_080:
                     found.append((m.end() + m_chain.start(), c_mins, m_chain.group(0).strip()))
 
