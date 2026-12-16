@@ -776,6 +776,117 @@ def _measure_single_launch(exe_path: Path, db_path: Path, run_smoke: bool) -> tu
                     ms_srv.shutdown()
                     ms_srv.server_close()
                 smoke_checks["batch24_msgraph_partial_patch_preserves_html_api"] = b24_ms_ok
+
+                # Verify #100 v19 un-cancel + multi-week + vague mid-day guard inside frozen exe
+                r_v19_uc = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": (
+                            "Nam: Hủy buổi họp rà soát giao diện thứ Năm đi nhé\n"
+                            "Lan: Khoan, đừng hủy, dời sang 16h nhé"
+                        ),
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                r_v19_mw = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": "Minh: Họp rà soát giao diện đổi sang thứ Năm tuần sau nữa lúc 15h nhé.",
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                r_v19_ask = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": "Lan: Họp rà soát giao diện dời sang đầu giờ chiều thứ Năm nhé.",
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                v19_ok = False
+                if r_v19_uc.status_code == 200 and r_v19_mw.status_code == 200 and r_v19_ask.status_code == 200:
+                    uc_p = r_v19_uc.json()
+                    mw_p = r_v19_mw.json()
+                    ask_p = r_v19_ask.json()
+                    uc_ch = {fc["field"]: fc["after"] for fc in uc_p.get("field_changes", [])}
+                    mw_ch = {fc["field"]: fc["after"] for fc in mw_p.get("field_changes", [])}
+                    v19_ok = (
+                        uc_p.get("outcome") == "PROPOSE_UPDATE"
+                        and str(uc_ch.get("start_at", "")).startswith("2026-12-17T16:00")
+                        and mw_p.get("outcome") == "PROPOSE_UPDATE"
+                        and str(mw_ch.get("start_at", "")).startswith("2026-12-31T15:00")
+                        and ask_p.get("outcome") == "NEEDS_CLARIFICATION"
+                    )
+                smoke_checks["v19_uncancel_multiweek_and_vague_guard_api"] = v19_ok
+
+                # Verify #102 CalDAV lossless selective PUT preserving ORGANIZER/ATTENDEE/X-*/unapproved DESCRIPTION inside frozen exe
+                from benchmarks.run_integrations_benchmark import _CalDavState, _start_mock_caldav
+
+                cd_sm = _CalDavState()
+                cd_sm.resources = {
+                    "/cal/smoke25.ics": {
+                        "etag": '"cd-sm25-1"',
+                        "ics": (
+                            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//SlotMend//Smoke25//EN\r\n"
+                            "BEGIN:VEVENT\r\n"
+                            "UID:cd-sm25-1@slotmend.local\r\n"
+                            "SUMMARY:Họp Smoke25 CalDAV\r\n"
+                            "DTSTART;TZID=Asia/Ho_Chi_Minh:20261218T140000\r\n"
+                            "DTEND;TZID=Asia/Ho_Chi_Minh:20261218T150000\r\n"
+                            "LOCATION:Phòng Cũ Smoke25\r\n"
+                            "DESCRIPTION:Biên bản CalDAV gốc\r\n"
+                            "ORGANIZER;CN=Lead:mailto:lead@example.test\r\n"
+                            "ATTENDEE;CN=An:mailto:an@example.test\r\n"
+                            "X-SLOTMEND-SMOKE:OK25\r\n"
+                            "END:VEVENT\r\nEND:VCALENDAR\r\n"
+                        ),
+                    }
+                }
+                cd_srv, cd_url = _start_mock_caldav(cd_sm)
+                b25_cd_ok = False
+                try:
+                    rp_cd = client.post(
+                        f"{base}/api/integrations/pull",
+                        json={"provider": "caldav", "endpoint_url": cd_url},
+                    )
+                    if rp_cd.status_code == 200:
+                        evs_cd = {e["uid"]: e for e in client.get(f"{base}/api/events").json()}
+                        ev_cd = evs_cd.get("cd-sm25-1@slotmend.local")
+                        if ev_cd:
+                            client.patch(
+                                f"{base}/api/events/{ev_cd['id']}",
+                                json={
+                                    "location": "Phòng Mới Smoke25",
+                                    "notes": "Nháp CHƯA duyệt Smoke25",
+                                    "expected_version": ev_cd["version"],
+                                },
+                            )
+                            r_push_cd = client.post(
+                                f"{base}/api/integrations/push",
+                                json={
+                                    "event_id": ev_cd["id"],
+                                    "allow_write": True,
+                                    "confirm_push": True,
+                                    "approved_fields": ["location"],
+                                },
+                            )
+                            raw_after = cd_sm.resources["/cal/smoke25.ics"]["ics"]
+                            b25_cd_ok = (
+                                r_push_cd.status_code == 200
+                                and r_push_cd.json().get("status") == "APPLIED"
+                                and "Phòng Mới Smoke25" in raw_after
+                                and "Biên bản CalDAV gốc" in raw_after
+                                and "Nháp CHƯA duyệt Smoke25" not in raw_after
+                                and "lead@example.test" in raw_after
+                                and "an@example.test" in raw_after
+                                and "X-SLOTMEND-SMOKE:OK25" in raw_after
+                            )
+                finally:
+                    cd_srv.shutdown()
+                    cd_srv.server_close()
+                smoke_checks["batch25_caldav_lossless_selective_put_api"] = b25_cd_ok
         return cold_ms, smoke_checks
     finally:
         proc.terminate()

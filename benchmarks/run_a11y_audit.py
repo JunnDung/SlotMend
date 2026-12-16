@@ -1310,6 +1310,58 @@ def _audit_page(page: Page, base_url: str) -> list[A11yCheck]:
         )
     )
 
+    # Check 47: v19 un-cancel + reschedule diff badge renders PROPOSE_UPDATE with WCAG AA contrast & 0px @ 360px
+    page.locator("#chat-textarea").fill(
+        "Nam: Hủy buổi họp rà soát giao diện thứ Năm đi nhé\n"
+        "Lan: Khoan, đừng hủy, dời sang 16h nhé"
+    )
+    page.locator("#ref-date-input").fill("2026-12-15")
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => (document.getElementById('field-changes-list').textContent || '').includes('16:00')"
+    )
+    badge_47 = (page.locator("#proposal-outcome-badge").text_content() or "").strip()
+    c47 = page.evaluate(CONTRAST_JS)
+    apply_h_47 = int(
+        page.evaluate("() => Math.round(document.getElementById('btn-apply').getBoundingClientRect().height)")
+    )
+    page.set_viewport_size({"width": 360, "height": 780})
+    ov47 = int(page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth"))
+    page.set_viewport_size({"width": 1280, "height": 860})
+    checks.append(
+        A11yCheck(
+            "a11y_47_uncancel_reschedule_proposal_diff_contrast_and_360px",
+            "cập nhật" in badge_47.lower()
+            and len(c47["issues"]) == 0
+            and apply_h_47 >= 36
+            and ov47 <= 0,
+            f"badge={badge_47!r} low_contrast={len(c47['issues'])} apply_h={apply_h_47}px overflow_360px={ov47}px",
+        )
+    )
+
+    # Check 48: v19 vague mid-day clarification card has WCAG AA contrast, disables Apply & 0px @ 360px
+    page.locator("#chat-textarea").fill(
+        "Nam: Họp rà soát giao diện dời sang đầu giờ chiều thứ Năm nhé."
+    )
+    page.locator("#btn-analyze").click()
+    page.locator("#proposal-clarification").wait_for(state="visible")
+    c48 = page.evaluate(CONTRAST_JS)
+    apply_hidden_48 = not bool(page.locator("#btn-apply").is_visible())
+    clar_txt_48 = (page.locator("#proposal-clarification").text_content() or "").strip()
+    page.set_viewport_size({"width": 360, "height": 780})
+    ov48 = int(page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth"))
+    page.set_viewport_size({"width": 1280, "height": 860})
+    checks.append(
+        A11yCheck(
+            "a11y_48_vague_midday_clarification_card_contrast_and_hidden_apply",
+            apply_hidden_48
+            and len(clar_txt_48) > 10
+            and len(c48["issues"]) == 0
+            and ov48 <= 0,
+            f"apply_hidden={apply_hidden_48} low_contrast={len(c48['issues'])} overflow_360px={ov48}px",
+        )
+    )
+
     return checks
 
 

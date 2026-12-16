@@ -1133,7 +1133,7 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Ma trận 3 nhà cung cấp mock (`CalDAV` + `Google` + `Microsoft Graph`) | `89/90` (trước khi vá partial PATCH) | **`90/90 (100%, 5,123.5 ms)`** |
 | Đẩy có chọn lọc `approved_fields=["location"]` lên Microsoft Graph | Ghi đè `body` HTML gốc thành text phẳng | **Chỉ gửi `location` trong `PATCH`, bảo toàn 100% HTML `<b>tài liệu</b>` & giữ kín `notes`** |
 
-## 99. Cải tiến hậu-1.0 #99 (Chốt Đợt 24) — WCAG `46/46`, Chrome E2E `23/23`, Fuzz `4,500/4,500` & `slotmend.exe` (`38/38` smoke, `20.05 MB`, `1.17s`) + `SHA256SUMS.txt`
+## 99. Cải tiến hậu-1.0 #99 (`d7f7f25`, Chốt Đợt 24) — WCAG `46/46`, Chrome E2E `23/23`, Fuzz `4,500/4,500` & `slotmend.exe` (`38/38` smoke, `20.05 MB`, `1.17s`) + `SHA256SUMS.txt`
 
 - **Lệnh tái hiện:** `python -m benchmarks.run_a11y_audit`, `python -m benchmarks.run_property_fuzz`, `pytest -m e2e`, `.\scripts\prepare-release.ps1 -RebuildWindowsPortable`, và `python -m benchmarks.run_packaging_smoke`.
 - **Kết quả đo cuối Đợt 24:**
@@ -1141,6 +1141,49 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
   - **Playwright Chrome E2E:** **`22/22 → 23/23 PASS`** (`0` lỗi console/page; thêm E2E #23 kiểm thử đổi giờ dây chuyền `14h30 + 30p = 15:00`, `đổi wa Toà nhà Hoà Bình`, `kéo dài thêm 30 phút` & `huỷ kèo` + Hoàn tác).
   - **Property-based & Fuzz đột biến (`seed=20261216`):** **`4,000/4,000 → 4,500/4,500 PASS (0 lỗi trong 6.48s)`** (thêm `250` ca `v18` & `250` ca bất biến chống rò rỉ trường không duyệt `approved_fields`).
   - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.05 MB`** (`668` file), khởi động lạnh trung vị **`1,166.4 ms`** (`1,160.4 ms` min), **`36/36 → 38/38` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm API `v18` & xác minh `PATCH` từng phần bảo toàn HTML Outlook), xác minh `SHA256SUMS.txt` 100% (`privacy_scan_clean: true`).
+
+## 100. Cải tiến hậu-1.0 #100 (`5906586`) — Bộ đo đảo chiều hủy lịch, ngày đa tuần vượt năm, khung giờ giữa ngày & `SGT` (`v19_uncancel_and_cross_week`, 24 ca)
+
+- **Lệnh tái hiện:** `pytest tests/test_v19_uncancel_and_cross_week.py` (tập 24 ca tại `benchmarks/dataset_v19_uncancel_and_cross_week.py` / `.json`).
+- **Kết quả đo trước → sau:**
+
+| Bộ máy / Trạng thái | Khớp đủ thông tin | Sai sự kiện | Sai trường | Hỏi lại đúng lúc | Outcome Acc | Macro-F1 | Độ trễ TB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `last_message_baseline` | `15/20` | — | — | `4/4` | `0.8333` | `0.8497` | — |
+| `rules_engine` Trước (`d7f7f25`) | `14/20` | `0/24` | `7/20` | `1/4` | `0.7917` | `0.5682` | `1.47 ms` |
+| `rules_engine` Sau (`5906586`) | **`20/20 (100%)`** | **`0/24`** | **`0/19`** | **`4/4 (100%)`** | **`1.0000`** | **`1.0000`** | **`1.00–1.58 ms`** |
+
+- **Tổng cộng 19 bộ đo NLP tiếng Việt:** **`478/478 (100%, 0 hồi quy)`**.
+
+## 101. Cải tiến hậu-1.0 #101 (`1b5bd4d`) — Mở rộng OCR ảnh chụp cục bộ lên `90/90` (`hard: 82/82`, `avg_cer=0.1388`, 100% offline)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_ocr_benchmark` và `pytest tests/test_local_ocr.py`.
+- **Kết quả đo trước → sau (6 ảnh khó mới `ocr_85`–`ocr_90`: đảo chiều hủy lịch nền tối, `tuần sau nữa` `q=20` nghiêng `-4.2°`, `lùi 1 tiếng rưỡi` + `Quán Bếp Xưa` Night Shift, `16h SGT` + nhắc 45p WhatsApp `q=24`, ghép 2 ảnh trích dẫn `Trả lời`, & khung giờ mơ hồ `đầu giờ chiều` nền tối tương phản thấp):**
+
+| Chỉ số | Trước (`5906586`) | Sau (`1b5bd4d`) |
+|---|---:|---:|
+| Khớp đề xuất đầu cuối (90 ảnh) / Tập 82 ảnh khó | `87/90` / `79/82` | **`90/90 (100%)` / `82/82 (100%)`** |
+| CER trung bình toàn tập / tập khó | `0.1485` / `0.1499` | **`0.1388` (`-6.5%`) / `0.1393`** |
+| Độ trễ trung bình / ảnh | `740.4 ms` | **`746.5 ms`** |
+
+## 102. Cải tiến hậu-1.0 #102 (`320d98d`) — CalDAV Lossless Selective `VEVENT` Patching & Ma trận tích hợp 3 nhà cung cấp mock `96/96`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_integrations_benchmark` và `pytest tests/test_calendar_providers.py`.
+- **Kết quả đo trước → sau (0 tài khoản thật):**
+
+| Chỉ số | Trước (`1b5bd4d`) | Sau (`320d98d`) |
+|---|---:|---:|
+| Ma trận 3 nhà cung cấp mock (`CalDAV` + `Google` + `Microsoft Graph`) | `94/96` (CalDAV `PUT` xóa mất `ORGANIZER`/`ATTENDEE`/`X-*` & `DESCRIPTION` chưa duyệt) | **`96/96 (100%, 5,989.4 ms)`** |
+| Ghi chọn lọc `approved_fields=["location"]` trên CalDAV | Tạo lại `.ics` trống, mất sạch thuộc tính mở rộng | **Preflight `GET` + `patch_ics_vevent()` bảo toàn 100% `ORGANIZER`, `ATTENDEE`, `CATEGORIES`, `X-*` & `DESCRIPTION` gốc trong khi giữ nguyên khóa `If-Match`** |
+
+## 103. Cải tiến hậu-1.0 #103 (Chốt Đợt 25) — WCAG `48/48`, Chrome E2E `24/24`, Cột mốc Fuzz `5,000/5,000` & `slotmend.exe` (`40/40` smoke, `20.05 MB`, `1.17s`) + `SHA256SUMS.txt`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_a11y_audit`, `python -m benchmarks.run_property_fuzz`, `pytest -m e2e`, `.\scripts\prepare-release.ps1 -RebuildWindowsPortable`, và `python -m benchmarks.run_packaging_smoke`.
+- **Kết quả đo cuối Đợt 25:**
+  - **WCAG 2.1 AA trình duyệt thật:** **`46/46 → 48/48 PASS`** (thêm tương phản + `>=36px` + `0px` tràn ngang `360px` cho đề xuất đảo chiều hủy lịch `v19` & thẻ hỏi lại khung giờ mơ hồ `đầu giờ chiều` ẩn nút Lưu).
+  - **Playwright Chrome E2E:** **`23/23 → 24/24 PASS`** (`0` lỗi console/page; thêm E2E #24 kiểm thử đảo chiều hủy lịch `khoan, đừng hủy, dời sang 16h`, `thứ Năm tuần sau nữa` `31/12/2026` & khóa hỏi lại `đầu giờ chiều` + Hoàn tác).
+  - **Property-based & Fuzz đột biến (`seed=20261216`):** **`4,500/4,500 → 5,000/5,000 PASS (0 lỗi trong 6.54s)`** (chạm mốc 5,000 ca: thêm `250` ca `v19` & `250` ca bất biến bảo toàn thuộc tính `patch_ics_vevent`).
+  - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.05 MB`** (`668` file), khởi động lạnh trung vị **`1,166.9 ms`** (`1,149.3 ms` min), **`38/38 → 40/40` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm API `v19` & xác minh CalDAV lossless selective `PUT` bảo toàn `ORGANIZER`/`ATTENDEE`/`X-*`), xác minh `SHA256SUMS.txt` 100% (`privacy_scan_clean: true`).
 
 
 

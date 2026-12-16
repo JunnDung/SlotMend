@@ -920,6 +920,112 @@ def _fuzz_partial_patch_reconcile_v24_250(rng: random.Random) -> dict[str, Any]:
     return {"total": total, "failures": len(failures), "sample": failures[:5]}
 
 
+def _fuzz_uncancel_and_multiweek_v19_250(
+    rng: random.Random, events: list[CalendarEvent]
+) -> dict[str, Any]:
+    """250 randomized v19 un-cancel reversals, multi-week dates, Vietnamese-word day offsets & mid-day windows."""
+    total = 250
+    failures: list[str] = []
+    max_ms = 0.0
+    topics = ["Họp rà soát giao diện", "Ăn tối nhóm sản phẩm", "Điểm tin đầu ngày", "Gọi điện đối tác"]
+    bodies = [
+        "Hủy đi nhé.\nLan: Khoan, đừng hủy, dời sang 16h nhé.",
+        "Chắc hủy kèo mất.\nAn: Thôi không hủy nữa, chuyển sang 19h30 ở Quán Bếp Xưa nhé.",
+        "đổi sang thứ Năm tuần sau nữa lúc 15h nhé.",
+        "chuyển sang thứ Sáu 2 tuần nữa lúc 18h30 nha.",
+        "dời sang ba ngày nữa lúc 10h30 sáng nhé.",
+        "chuyển sang đầu giờ chiều lúc 13h30 nhé.",
+        "lùi 1 tiếng rưỡi nhé.",
+        "đẩy sớm 1 tiếng rưỡi nha.",
+        "dời sang 16h SGT thứ Năm nhé.",
+        "dời sang đầu giờ chiều thứ Năm nhé.",
+        "chuyển sang lúc tan làm thứ Tư nha.",
+        "dời sang tuần sau nữa nhé.",
+    ]
+    for i in range(total):
+        chat = f"Nam: {rng.choice(topics)} {rng.choice(bodies)}"
+        t0 = time.perf_counter()
+        try:
+            prop = analyze_chat_against_calendar(
+                AnalyzeChatRequest(chat_text=chat, reference_date="2026-12-15", timezone="Asia/Ho_Chi_Minh"),
+                events,
+            )
+            max_ms = max(max_ms, (time.perf_counter() - t0) * 1000)
+            assert prop.outcome in {
+                ProposalOutcome.PROPOSE_UPDATE,
+                ProposalOutcome.PROPOSE_CANCEL,
+                ProposalOutcome.NO_CHANGE,
+                ProposalOutcome.NEEDS_CLARIFICATION,
+            }
+            if prop.target_event_uid and any(
+                e.uid == prop.target_event_uid and e.is_recurring for e in events
+            ):
+                assert prop.outcome == ProposalOutcome.NEEDS_CLARIFICATION
+        except Exception as exc:
+            failures.append(f"v19_{i}: {type(exc).__name__}: {exc}")
+    return {"total": total, "failures": len(failures), "max_ms": round(max_ms, 2), "sample": failures[:5]}
+
+
+def _fuzz_caldav_lossless_patch_v25_250(rng: random.Random) -> dict[str, Any]:
+    """250 randomized patch_ics_vevent calls verifying ORGANIZER/ATTENDEE/X-* & unapproved fields are 100% preserved."""
+    from slotmend.calendar_core.ics_codec import patch_ics_vevent
+    from slotmend.contracts import EventStatus
+
+    total = 250
+    failures: list[str] = []
+    all_fields = ["summary", "location", "notes", "status"]
+    for i in range(total):
+        try:
+            raw_ics = (
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//SlotMend//Fuzz25//EN\r\n"
+                "BEGIN:VEVENT\r\n"
+                f"UID:f25-{i}@slotmend.local\r\n"
+                f"SUMMARY:TieuDeGoc-{i}\r\n"
+                "DTSTART;TZID=Asia/Ho_Chi_Minh:20261218T140000\r\n"
+                "DTEND;TZID=Asia/Ho_Chi_Minh:20261218T150000\r\n"
+                f"LOCATION:DiaDiemCu-{i}\r\n"
+                f"DESCRIPTION:GhiChuGoc-{i}\r\n"
+                "STATUS:CONFIRMED\r\n"
+                f"ORGANIZER;CN=Lead:mailto:lead{i}@example.test\r\n"
+                f"ATTENDEE;CN=User:mailto:u{i}@example.test\r\n"
+                f"X-SLOTMEND-TAG:TAG-{i}\r\n"
+                "END:VEVENT\r\nEND:VCALENDAR\r\n"
+            )
+            ev = CalendarEvent(
+                id=f"f25-{i}",
+                uid=f"f25-{i}@slotmend.local",
+                summary=f"TieuDeMoi-{i}",
+                start_at="2026-12-18T16:00:00+07:00",
+                end_at="2026-12-18T17:00:00+07:00",
+                timezone="Asia/Ho_Chi_Minh",
+                location=f"DiaDiemMoi-{i}",
+                notes=f"GhiChuMoi-{i}",
+                status=EventStatus.CANCELLED,
+                sequence=i % 5 + 1,
+            )
+            k = rng.randint(1, len(all_fields))
+            approved = rng.sample(all_fields, k)
+            patched = patch_ics_vevent(raw_ics, ev, approved_fields=approved)
+            assert f"lead{i}@example.test" in patched
+            assert f"u{i}@example.test" in patched
+            assert f"X-SLOTMEND-TAG:TAG-{i}" in patched
+            if "summary" in approved:
+                assert f"TieuDeMoi-{i}" in patched
+            else:
+                assert f"TieuDeGoc-{i}" in patched and f"TieuDeMoi-{i}" not in patched
+            if "location" in approved:
+                assert f"DiaDiemMoi-{i}" in patched
+            else:
+                assert f"DiaDiemCu-{i}" in patched and f"DiaDiemMoi-{i}" not in patched
+            if "notes" in approved:
+                assert f"GhiChuMoi-{i}" in patched
+            else:
+                assert f"GhiChuGoc-{i}" in patched and f"GhiChuMoi-{i}" not in patched
+        except Exception as exc:
+            failures.append(f"c25_{i}: {type(exc).__name__}: {exc}")
+    return {"total": total, "failures": len(failures), "sample": failures[:5]}
+
+
 def run_property_fuzz() -> dict[str, Any]:
     rng = random.Random(SEED)
     demo_events, _ = parse_ics_bytes(load_demo_ics_bytes())
@@ -943,6 +1049,8 @@ def run_property_fuzz() -> dict[str, Any]:
         "url_control_char_guard_v23_250": _fuzz_url_and_smbak_audit_250(rng),
         "casual_chains_v18_250": _fuzz_casual_chains_v18_250(rng, demo_events),
         "partial_patch_reconcile_v24_250": _fuzz_partial_patch_reconcile_v24_250(rng),
+        "uncancel_and_multiweek_v19_250": _fuzz_uncancel_and_multiweek_v19_250(rng, demo_events),
+        "caldav_lossless_patch_v25_250": _fuzz_caldav_lossless_patch_v25_250(rng),
     }
     total_cases = sum(s["total"] for s in sections.values())
     total_failures = sum(s["failures"] for s in sections.values())
