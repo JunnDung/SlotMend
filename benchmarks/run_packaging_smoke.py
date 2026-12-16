@@ -440,6 +440,53 @@ def _measure_single_launch(exe_path: Path, db_path: Path, run_smoke: bool) -> tu
                     g_srv.shutdown()
                     g_srv.server_close()
                 smoke_checks["multipage_pagination_and_429_guard_api"] = paged_429_ok
+
+                # Verify #76 v14 compound shift ('delay 1 tiếng 15 phút') + weekday-vs-date mismatch guard inside frozen exe
+                r_v14_ok = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": "Minh: Họp rà soát giao diện delay 1 tiếng 15 phút nha mọi người.",
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                r_v14_mis = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": "Minh: Ăn tối nhóm sản phẩm chốt dời sang thứ Sáu ngày 19/12 lúc 19h nhé.",
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                v14_ok = False
+                if r_v14_ok.status_code == 200 and r_v14_mis.status_code == 200:
+                    p14 = r_v14_ok.json()
+                    ch14 = {
+                        fc["field"]: str(fc["after"] or "")
+                        for fc in p14.get("field_changes", [])
+                        if fc.get("kind") == "CHANGE"
+                    }
+                    pmis = r_v14_mis.json()
+                    v14_ok = (
+                        p14.get("outcome") == "PROPOSE_UPDATE"
+                        and ch14.get("start_at", "").startswith("2026-12-17T15:15")
+                        and pmis.get("outcome") == "NEEDS_CLARIFICATION"
+                        and "WEEKDAY_DATE_MISMATCH" in pmis.get("clarification_reasons", [])
+                    )
+                smoke_checks["v14_compound_shift_and_date_mismatch_api"] = v14_ok
+
+                # Verify #77 localhost CSP headers & cross-origin CSRF 403 block inside frozen exe
+                r_sec_hdr = client.get(f"{base}/")
+                r_csrf_403 = client.delete(
+                    f"{base}/api/calendar/wipe",
+                    headers={"Origin": "https://evil.example.com"},
+                )
+                smoke_checks["localhost_csp_and_csrf_403_guard_api"] = (
+                    "default-src 'self'" in r_sec_hdr.headers.get("content-security-policy", "")
+                    and r_sec_hdr.headers.get("x-frame-options", "").upper() == "DENY"
+                    and r_csrf_403.status_code == 403
+                    and len(client.get(f"{base}/api/events").json()) >= 1
+                )
         return cold_ms, smoke_checks
     finally:
         proc.terminate()
