@@ -915,3 +915,46 @@ def test_e2e_remote_audit_history_and_selective_rollback(
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+@pytest.mark.e2e
+def test_e2e_dark_mode_toggle_persistence_and_alt_d_shortcut(
+    page: Page, live_url: str
+) -> None:
+    """Real browser E2E #16: Dark Mode WCAG toggle, localStorage reload persistence, Alt+D shortcut & full analyze/apply in Dark Mode."""
+    page.goto(live_url, wait_until="networkidle")
+    btn = page.locator("#btn-theme-toggle")
+    assert btn.get_attribute("aria-pressed") == "false"
+    assert page.evaluate("() => document.documentElement.dataset.theme") == "light"
+
+    # Toggle Dark Mode via button -> verify computed background & localStorage
+    btn.click()
+    assert btn.get_attribute("aria-pressed") == "true"
+    assert page.evaluate("() => document.documentElement.dataset.theme") == "dark"
+    assert page.evaluate("() => window.localStorage.getItem('slotmend_theme')") == "dark"
+    assert page.evaluate("() => getComputedStyle(document.body).backgroundColor") == "rgb(15, 23, 42)"
+
+    # Reload page -> Dark Mode persists locally without any backend/network call
+    page.reload(wait_until="networkidle")
+    assert page.locator("#btn-theme-toggle").get_attribute("aria-pressed") == "true"
+    assert page.evaluate("() => document.documentElement.dataset.theme") == "dark"
+
+    # Run a full analyze -> apply workflow cleanly inside Dark Mode
+    page.locator("#btn-load-demo").click()
+    page.locator("#event-list .event-item").first.wait_for(state="visible")
+    page.locator("#chat-textarea").fill("Minh: Ăn tối nhóm sản phẩm giữ 19h đổi sang Quán Bếp Đêm nhé.")
+    page.locator("#ref-date-input").fill("2026-12-15")
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => document.getElementById('field-changes-list').textContent.includes('Quán Bếp Đêm')"
+    )
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        "() => document.getElementById('event-list').textContent.includes('Quán Bếp Đêm')"
+    )
+
+    # Toggle back to Light Mode via Alt+D keyboard shortcut
+    page.keyboard.press("Alt+d")
+    assert page.evaluate("() => document.documentElement.dataset.theme") == "light"
+    assert page.evaluate("() => window.localStorage.getItem('slotmend_theme')") == "light"
+    assert page.locator("#btn-theme-toggle").get_attribute("aria-pressed") == "false"

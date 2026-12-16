@@ -38,6 +38,49 @@ const OUTCOME_META = {
   NEEDS_CLARIFICATION: { label: "Cần hỏi lại", cls: "pill-ask" },
 };
 
+const THEME_STORAGE_KEY = "slotmend_theme";
+
+function applyTheme(theme, persist = false) {
+  const normalized = theme === "dark" ? "dark" : "light";
+  document.documentElement.dataset.theme = normalized;
+  const btn = $("btn-theme-toggle");
+  if (btn) {
+    const isDark = normalized === "dark";
+    btn.setAttribute("aria-pressed", isDark ? "true" : "false");
+    btn.textContent = isDark ? "Giao diện: Tối" : "Giao diện: Sáng";
+  }
+  if (persist) {
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, normalized);
+    } catch {
+      // Ignore storage restrictions in private contexts
+    }
+  }
+}
+
+function initTheme() {
+  let saved = "light";
+  try {
+    const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (stored === "dark" || stored === "light") {
+      saved = stored;
+    }
+  } catch {
+    saved = "light";
+  }
+  applyTheme(saved, false);
+}
+
+function toggleTheme() {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  applyTheme(next, true);
+  showToast(
+    next === "dark"
+      ? "Đã bật giao diện Tối (WCAG 2.1 AA · lưu cục bộ trên trình duyệt)."
+      : "Đã chuyển về giao diện Sáng (lưu cục bộ trên trình duyệt)."
+  );
+}
+
 const $ = (id) => document.getElementById(id);
 
 function escapeHtml(text) {
@@ -987,7 +1030,11 @@ function wireEvents() {
     state.lastShortcutsTrigger = null;
   });
 
-  // Global daily-use keyboard shortcuts (Alt+A apply, Alt+Z undo, / search, ? help, Esc close)
+  // Global daily-use keyboard shortcuts (Alt+A apply, Alt+Z undo, Alt+D theme, / search, ? help, Esc close)
+  $("btn-theme-toggle")?.addEventListener("click", () => {
+    toggleTheme();
+  });
+
   document.addEventListener("keydown", (e) => {
     const tag = (document.activeElement?.tagName || "").toLowerCase();
     const inTextField = tag === "input" || tag === "textarea" || tag === "select";
@@ -1002,6 +1049,9 @@ function wireEvents() {
         e.preventDefault();
         $("btn-undo").click();
       }
+    } else if (e.altKey && e.key.toLowerCase() === "d") {
+      e.preventDefault();
+      toggleTheme();
     } else if (!inTextField && e.key === "/") {
       e.preventDefault();
       $("event-search-input").focus();
@@ -1749,6 +1799,7 @@ function wireEvents() {
 }
 
 async function init() {
+  initTheme();
   wireEvents();
   await Promise.all([refreshHealth(), loadPresets(), refreshEventsAndRevisions()]);
 }

@@ -114,14 +114,18 @@ def test_web_ui_assets_and_accessibility_landmarks(tmp_path: Path) -> None:
     assert 'id="event-search-input"' in body
     assert 'id="shortcuts-dialog"' in body
     assert 'id="btn-shortcuts-help"' in body
+    assert 'id="btn-theme-toggle"' in body
+    assert "Alt+D" in body
 
     css = client.get("/static/styles.css")
     assert css.status_code == 200
     assert ":focus-visible" in css.text
     assert "@media (max-width: 860px)" in css.text
     assert "prefers-reduced-motion" in css.text
+    assert '[data-theme="dark"]' in css.text
 
     js = client.get("/static/app.js")
     assert js.status_code == 200
     assert "ĐỔI GIỜ/NGÀY" in js.text
     assert "GIỮ GIỜ" in js.text
+    assert "slotmend_theme" in js.text
