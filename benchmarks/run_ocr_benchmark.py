@@ -1143,6 +1143,76 @@ CASES: list[SyntheticOcrCase] = [
         expected_field_contains={},
         theme="dark_low_contrast",
     ),
+    SyntheticOcrCase(
+        case_id="ocr_91_telegram_dark_tilted_unaccented_k_huy_nua",
+        header_title="Nhom Giao Dien",
+        messages=[
+            ("Nam", "Huy buoi hop ra soat giao dien thu Nam di nha.", "10:12"),
+            ("Lan", "Thoi k huy nua, doi sang 15h30 nhe.", "10:13"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-17T15:30"},
+        theme="telegram_dark",
+        rotate_deg=-3.6,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_92_whatsapp_q20_20h_kem_10_and_1h30p_reminder",
+        header_title="Nhóm Sản Phẩm",
+        messages=[
+            ("Lan", "Ăn tối nhóm sản phẩm đổi sang 20h kém 10, nhắc trước 1h30p nhé.", "17:20"),
+            ("An", "Ok chốt 20h kém 10.", "17:21"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T19:50", "relative_reminder_minutes": "90"},
+        theme="whatsapp_green",
+        jpeg_quality=20,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_93_viber_purple_tilted_mung_2_1_cross_year",
+        header_title="Nhóm Giao Diện",
+        messages=[
+            ("Minh", "Họp rà soát giao diện dời sang mùng 2/1 lúc 14h30 nhé.", "11:05"),
+            ("Huy", "Ok chốt mùng 2/1.", "11:06"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2027-01-02T14:30"},
+        theme="viber_purple",
+        rotate_deg=3.8,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_94_teams_blur_online_to_phong_301",
+        header_title="Nhóm Giao Diện",
+        messages=[
+            ("Linh", "Họp rà soát giao diện chuyển từ online sang gặp trực tiếp ở Phòng 301 nhé.", "08:50"),
+            ("Tuấn", "Ok chốt Phòng 301.", "08:51"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"location": "301"},
+        theme="teams_light",
+        blur_px=0.5,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_95_slack_dark_q22_hop_2_tieng_ruoi",
+        header_title="#design-review",
+        messages=[
+            ("Nam", "Họp rà soát giao diện giữ 14h thứ Năm nhưng họp 2 tiếng rưỡi nhé.", "13:10"),
+            ("Mai", "Ok chốt họp 2 tiếng rưỡi.", "13:11"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"end_at": "2026-12-17T16:30"},
+        theme="slack_dark",
+        jpeg_quality=22,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_96_night_shift_invalid_date_31_11_ask",
+        header_title="Nhóm Giao Diện",
+        messages=[
+            ("Minh", "Họp rà soát giao diện dời sang ngày 31/11 lúc 14h nhé.", "15:40"),
+        ],
+        expected_outcome="NEEDS_CLARIFICATION",
+        expected_field_contains={},
+        theme="night_shift",
+    ),
 ]
 
 

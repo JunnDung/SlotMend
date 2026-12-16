@@ -293,7 +293,7 @@ _MOBILE_META_LINE_RE = re.compile(
 )
 _INLINE_READ_RECEIPT_RE = re.compile(
     r"\s+(?:[0-9oOuU]{1,2}[:•.]?[0-9oOuU]{2,3}\s+)?(?:[·•]\s*)?(?:(?:đã|da|dä|đä|oa|oä|0a)\s*)?(?:xem|em|gem|yern|gửi|gui|nhận|nhan|seen|sent|delivered)\s*$|"
-    r"\s+\d{1,2}[:•.]\d{2}\s*[.·•]?\s*(?:đã|da|dä|đä)\s*$|"
+    r"\s+\d{1,2}[:•.]\d{2}\s*[.·•]?\s*(?:đã|da|dä|đä|di|dĩ)\s*$|"
     r"\s+\d{2}\s+\d{2}\s+(?:DO|DA|OA|DX)\s*$|"
     r"\s+\d{1,2}\s*[.•:]{2,}[a-z]{1,4}\s*$|"
     r"\s*[·•]\s*(?:yern|xem|em|gem|[a-z]\.[·•][a-z]{1,4})?\s*$",
@@ -469,6 +469,9 @@ _OCR_GLITCH_REPLACEMENTS: list[tuple[re.Pattern[str], str]] = [
         "giờ",
     ),
     (re.compile(r"\btrc\s*\(\s*dc\b", re.IGNORECASE), "trước"),
+    (re.compile(r"\b[lI]h(\d{1,2}p?)\b"), r"1h\1"),
+    (re.compile(r"\btrvc\s+ti[eéế]p\b", re.IGNORECASE), "trực tiếp"),
+    (re.compile(r"\b(trực\s+tiếp)\s+d\s+(?=Ph[oò]ng\b|Qu[aá]n\b)", re.IGNORECASE), r"\1 ở "),
 ]
 
 

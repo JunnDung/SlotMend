@@ -525,3 +525,19 @@ def test_ocr_repairs_v19_tilted_thcr_bep_xua_dau_gid_and_truncated_da() -> None:
     assert "trước 45 phut" in cleaned
     assert "dau giờ chiều" in cleaned
 
+
+def test_ocr_repairs_v20_lh30p_trvc_tiep_and_truncated_di() -> None:
+    from slotmend.ocr.vision_ocr import _merge_wrapped_chat_lines
+
+    noisy = [
+        "09:41 5G 98%",
+        "Nhóm Giao Diện",
+        "Lan: An toi nhóm san pham đổi sang 20h kém 10, nhac trước lh30p nhé.",
+        "Linh: Hop ra soat giao diện chuyển từ online sang gap trvc tiép d Phong 301 nhé. 08:50 Di",
+    ]
+    cleaned = _merge_wrapped_chat_lines(noisy)
+    assert "1h30p" in cleaned
+    assert "lh30p" not in cleaned
+    assert "trực tiếp ở Phong 301" in cleaned
+    assert "08:50 Di" not in cleaned
+
