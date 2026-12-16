@@ -2770,6 +2770,8 @@ def run_benchmark() -> dict[str, Any]:
 
     with tempfile.TemporaryDirectory() as tmp18:
         results.extend(_run_group18_checks(Path(tmp18)))
+    with tempfile.TemporaryDirectory() as tmp19:
+        results.extend(_run_group19_checks(Path(tmp19)))
 
     passed = sum(1 for r in results if r.passed)
     return {
@@ -4452,6 +4454,366 @@ def _run_group18_checks(tmp_root: Path) -> list[CheckResult]:
         g18_srv.server_close()
         ms18_srv.shutdown()
         ms18_srv.server_close()
+    return out
+
+
+def _run_group19_checks(tmp_root: Path) -> list[CheckResult]:
+    """Group 19 (#118): 3-provider relative reminder sync (pull, diff preview,
+    selective-field push preserving HTML/ORGANIZER, 3-way merge/conflict & 1-click rollback)."""
+    out: list[CheckResult] = []
+    g19 = _GoogleState()
+    g19.events["g-1"]["reminders"] = {
+        "useDefault": False,
+        "overrides": [{"method": "popup", "minutes": 15}],
+    }
+    g19.events["g-2"] = {
+        "id": "g-2",
+        "iCalUID": "g-rem-merge@slotmend.local",
+        "etag": '"g-etag-rem2-1"',
+        "summary": "Họp đồng bộ nhắc việc",
+        "location": "Phòng 301",
+        "description": "Ghi chú Google M19",
+        "status": "confirmed",
+        "reminders": {"useDefault": False, "overrides": [{"method": "popup", "minutes": 20}]},
+        "start": {"dateTime": "2026-12-19T14:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+        "end": {"dateTime": "2026-12-19T15:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+    }
+    ms19 = _MsGraphState()
+    ms19.events["ms-evt-1"]["isReminderOn"] = True
+    ms19.events["ms-evt-1"]["reminderMinutesBeforeStart"] = 15
+    ms19.events["ms-tokyo-1"]["isReminderOn"] = True
+    ms19.events["ms-tokyo-1"]["reminderMinutesBeforeStart"] = 30
+
+    cd19 = _CalDavState()
+    cd19.etag = '"cd19-rem-1"'
+    cd19.ics = (
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//SlotMend//MockCalDAV19//EN\r\n"
+        "BEGIN:VEVENT\r\nUID:cd19-rem@slotmend.local\r\nSUMMARY:Ăn tối nhóm CalDAV M19\r\n"
+        "DTSTART;TZID=Asia/Ho_Chi_Minh:20261218T190000\r\n"
+        "DTEND;TZID=Asia/Ho_Chi_Minh:20261218T210000\r\n"
+        "LOCATION:Quán Cũ M19\r\nDESCRIPTION:Biên bản CalDAV M19\r\n"
+        "ORGANIZER;CN=Lead:mailto:lead@slotmend.local\r\n"
+        "ATTENDEE;CN=Lan:mailto:lan@slotmend.local\r\n"
+        "BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Nhắc trước 15 phút\r\n"
+        "TRIGGER:-PT15M\r\nEND:VALARM\r\n"
+        "END:VEVENT\r\nEND:VCALENDAR\r\n"
+    )
+
+    g19_srv, g19_url = _start_mock_google(g19)
+    ms19_srv, ms19_url = _start_mock_msgraph(ms19)
+    cd19_srv, cd19_url = _start_mock_caldav(cd19)
+    db19 = tmp_root / "group19.db"
+
+    try:
+        app19 = create_app(db_path=db19)
+        with TestClient(app19) as c19:
+            assert (
+                c19.post(
+                    "/api/integrations/pull",
+                    json={"provider": "google_calendar", "endpoint_url": g19_url, "bearer_token": "ya29.M19_G"},
+                ).status_code
+                == 200
+            )
+            assert (
+                c19.post(
+                    "/api/integrations/pull",
+                    json={"provider": "microsoft_graph", "endpoint_url": ms19_url, "bearer_token": "eyJ.M19_MS"},
+                ).status_code
+                == 200
+            )
+            assert (
+                c19.post(
+                    "/api/integrations/pull",
+                    json={"provider": "caldav", "endpoint_url": cd19_url},
+                ).status_code
+                == 200
+            )
+
+            def m19_1() -> str:
+                evs = {e["uid"]: e for e in c19.get("/api/events").json()}
+                eg = evs["g-evt-1@slotmend.local"]
+                assert eg["relative_reminder_minutes"] == 15
+                prop = c19.post(
+                    "/api/proposals/analyze",
+                    json={
+                        "chat_text": "Minh: Ăn tối nhóm Google giữ nguyên giờ, nhớ nhắc trước 45 phút và 1 ngày nhé.",
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                ).json()
+                assert prop["outcome"] == "PROPOSE_UPDATE" and prop["target_event_id"] == eg["id"]
+                ap = c19.post(
+                    "/api/proposals/apply",
+                    json={
+                        "proposal_id": prop["proposal_id"],
+                        "approved_fields": ["relative_reminder_minutes", "extra_relative_reminders_csv"],
+                    },
+                ).json()
+                assert ap["status"] == "APPLIED"
+                prev = c19.post("/api/integrations/push/preview", json={"event_id": eg["id"]}).json()
+                diff_fields = {d["field"] for d in prev["changed_fields"]}
+                assert "relative_reminder_minutes" in diff_fields and "extra_relative_reminders_csv" in diff_fields
+
+                # Also edit notes locally but do NOT approve notes -> Google description must stay untouched!
+                eg_now = next(e for e in c19.get("/api/events").json() if e["id"] == eg["id"])
+                c19.patch(
+                    f"/api/events/{eg['id']}",
+                    json={"notes": "Ghi chú riêng chưa duyệt", "expected_version": eg_now["version"]},
+                )
+                pushed = c19.post(
+                    "/api/integrations/push",
+                    json={
+                        "event_id": eg["id"],
+                        "allow_write": True,
+                        "confirm_push": True,
+                        "approved_fields": ["relative_reminder_minutes", "extra_relative_reminders_csv"],
+                        "bearer_token": "ya29.M19_G",
+                    },
+                ).json()
+                assert pushed["status"] == "APPLIED" and pushed["push_id"]
+                ov_mins = sorted(o["minutes"] for o in g19.events["g-1"]["reminders"]["overrides"])
+                assert g19.events["g-1"]["reminders"]["useDefault"] is False and ov_mins == [45, 1440]
+                assert g19.events["g-1"]["description"] == "Ghi chú gốc"
+
+                rb = c19.post(
+                    "/api/integrations/push/rollback",
+                    json={
+                        "push_id": pushed["push_id"],
+                        "allow_write": True,
+                        "confirm_rollback": True,
+                        "bearer_token": "ya29.M19_G",
+                    },
+                ).json()
+                assert rb["status"] == "APPLIED"
+                ov_after = [o["minutes"] for o in g19.events["g-1"]["reminders"]["overrides"]]
+                assert ov_after == [15]
+                eg_rb = next(e for e in c19.get("/api/events").json() if e["id"] == eg["id"])
+                assert eg_rb["relative_reminder_minutes"] == 15 and eg_rb["extra_relative_reminders"] == []
+                return "google_multitier_reminders_pull_push_preserve_desc_and_rollback=ok"
+
+            def m19_2() -> str:
+                evs = {e["uid"]: e for e in c19.get("/api/events").json()}
+                em = evs["ms-dinner-01@slotmend.local"]
+                assert em["relative_reminder_minutes"] == 15
+                c19.patch(
+                    f"/api/events/{em['id']}",
+                    json={
+                        "relative_reminder_minutes": 60,
+                        "notes": "Ghi chú phẳng không duyệt",
+                        "expected_version": em["version"],
+                    },
+                )
+                prev = c19.post("/api/integrations/push/preview", json={"event_id": em["id"]}).json()
+                assert any(
+                    d["field"] == "relative_reminder_minutes" and d["remote_before"] == 15 and d["local_after"] == 60
+                    for d in prev["changed_fields"]
+                )
+                pushed = c19.post(
+                    "/api/integrations/push",
+                    json={
+                        "event_id": em["id"],
+                        "allow_write": True,
+                        "confirm_push": True,
+                        "approved_fields": ["relative_reminder_minutes"],
+                        "bearer_token": "eyJ.M19_MS",
+                    },
+                ).json()
+                assert pushed["status"] == "APPLIED" and pushed["push_id"]
+                assert ms19.events["ms-evt-1"]["isReminderOn"] is True
+                assert ms19.events["ms-evt-1"]["reminderMinutesBeforeStart"] == 60
+                assert "<b>tài liệu</b>" in ms19.events["ms-evt-1"]["body"]["content"]
+
+                rb = c19.post(
+                    "/api/integrations/push/rollback",
+                    json={
+                        "push_id": pushed["push_id"],
+                        "allow_write": True,
+                        "confirm_rollback": True,
+                        "bearer_token": "eyJ.M19_MS",
+                    },
+                ).json()
+                assert rb["status"] == "APPLIED"
+                assert ms19.events["ms-evt-1"]["reminderMinutesBeforeStart"] == 15
+                assert "<b>tài liệu</b>" in ms19.events["ms-evt-1"]["body"]["content"]
+                return "outlook_reminder_selective_push_preserves_html_and_rollback=ok"
+
+            def m19_3() -> str:
+                evs = {e["uid"]: e for e in c19.get("/api/events").json()}
+                et = evs["ms-tokyo-01@slotmend.local"]
+                assert et["relative_reminder_minutes"] == 30
+                c19.patch(
+                    f"/api/events/{et['id']}",
+                    json={
+                        "location": "Teams Room M19",
+                        "relative_reminder_minutes": 90,
+                        "expected_version": et["version"],
+                    },
+                )
+                pushed = c19.post(
+                    "/api/integrations/push",
+                    json={
+                        "event_id": et["id"],
+                        "allow_write": True,
+                        "confirm_push": True,
+                        "approved_fields": ["location"],
+                        "bearer_token": "eyJ.M19_MS",
+                    },
+                ).json()
+                assert pushed["status"] == "APPLIED"
+                assert ms19.events["ms-tokyo-1"]["location"]["displayName"] == "Teams Room M19"
+                assert ms19.events["ms-tokyo-1"]["reminderMinutesBeforeStart"] == 30
+                return "outlook_unapproved_reminder_preserved_on_location_push=30m"
+
+            def m19_4() -> str:
+                evs = {e["uid"]: e for e in c19.get("/api/events").json()}
+                eg2 = evs["g-rem-merge@slotmend.local"]
+                assert eg2["relative_reminder_minutes"] == 20
+                # Disjoint drift: server updates summary, local updates reminder to 45m
+                g19.events["g-2"]["summary"] = "Họp đồng bộ nhắc việc (Bản server)"
+                g19.events["g-2"]["etag"] = '"g-etag-rem2-drift"'
+                c19.patch(
+                    f"/api/events/{eg2['id']}",
+                    json={"relative_reminder_minutes": 45, "expected_version": eg2["version"]},
+                )
+                patches_b = g19.patch_count
+                prev = c19.post(
+                    "/api/integrations/push/reconcile",
+                    json={"event_id": eg2["id"], "resolution": "preview", "bearer_token": "ya29.M19_G"},
+                ).json()
+                assert g19.patch_count == patches_b
+                assert prev["status"] == "SAFE_MERGE_AVAILABLE"
+                assert "summary" in prev["remote_changed_fields"]
+                assert "relative_reminder_minutes" in prev["local_changed_fields"]
+                assert prev["conflicting_fields"] == []
+
+                mres = c19.post(
+                    "/api/integrations/push/reconcile",
+                    json={
+                        "event_id": eg2["id"],
+                        "resolution": "merge_and_push",
+                        "allow_write": True,
+                        "confirm_merge": True,
+                        "expected_live_etag": prev["live_remote_etag"],
+                        "bearer_token": "ya29.M19_G",
+                    },
+                ).json()
+                assert mres["status"] == "MERGED_AND_PUSHED"
+                assert g19.events["g-2"]["summary"] == "Họp đồng bộ nhắc việc (Bản server)"
+                assert [o["minutes"] for o in g19.events["g-2"]["reminders"]["overrides"]] == [45]
+                return "google_3way_safe_merge_disjoint_summary_and_reminder=ok"
+
+            def m19_5() -> str:
+                evs = {e["uid"]: e for e in c19.get("/api/events").json()}
+                eg2 = evs["g-rem-merge@slotmend.local"]
+                em1 = evs["ms-dinner-01@slotmend.local"]
+                # Same-field reminder conflict on BOTH Google and Outlook -> CONFLICT_STOPPED & 0 writes
+                g19.events["g-2"]["reminders"] = {"useDefault": False, "overrides": [{"method": "popup", "minutes": 10}]}
+                g19.events["g-2"]["etag"] = '"g-etag-rem2-conflict"'
+                c19.patch(
+                    f"/api/events/{eg2['id']}",
+                    json={"relative_reminder_minutes": 60, "expected_version": eg2["version"]},
+                )
+                ms19.events["ms-evt-1"]["reminderMinutesBeforeStart"] = 5
+                ms19.events["ms-evt-1"]["@odata.etag"] = 'W/"ms-etag-rem-conflict"'
+                c19.patch(
+                    f"/api/events/{em1['id']}",
+                    json={"relative_reminder_minutes": 45, "expected_version": em1["version"]},
+                )
+                gp_b, msp_b = g19.patch_count, ms19.patch_count
+                rg = c19.post(
+                    "/api/integrations/push/reconcile",
+                    json={
+                        "event_id": eg2["id"],
+                        "resolution": "merge_and_push",
+                        "allow_write": True,
+                        "confirm_merge": True,
+                        "bearer_token": "ya29.M19_G",
+                    },
+                ).json()
+                rm = c19.post(
+                    "/api/integrations/push/reconcile",
+                    json={
+                        "event_id": em1["id"],
+                        "resolution": "merge_and_push",
+                        "allow_write": True,
+                        "confirm_merge": True,
+                        "bearer_token": "eyJ.M19_MS",
+                    },
+                ).json()
+                assert rg["status"] == "CONFLICT_STOPPED" and "relative_reminder_minutes" in rg["conflicting_fields"]
+                assert rm["status"] == "CONFLICT_STOPPED" and "relative_reminder_minutes" in rm["conflicting_fields"]
+                assert (g19.patch_count, ms19.patch_count) == (gp_b, msp_b)
+                return "same_field_reminder_conflict_stops_safely_google_and_outlook=0_writes"
+
+            def m19_6() -> str:
+                evs = {e["uid"]: e for e in c19.get("/api/events").json()}
+                ecd = evs["cd19-rem@slotmend.local"]
+                assert ecd["relative_reminder_minutes"] == 15
+                prop = c19.post(
+                    "/api/proposals/analyze",
+                    json={
+                        "chat_text": "An: Ăn tối nhóm CalDAV M19 giữ 19h, nhớ nhắc trước 30 phút và 1 ngày nha.",
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                ).json()
+                assert prop["outcome"] == "PROPOSE_UPDATE" and prop["target_event_id"] == ecd["id"]
+                assert (
+                    c19.post(
+                        "/api/proposals/apply",
+                        json={
+                            "proposal_id": prop["proposal_id"],
+                            "approved_fields": ["relative_reminder_minutes", "extra_relative_reminders_csv"],
+                        },
+                    ).json()["status"]
+                    == "APPLIED"
+                )
+                prev = c19.post("/api/integrations/push/preview", json={"event_id": ecd["id"]}).json()
+                diff_fields = {d["field"] for d in prev["changed_fields"]}
+                assert "relative_reminder_minutes" in diff_fields and "extra_relative_reminders_csv" in diff_fields
+
+                pushed = c19.post(
+                    "/api/integrations/push",
+                    json={
+                        "event_id": ecd["id"],
+                        "allow_write": True,
+                        "confirm_push": True,
+                        "approved_fields": ["relative_reminder_minutes", "extra_relative_reminders_csv"],
+                    },
+                ).json()
+                assert pushed["status"] == "APPLIED" and pushed["push_id"]
+                assert cd19.ics.count("BEGIN:VALARM") == 2
+                assert "ORGANIZER" in cd19.ics and "ATTENDEE" in cd19.ics and "Biên bản CalDAV M19" in cd19.ics
+
+                rb = c19.post(
+                    "/api/integrations/push/rollback",
+                    json={
+                        "push_id": pushed["push_id"],
+                        "allow_write": True,
+                        "confirm_rollback": True,
+                    },
+                ).json()
+                assert rb["status"] == "APPLIED"
+                assert cd19.ics.count("BEGIN:VALARM") == 1 and "-PT15M" in cd19.ics
+                assert "ORGANIZER" in cd19.ics and "ATTENDEE" in cd19.ics and "Biên bản CalDAV M19" in cd19.ics
+                return "caldav_chat_multitier_reminder_preview_push_and_rollback=ok"
+
+            for name, fn in [
+                ("google_multitier_reminders_pull_diff_selective_push_and_rollback", m19_1),
+                ("outlook_reminder_pull_diff_selective_push_preserves_html_and_rollback", m19_2),
+                ("outlook_unapproved_reminder_not_overwritten_when_only_location_pushed", m19_3),
+                ("google_3way_reconcile_disjoint_reminder_and_summary_safe_merge", m19_4),
+                ("google_and_outlook_same_field_reminder_conflict_stops_safely", m19_5),
+                ("caldav_chat_multitier_reminder_preview_selective_push_and_rollback", m19_6),
+            ]:
+                out.append(_run_check(name, fn))
+    finally:
+        g19_srv.shutdown()
+        g19_srv.server_close()
+        ms19_srv.shutdown()
+        ms19_srv.server_close()
+        cd19_srv.shutdown()
+        cd19_srv.server_close()
     return out
 
 

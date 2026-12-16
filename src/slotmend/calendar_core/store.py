@@ -1467,6 +1467,18 @@ class CalendarStore:
             ev = self._get_event_in_tx(conn, event_id)
             if ev is None:
                 return None
+            raw_rem = restored_snapshot.get("relative_reminder_minutes")
+            restored_rem: int | None = None
+            if raw_rem is not None and raw_rem != "":
+                try:
+                    rv = int(raw_rem)
+                    if rv > 0:
+                        restored_rem = rv
+                except (TypeError, ValueError):
+                    restored_rem = None
+            raw_extra = restored_snapshot.get("extra_relative_reminders_csv")
+            restored_extras_json = _csv_to_extra_reminders_json(raw_extra)
+            restored_extras = [int(x) for x in json.loads(restored_extras_json)]
             updated = ev.model_copy(
                 update={
                     "summary": str(restored_snapshot.get("summary") or ev.summary),
@@ -1475,6 +1487,8 @@ class CalendarStore:
                     "location": str(restored_snapshot.get("location") or ""),
                     "notes": str(restored_snapshot.get("notes") or ""),
                     "status": EventStatus(str(restored_snapshot.get("status") or ev.status.value)),
+                    "relative_reminder_minutes": restored_rem,
+                    "extra_relative_reminders": restored_extras,
                     "version": ev.version + 1,
                     "sequence": ev.sequence + 1,
                 }
@@ -1483,7 +1497,8 @@ class CalendarStore:
                 """
                 UPDATE events
                 SET summary = ?, start_at = ?, end_at = ?, location = ?, notes = ?,
-                    status = ?, version = ?, sequence = ?, updated_at = ?
+                    status = ?, relative_reminder_minutes = ?, extra_relative_reminders_json = ?,
+                    version = ?, sequence = ?, updated_at = ?
                 WHERE id = ?
                 """,
                 (
@@ -1493,6 +1508,8 @@ class CalendarStore:
                     updated.location,
                     updated.notes,
                     updated.status.value,
+                    updated.relative_reminder_minutes,
+                    restored_extras_json,
                     updated.version,
                     updated.sequence,
                     now,
@@ -1508,7 +1525,6 @@ class CalendarStore:
             conn.execute("DELETE FROM fired_reminders")
             conn.execute("DELETE FROM reminder_actions")
             conn.execute("DELETE FROM caldav_links")
-            conn.execute("DELETE FROM remote_push_audit")
             conn.execute("DELETE FROM applied_fingerprints")
             conn.execute("DELETE FROM revisions")
             conn.execute("DELETE FROM proposals")

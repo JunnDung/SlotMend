@@ -425,22 +425,35 @@ def _fuzz_reconcile_3way_250(rng: random.Random) -> dict[str, Any]:
         status=EventStatus.CONFIRMED,
     )
     base_snap = base_ev.mutable_snapshot()
-    rem_alts = {
+    rem_alts: dict[str, Any] = {
         "summary": "Họp Remote",
         "start_at": "2026-12-18T15:00:00+07:00",
         "end_at": "2026-12-18T16:00:00+07:00",
         "location": "Phòng Remote",
         "notes": "Ghi chú Remote",
         "status": EventStatus.CANCELLED,
+        "relative_reminder_minutes": 15,
+        "extra_relative_reminders_csv": "60",
     }
-    loc_alts = {
+    loc_alts: dict[str, Any] = {
         "summary": "Họp Local",
         "start_at": "2026-12-18T16:00:00+07:00",
         "end_at": "2026-12-18T17:00:00+07:00",
         "location": "Phòng Local",
         "notes": "Ghi chú Local",
         "status": EventStatus.CANCELLED,
+        "relative_reminder_minutes": 45,
+        "extra_relative_reminders_csv": "1440",
     }
+
+    def _to_model_updates(field_map: dict[str, Any]) -> dict[str, Any]:
+        out_upd: dict[str, Any] = {}
+        for k, v in field_map.items():
+            if k == "extra_relative_reminders_csv":
+                out_upd["extra_relative_reminders"] = [int(x) for x in str(v).split(",") if x.strip()]
+            else:
+                out_upd[k] = v
+        return out_upd
 
     for i in range(total):
         try:
@@ -456,8 +469,8 @@ def _fuzz_reconcile_3way_250(rng: random.Random) -> dict[str, Any]:
                 for f in rem_fields & loc_fields:
                     loc_upd[f] = rem_upd[f]
 
-            rem_ev = base_ev.model_copy(update=rem_upd)
-            loc_ev = base_ev.model_copy(update=loc_upd)
+            rem_ev = base_ev.model_copy(update=_to_model_updates(rem_upd))
+            loc_ev = base_ev.model_copy(update=_to_model_updates(loc_upd))
             res = compute_3way_remote_reconcile(base_snap, rem_ev, loc_ev)
 
             expected_conflicts = {
@@ -1369,7 +1382,7 @@ def _fuzz_legacy_caldav_parity_v28_250(rng: random.Random) -> dict[str, Any]:
         diff_fields = {
             str(d["field"]) for d in compute_outbound_diff(local_ev, remote_ev.mutable_snapshot())
         }
-        if diff_fields != {"location"}:
+        if diff_fields != {"location", "relative_reminder_minutes"}:
             failures.append(f"f28_diff_{i}: {diff_fields}")
             continue
 

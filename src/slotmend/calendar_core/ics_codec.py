@@ -618,7 +618,7 @@ def patch_ics_vevent(
             existing_seq = 0
     _replace_prop("sequence", max(existing_seq, event.sequence))
 
-    if _allow("relative_reminder_minutes"):
+    if _allow("relative_reminder_minutes") or _allow("extra_relative_reminders_csv"):
         target.subcomponents = [c for c in target.subcomponents if c.name != "VALARM"]
         for rel_mins in event.all_relative_reminders():
             alarm = Alarm()
