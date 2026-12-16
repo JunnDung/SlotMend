@@ -487,6 +487,45 @@ def _measure_single_launch(exe_path: Path, db_path: Path, run_smoke: bool) -> tu
                     and r_csrf_403.status_code == 403
                     and len(client.get(f"{base}/api/events").json()) >= 1
                 )
+
+                # Verify #80/#81 v15 mobile shorthand ('chốt t6 16h') + chained reminder with 'với' inside frozen exe
+                r_v15 = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": (
+                            "An: Họp rà soát giao diện chốt t6 16h nhé mn, "
+                            "nhắc trước 45 phút với 15 phút nha."
+                        ),
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                v15_ok = False
+                if r_v15.status_code == 200:
+                    p15 = r_v15.json()
+                    ch15 = {
+                        fc["field"]: str(fc["after"] or "")
+                        for fc in p15.get("field_changes", [])
+                        if fc.get("kind") == "CHANGE"
+                    }
+                    v15_ok = (
+                        p15.get("outcome") == "PROPOSE_UPDATE"
+                        and ch15.get("start_at", "").startswith("2026-12-18T16:00")
+                        and ch15.get("relative_reminder_minutes") == "15"
+                        and ch15.get("extra_relative_reminders_csv") == "45"
+                    )
+                smoke_checks["v15_consensus_and_shorthand_api"] = v15_ok
+
+                # Verify #82 Copy Proposal Summary (Alt+C) & WAI-ARIA tablist keyboard nav assets inside frozen exe
+                r_app_js = client.get(f"{base}/static/app.js")
+                smoke_checks["copy_summary_and_aria_tablist_ui_assets"] = (
+                    "btn-copy-proposal-summary" in r_sec_hdr.text
+                    and "Alt+C" in r_sec_hdr.text
+                    and r_app_js.status_code == 200
+                    and "buildProposalSummaryText" in r_app_js.text
+                    and "ArrowRight" in r_app_js.text
+                    and "ArrowLeft" in r_app_js.text
+                )
         return cold_ms, smoke_checks
     finally:
         proc.terminate()
