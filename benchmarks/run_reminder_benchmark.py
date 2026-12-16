@@ -598,6 +598,166 @@ def run_reminder_benchmark() -> dict[str, object]:
             f"schema_v={integ['schema_version']} extra={din26['extra_relative_reminders']}",
         )
 
+        # 27. Exporting .ics copy emits ALL relative tiers (-PT60M, -PT20M, -PT10M) + fixed VALARM intact
+        from slotmend.calendar_core.ics_codec import export_ics_copy, parse_ics_bytes
+
+        ev_list_27 = [CalendarEvent.model_validate(e) for e in cli_mt.get("/api/events").json()]
+        exported_27 = export_ics_copy(ev_list_27)
+        ics_txt = exported_27.ics_content
+        has_all_triggers = (
+            "-PT10M" in ics_txt
+            and "-PT20M" in ics_txt
+            and ("-PT1H" in ics_txt or "-PT60M" in ics_txt)
+            and "20261218T020000Z" in ics_txt
+        )
+        record(
+            "rem_27_ics_export_emits_all_multitier_valarms",
+            has_all_triggers,
+            f"valarm_count={ics_txt.count('BEGIN:VALARM')}",
+        )
+
+        # 28. Roundtrip parsing the exported .ics preserves primary, extra_relative_reminders & fixed VALARM 100%
+        rt_events, _ = parse_ics_bytes(ics_txt.encode("utf-8"))
+        rt_din = next((e for e in rt_events if e.uid == "demo-dinner-fri@slotmend.local"), None)
+        record(
+            "rem_28_ics_roundtrip_preserves_multitier_and_fixed_valarms",
+            rt_din is not None
+            and rt_din.relative_reminder_minutes == 10
+            and rt_din.extra_relative_reminders == [60, 20]
+            and len(rt_din.fixed_reminders) == 1,
+            f"rt_primary={rt_din.relative_reminder_minutes if rt_din else None} rt_extra={rt_din.extra_relative_reminders if rt_din else None} rt_fixed={len(rt_din.fixed_reminders) if rt_din else 0}",
+        )
+
+        # 29. Natural Vietnamese multi-day & 2h+30m chained leads ('nhắc trước 2 ngày', 'báo trước 2 tiếng và 30 phút')
+        p29a = cli_mt.post(
+            "/api/proposals/analyze",
+            json={
+                "chat_text": "Minh: Gọi điện đối tác kỹ thuật giữ 20h, nhắc trước 2 ngày và 30 phút nha.",
+                "reference_date": "2026-12-15",
+                "timezone": "Asia/Ho_Chi_Minh",
+            },
+        ).json()
+        ch29a = {fc["field"]: str(fc["after"] or "") for fc in p29a.get("field_changes", []) if fc["kind"] == "CHANGE"}
+        p29b = cli_mt.post(
+            "/api/proposals/analyze",
+            json={
+                "chat_text": "Lan: Họp rà soát giao diện giữ 14h, báo trước 2 tiếng với 30 phút nhé.",
+                "reference_date": "2026-12-15",
+                "timezone": "Asia/Ho_Chi_Minh",
+            },
+        ).json()
+        ch29b = {fc["field"]: str(fc["after"] or "") for fc in p29b.get("field_changes", []) if fc["kind"] == "CHANGE"}
+        record(
+            "rem_29_natural_vietnamese_multiday_and_2h_chained_leads",
+            p29a["outcome"] == "PROPOSE_UPDATE"
+            and ch29a.get("relative_reminder_minutes") == "30"
+            and ch29a.get("extra_relative_reminders_csv") == "2880"
+            and p29b["outcome"] == "PROPOSE_UPDATE"
+            and ch29b.get("relative_reminder_minutes") == "30"
+            and ch29b.get("extra_relative_reminders_csv") == "120",
+            f"a={ch29a} b={ch29b}",
+        )
+
+        # 30. Cancelling an event suppresses ALL relative & fixed reminders, and Undo restores all tiers cleanly
+        p30 = cli_mt.post(
+            "/api/proposals/analyze",
+            json={
+                "chat_text": "Minh: Ăn tối nhóm sản phẩm chốt hủy lịch nhé mọi người.",
+                "reference_date": "2026-12-15",
+                "timezone": "Asia/Ho_Chi_Minh",
+            },
+        ).json()
+        ap30 = cli_mt.post("/api/proposals/apply", json={"proposal_id": p30["proposal_id"]}).json()
+        up30_cancelled = [
+            r
+            for r in cli_mt.get(
+                "/api/reminders/upcoming",
+                params={"within_minutes": 180, "now_iso": "2026-12-18T19:00:00+07:00"},
+            ).json()
+            if r["event_uid"] == "demo-dinner-fri@slotmend.local"
+        ]
+        und30 = cli_mt.post("/api/revisions/undo", json={"revision_id": ap30["revision_id"]}).json()
+        up30_restored = [
+            r
+            for r in cli_mt.get(
+                "/api/reminders/upcoming",
+                params={"within_minutes": 180, "now_iso": "2026-12-18T19:00:00+07:00"},
+            ).json()
+            if r["event_uid"] == "demo-dinner-fri@slotmend.local" and r["kind"] == "RELATIVE"
+        ]
+        record(
+            "rem_30_cancelled_event_suppresses_all_tiers_and_undo_restores",
+            len(up30_cancelled) == 0 and und30["status"] == "UNDONE" and len(up30_restored) == 3,
+            f"cancelled={len(up30_cancelled)} restored_tiers={len(up30_restored)}",
+        )
+
+        # 31. Offline CLI `slotmend reminders --json` surfaces all multi-tier relative reminders cleanly
+        import io
+        from contextlib import redirect_stdout
+
+        from slotmend.cli import main as cli_main
+
+        buf31 = io.StringIO()
+        with redirect_stdout(buf31):
+            rc31 = cli_main(
+                [
+                    "reminders",
+                    "--db",
+                    str(Path(tmp_mt) / "multi_tier.db"),
+                    "--within-minutes",
+                    "180",
+                    "--now-iso",
+                    "2026-12-18T19:00:00+07:00",
+                    "--json",
+                ]
+            )
+        cli_items_31 = json.loads(buf31.getvalue()) if rc31 == 0 else []
+        cli_offsets_31 = sorted(
+            r["offset_minutes"]
+            for r in cli_items_31
+            if r["event_uid"] == "demo-dinner-fri@slotmend.local" and r["kind"] == "RELATIVE"
+        )
+        record(
+            "rem_31_cli_reminders_json_lists_multitier",
+            rc31 == 0 and cli_offsets_31 == [10, 20, 60],
+            f"rc={rc31} offsets={cli_offsets_31}",
+        )
+
+        # 32. DST spring-forward boundary (America/New_York 2026-03-08 03:30 EDT = UTC-04:00):
+        #     -60m fires at 01:30 EST (UTC-05:00, exactly 3600s before), NOT non-existent 02:30!
+        ev_dst = CalendarEvent(
+            id="ev-dst-ny",
+            uid="dst-ny@slotmend.local",
+            summary="Họp đối tác New York DST",
+            start_at="2026-03-08T03:30:00-04:00",
+            end_at="2026-03-08T04:30:00-04:00",
+            timezone="America/New_York",
+            relative_reminder_minutes=15,
+            extra_relative_reminders=[60],
+        )
+        r32 = compute_upcoming_reminders(
+            [ev_dst],
+            datetime.fromisoformat("2026-03-08T01:00:00-05:00"),
+            window_minutes=180,
+            lookback_minutes=0,
+        )
+        by_off_32 = {r.offset_minutes: r.fire_at for r in r32 if r.kind == "RELATIVE"}
+        # 03:30 EDT == 07:30 UTC; -60m == 06:30 UTC == 01:30-05:00; -15m == 07:15 UTC == 03:15-04:00
+        dt_60 = datetime.fromisoformat(by_off_32[60]) if 60 in by_off_32 else None
+        dt_15 = datetime.fromisoformat(by_off_32[15]) if 15 in by_off_32 else None
+        ev_start_utc = datetime.fromisoformat(ev_dst.start_at)
+        ok32 = (
+            dt_60 is not None
+            and dt_15 is not None
+            and int((ev_start_utc - dt_60).total_seconds()) == 3600
+            and int((ev_start_utc - dt_15).total_seconds()) == 900
+        )
+        record(
+            "rem_32_dst_spring_forward_exact_utc_relative_tiers",
+            ok32,
+            f"fires={by_off_32}",
+        )
+
     passed = sum(1 for r in results if r["passed"])
     failures = [r for r in results if not r["passed"]]
     return {
