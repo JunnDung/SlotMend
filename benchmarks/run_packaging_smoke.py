@@ -363,6 +363,83 @@ def _measure_single_launch(exe_path: Path, db_path: Path, run_smoke: bool) -> tu
                     and "slotmend_theme" in r_js.text
                     and "btn-remote-audit-rollback-batch" in r_js.text
                 )
+
+                # Verify #72 v13 regional dialect ('bữa mốt', '3 giờ rưỡi chiều', 'Hẻm 42') inside frozen exe
+                r_v13 = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": (
+                            "Vy: Họp rà soát giao diện dời qua bữa mốt 3 giờ rưỡi chiều "
+                            "tại Hẻm 42 Lê Lợi, Phường Bến Nghé giùm tui nha."
+                        ),
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                v13_ok = False
+                if r_v13.status_code == 200:
+                    p13 = r_v13.json()
+                    ch13 = {
+                        fc["field"]: str(fc["after"] or "")
+                        for fc in p13.get("field_changes", [])
+                        if fc.get("kind") == "CHANGE"
+                    }
+                    v13_ok = (
+                        p13.get("outcome") == "PROPOSE_UPDATE"
+                        and ch13.get("start_at", "").startswith("2026-12-17T15:30")
+                        and ch13.get("location") == "Hẻm 42 Lê Lợi, Phường Bến Nghé"
+                    )
+                smoke_checks["v13_regional_dialect_and_alley_api"] = v13_ok
+
+                # Verify #74 multi-page Google pull & HTTP 429 Retry-After guard inside frozen exe
+                from benchmarks.run_integrations_benchmark import _GoogleState, _start_mock_google
+
+                g_sm = _GoogleState()
+                g_sm.events["g-p2"] = {
+                    "id": "g-p2",
+                    "iCalUID": "g-smoke-p2@slotmend.local",
+                    "etag": '"g-smoke-p2-v1"',
+                    "summary": "Họp Smoke Trang 2",
+                    "location": "Phòng Smoke Cũ",
+                    "description": "Smoke",
+                    "status": "confirmed",
+                    "start": {"dateTime": "2026-12-21T10:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+                    "end": {"dateTime": "2026-12-21T11:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+                }
+                g_sm.page_size = 2
+                g_srv, g_url = _start_mock_google(g_sm)
+                paged_429_ok = False
+                try:
+                    rp = client.post(
+                        f"{base}/api/integrations/pull",
+                        json={"provider": "google_calendar", "endpoint_url": g_url, "bearer_token": "ya29.SMOKE"},
+                    )
+                    if rp.status_code == 200 and rp.json().get("linked_count") == 3 and g_sm.get_count == 2:
+                        evs_sm = client.get(f"{base}/api/events").json()
+                        p2_ev = next((e for e in evs_sm if e.get("uid") == "g-smoke-p2@slotmend.local"), None)
+                        if p2_ev:
+                            client.patch(f"{base}/api/events/{p2_ev['id']}", json={"location": "Phòng Smoke Mới"})
+                            g_sm.force_next_patch_status = 429
+                            g_sm.force_next_patch_retry_after = "25"
+                            r429 = client.post(
+                                f"{base}/api/integrations/push",
+                                json={
+                                    "event_id": p2_ev["id"],
+                                    "allow_write": True,
+                                    "confirm_push": True,
+                                    "bearer_token": "ya29.SMOKE",
+                                },
+                            )
+                            paged_429_ok = (
+                                r429.status_code == 200
+                                and r429.json().get("status") == "REJECTED"
+                                and "429" in r429.json().get("message", "")
+                                and "25" in r429.json().get("message", "")
+                            )
+                finally:
+                    g_srv.shutdown()
+                    g_srv.server_close()
+                smoke_checks["multipage_pagination_and_429_guard_api"] = paged_429_ok
         return cold_ms, smoke_checks
     finally:
         proc.terminate()

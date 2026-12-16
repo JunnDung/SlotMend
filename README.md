@@ -81,7 +81,7 @@ Mở trình duyệt tại `http://127.0.0.1:8000` và bấm **Nạp dữ liệu 
 ## Đóng gói & cài đặt độc lập trên Windows (không cần Python, không cần quyền Admin)
 
 ```powershell
-# Đóng gói bản portable khởi động nhanh (20.03 MB zip kèm AES-256-GCM, khởi động lạnh ~1.17s, 24/24 smoke PASS, 0 giải nén ổ C:)
+# Đóng gói bản portable khởi động nhanh (20.04 MB zip kèm AES-256-GCM, khởi động lạnh ~1.18s, 26/26 smoke PASS, 0 giải nén ổ C:)
 .\scripts\build-windows-exe.ps1 -Mode onedir
 
 # Cài vào %LOCALAPPDATA%\SlotMend + Start Menu + Add/Remove Programs (không cần Admin)
@@ -145,7 +145,7 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 - [CHANGELOG.md](CHANGELOG.md) — Ghi chú phát hành đầy đủ từ v1.0.0 tới v1.1.0
 - [docs/HANDOFF.md](docs/HANDOFF.md) — Bản giao việc và tiêu chí nghiệm thu v1.0
 - [docs/DECISIONS.md](docs/DECISIONS.md) — Các quyết định kiến trúc (ADR)
-- [docs/BENCHMARK_REPORT.md](docs/BENCHMARK_REPORT.md) — Báo cáo đo 310 hội thoại (12 tập), 58 ca đồng bộ lịch ngoài, 26 ca nhắc việc đa tầng, 24 ca iTIP, 48 ảnh OCR, 2,250 ca fuzz, 34/34 WCAG & toàn bộ phép đo hậu-1.0
+- [docs/BENCHMARK_REPORT.md](docs/BENCHMARK_REPORT.md) — Báo cáo đo 334 hội thoại (13 tập), 66 ca đồng bộ lịch ngoài, 26 ca nhắc việc đa tầng, 24 ca iTIP, 54 ảnh OCR, 2,500 ca fuzz, 36/36 WCAG & toàn bộ phép đo hậu-1.0
 - [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) — Kịch bản demo 60–90 giây
 - [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) — Sơ đồ kiến trúc và hướng dẫn sử dụng hằng ngày
 - [docs/LICENSES.md](docs/LICENSES.md) — Danh sách giấy phép và phụ thuộc đã kiểm tra

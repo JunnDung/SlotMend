@@ -842,13 +842,58 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Tương phản văn bản Dark Mode (toàn vùng làm việc + bảng gộp + hộp thoại) | Chưa có Dark Mode | **`149/149` phần tử `>= 4.5:1` (`0` lỗi), `0px` tràn ngang `360px`/`375px`** |
 | Playwright Chrome E2E | `15/15` | **`16/16 PASS`** (kiểm nút chuyển, lưu `localStorage` qua `reload`, `Alt+D`, phân tích & áp dụng trong Dark Mode) |
 
-## 71. Cải tiến hậu-1.0 #71 (Chốt Đợt 17) — Hoàn tác cả đợt (`batch_id`) trên Web UI, Ma trận 3 nhà cung cấp mock `58/58`, Chrome E2E `17/17` & `slotmend.exe` (`24/24` smoke, `20.03 MB`, `1.17s`) + `SHA256SUMS.txt`
+## 71. Cải tiến hậu-1.0 #71 (`9e33bf7`, Chốt Đợt 17) — Hoàn tác cả đợt (`batch_id`) trên Web UI, Ma trận 3 nhà cung cấp mock `58/58`, Chrome E2E `17/17` & `slotmend.exe` (`24/24` smoke, `20.03 MB`, `1.17s`) + `SHA256SUMS.txt`
 
 - **Lệnh tái hiện:** `python -m benchmarks.run_integrations_benchmark`, `pytest tests/test_calendar_providers.py tests/test_e2e_playwright.py`, `.\scripts\prepare-release.ps1 -RebuildWindowsPortable`, và `python -m benchmarks.run_packaging_smoke`.
 - **Kết quả đo cuối Đợt 17:**
   - **Ma trận an toàn 3 nhà cung cấp mock cục bộ (`CalDAV` + `Google` + `Outlook`, `0` tài khoản thật):** **`52/52 → 58/58 (100%, 2,854.1 ms)`** — chứng minh cô lập `HTTP 412` theo từng sự kiện khi hoàn tác cả đợt `batch_id` trên cả 3 giao thức (sự kiện chưa đổi hoàn tác sạch, sự kiện đổi bên lịch ngoài giữ nguyên 100%) và chống lỗi mạng thoáng qua `HTTP 502`/`503` (bảo toàn lịch cục bộ, `0` bản ghi kiểm toán giả, `0` lộ token/mật khẩu).
   - **Trình duyệt thật Chrome:** Playwright E2E **`16/16 → 17/17 PASS`** (ca #17 kiểm trọn luồng đẩy 2 sự kiện chung `batch_id` → mở Lịch sử kiểm toán → kiểm khóa chỉ đọc nút **"Hoàn tác cả đợt"** → bật `allow_write` → 1-nhấp hoàn tác cả 2 sự kiện & tự tắt `allow_write`).
   - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.03 MB`** (`43.05 MB` giải nén, `668` tệp), khởi động lạnh trung vị **`1,167.3 ms`** (`1,155.2 ms` min), **`24/24` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm nhắc việc tương đối đa tầng `60p + 20p`, `schema v8` & tài sản Dark Mode / hoàn tác đợt), xác minh `SHA256SUMS.txt` 100% (`privacy_scan_clean: true`).
+
+## 72. Cải tiến hậu-1.0 #72 (`e5fcf8d`) — Bộ đo gia đình, nhóm bạn & phương ngữ vùng miền `v13_social_regional` (24 ca) & Đối đầu `qwen3:1.7b`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_benchmark --dataset benchmarks/dataset_v13_social_regional.json --split all --include-ollama` và `pytest tests/test_v13_social_regional.py`.
+- **Kết quả đo trước → sau (24 hội thoại phương ngữ & đời sống: `bữa mốt`/`bữa kia`, `7 rưỡi tối`, `9 kém 15 sáng`, `3 giờ rưỡi chiều`, `trễ lại 45p`, `dời xuống 20p`, `bể kèo`/`xù kèo`, `Hẻm 42 Lê Lợi`, `nhắc tui`, hỏi lại `xế chiều`/`tầm chiều`):**
+
+| Phương án | Chọn sai cuộc hẹn | Đổi sai trường | Hỏi đúng lúc | Giải quyết đủ thông tin | Accuracy / Macro-F1 | Độ trễ TB |
+|---|---:|---:|---:|---:|---:|---:|
+| `rules_engine` Trước (`9e33bf7`) | 0/24 | 7/19 | 2/4 | 13/20 | `0.708 / 0.662` | `0.67 ms` |
+| `last_message_baseline` | 6/24 | 6/18 | 4/4 | 14/20 | `0.750 / 0.607` | `1.18 ms` |
+| `ollama_local` (`qwen3:1.7b`, `127.0.0.1:11434`) | 0/24 | 18/21 | 1/4 | 5/20 | `0.792 / 0.654` | `1,294.25 ms` |
+| **`rules_engine` Sau #72 (`e5fcf8d`, Mặc định)** | **`0/24`** | **`0/18`** | **`4/4 (100%)`** | **`20/20 (100%)`** | **`1.000 / 1.000`** | **`0.67 ms`** |
+
+- **Quyết định:** `rules_engine` thắng áp đảo (`20/20` vs `5/20`, nhanh hơn **`1,932×`**; tổng 198 hội thoại khó đối đầu trên 8 tập: `rules_engine` `154/154` vs `qwen3:1.7b` `37/154`) → tiếp tục giữ `rules_engine` làm mặc định. Tổng **13 bộ NLP (`dev`..`v13`): `334/334 (100%, 0 hồi quy)`**.
+
+## 73. Cải tiến hậu-1.0 #73 (`5a37491`) — OCR cục bộ mở rộng 54 ảnh chụp cực khó (`48/48 → 54/54`: WhatsApp xanh lá, Viber tím `q=22`, nghiêng `-4.5°` tối, badge chưa đọc + Night Shift, `light_glare` `q=22` & ghép 6 ảnh)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_ocr_benchmark` và `pytest tests/test_local_ocr.py`.
+- **Kết quả đo trước → sau (100% offline trên Windows WinRT OCR):**
+
+| Chỉ số | Trước (`e5fcf8d`) | Sau (`5a37491`) |
+|---|---:|---:|
+| Khớp đề xuất đầu cuối (54 ảnh) | `51/54` (`94.4%`) | **`54/54 (100%)`** |
+| Tập 46 ảnh khó | `43/46` (`93.5%`) | **`46/46 (100%)`** |
+| CER trung bình toàn tập / tập khó | `0.1629` / `0.1670` | **`0.1470` / `0.1483` (`768.5 ms`/ảnh)** |
+| CER Viber tím `q=22` (`ocr_50`) / WhatsApp (`ocr_49`) | `0.4468` / `0.1641` | **`0.2340` (`1.9×`) / `0.1172`** |
+
+## 74. Cải tiến hậu-1.0 #74 (`94660e7`) — Phân trang an toàn chống SSRF (`nextPageToken` / `@odata.nextLink`), Xử lý `HTTP 429/401/403` & Ma trận 3 nhà cung cấp mock `66/66`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_integrations_benchmark` và `pytest tests/test_calendar_providers.py`.
+- **Kết quả đo trước → sau (100% mock HTTP cục bộ, `0` tài khoản thật):**
+
+| Chỉ số | Trước (`5a37491`) | Sau (`94660e7`) |
+|---|---:|---:|
+| Ma trận kiểm định an toàn 3 nhà cung cấp (`CalDAV` + `Google` + `Outlook`) | `58/58` (`2,854.1 ms`) | **`66/66 (100%, 3,167.4 ms)`** |
+| Phân trang lịch lớn & quét trôi dạt 3 chiều trang 2 (`0` ghi) | Chỉ đọc trang 1 | **Đọc đủ nhiều trang (`MAX_REMOTE_PAGES=20`) + chống vòng lặp + chặn SSRF khác nguồn gốc (`HTTP 400`)** |
+| Xử lý `HTTP 429 Retry-After`, `401/403` & JSON/XML hỏng | Thông báo chung | **Thông báo tiếng Việt có thời gian chờ / quyền hạn, bảo toàn lịch SQLite, `0` audit giả, `0` lộ secret** |
+
+## 75. Cải tiến hậu-1.0 #75 (Chốt Đợt 18) — Fuzz `2,500/2,500`, WCAG `36/36`, Chrome E2E `18/18` & Đóng gói `slotmend.exe` (`26/26` smoke, `20.04 MB`, `1.18s`) + `SHA256SUMS.txt`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_property_fuzz`, `pytest tests/test_a11y_audit.py tests/test_e2e_playwright.py`, `.\scripts\prepare-release.ps1 -RebuildWindowsPortable`, và `python -m benchmarks.run_packaging_smoke`.
+- **Kết quả đo cuối Đợt 18:**
+  - **Property-based & Fuzz (`seed=20261216`):** **`2,250/2,250 → 2,500/2,500 PASS (0 lỗi trong 2.58s)`** (thêm `250/250` ca phương ngữ/hẻm/hủy giả/mơ hồ `regional_social_v13_250`).
+  - **Trình duyệt thật Chrome:** WCAG 2.1 AA **`34/34 → 36/36 PASS`** (kiểm thẻ tách nhiều lịch + chip giờ trống + toast `role="status"` `aria-live="polite"` trong cả Dark & Light Mode, `0` lỗi tương phản, `0px` tràn ngang `360px`); Playwright E2E **`17/17 → 18/18 PASS`** (ca #18 kéo lịch Google mock 2 trang qua `nextPageToken` → sửa sự kiện trang 2 → chặn `HTTP 401` token hết hạn với `0` audit giả).
+  - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.04 MB`** (`43.06 MB` giải nén, `668` tệp), khởi động lạnh trung vị **`~1.18s`**, **`26/26` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm `v13` phương ngữ + hẻm & kéo phân trang Google + chặn `HTTP 429`), xác minh `SHA256SUMS.txt` 100% (`privacy_scan_clean: true`).
 
 
 

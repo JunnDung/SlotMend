@@ -977,6 +977,55 @@ def _audit_page(page: Page, base_url: str) -> list[A11yCheck]:
         )
     )
 
+    # Check 35: Dark Mode multi-event batch proposal tablist & free-slots chips meet WCAG AA contrast, >=36px & 0px @ 360px
+    page.locator("#chat-textarea").fill(
+        "Minh: Họp rà soát giao diện chốt dời sang thứ Sáu 15h30 nhé.\n"
+        "Lan: Còn Ăn tối nhóm sản phẩm chốt dời sang thứ Sáu 20h30 đổi qua Quán Bếp Xanh nhé."
+    )
+    page.locator("#ref-date-input").fill("2026-12-15")
+    page.locator("#btn-analyze").click()
+    page.locator("#batch-proposal-wrap").wait_for(state="visible")
+    page.locator("#batch-proposal-tabs button[role='tab']").nth(1).click()
+    page.locator("#proposal-free-slots").wait_for(state="visible")
+    c_dark_batch = page.evaluate(CONTRAST_JS)
+    page.set_viewport_size({"width": 360, "height": 800})
+    page.wait_for_timeout(80)
+    dark_batch_overflow = int(page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth"))
+    page.set_viewport_size({"width": 1280, "height": 860})
+    checks.append(
+        A11yCheck(
+            "a11y_35_dark_mode_batch_tablist_and_free_slots_contrast_360px",
+            len(c_dark_batch["issues"]) == 0 and dark_batch_overflow <= 0,
+            f"checked={c_dark_batch['checked']} low_contrast={len(c_dark_batch['issues'])} overflow_360px={dark_batch_overflow}px",
+        )
+    )
+
+    # Check 36: Status toast live region (role=status, aria-live=polite) meets WCAG AA contrast in both Dark and Light Mode
+    toast_dark = page.evaluate(
+        """() => {
+            const t = document.getElementById('status-toast');
+            return {
+                role: t ? t.getAttribute('role') : '',
+                live: t ? t.getAttribute('aria-live') : '',
+                visible: Boolean(t && !t.classList.contains('hidden')),
+            };
+        }"""
+    )
+    c_toast_dark = page.evaluate(CONTRAST_JS)
+    page.keyboard.press("Alt+d")
+    c_toast_light = page.evaluate(CONTRAST_JS)
+    checks.append(
+        A11yCheck(
+            "a11y_36_status_toast_live_region_contrast_dark_and_light",
+            toast_dark["role"] == "status"
+            and toast_dark["live"] == "polite"
+            and toast_dark["visible"] is True
+            and len(c_toast_dark["issues"]) == 0
+            and len(c_toast_light["issues"]) == 0,
+            f"toast={toast_dark} dark_issues={len(c_toast_dark['issues'])} light_issues={len(c_toast_light['issues'])}",
+        )
+    )
+
     return checks
 
 

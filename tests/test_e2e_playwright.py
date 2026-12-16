@@ -1033,3 +1033,66 @@ def test_e2e_remote_audit_batch_rollback_in_web_ui(
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+@pytest.mark.e2e
+def test_e2e_multipage_google_pull_and_401_expired_token_guard(
+    page: Page, live_url: str
+) -> None:
+    """Real browser E2E #18: Multi-page Google nextPageToken pull loads page-1 & page-2 events -> HTTP 401 push rejects cleanly with 0 false audit."""
+    from benchmarks.run_integrations_benchmark import _GoogleState, _start_mock_google
+
+    g_state = _GoogleState()
+    g_state.events["g-p2"] = {
+        "id": "g-p2",
+        "iCalUID": "g-e2e-page2@slotmend.local",
+        "etag": '"g-etag-e2e-p2"',
+        "summary": "Họp Trang Hai E2E",
+        "location": "Phòng Cũ Trang 2",
+        "description": "Ghi chú trang 2",
+        "status": "confirmed",
+        "start": {"dateTime": "2026-12-21T10:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+        "end": {"dateTime": "2026-12-21T11:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+    }
+    g_state.page_size = 2  # 3 events split across 2 pages!
+    srv, g_url = _start_mock_google(g_state)
+    try:
+        page.goto(live_url, wait_until="networkidle")
+        page.locator("#caldav-details summary").click()
+        page.locator("#remote-provider-select").select_option("google_calendar")
+        page.locator("#caldav-url-input").fill(g_url)
+        page.locator("#remote-bearer-input").fill("ya29.E2E_PAGED_TOKEN")
+        page.locator("#btn-caldav-pull").click()
+        page.wait_for_function(
+            "() => document.getElementById('event-list').textContent.includes('Ăn tối nhóm Google')"
+            " && document.getElementById('event-list').textContent.includes('Họp Trang Hai E2E')"
+        )
+        assert g_state.get_count == 2
+
+        # Edit page-2 event via chat -> apply locally
+        page.locator("#chat-textarea").fill("Minh: Họp Trang Hai E2E giữ 10h đổi qua Hẻm 42 Lê Lợi, Phường Bến Nghé nhé.")
+        page.locator("#btn-analyze").click()
+        page.wait_for_function(
+            "() => document.getElementById('field-changes-list').textContent.includes('Hẻm 42 Lê Lợi')"
+        )
+        page.locator("#btn-apply").click()
+        page.wait_for_function(
+            "() => document.getElementById('event-list').textContent.includes('Hẻm 42 Lê Lợi')"
+        )
+
+        # Preview push -> simulate expired Bearer token (HTTP 401) -> toast shows 401, local preserved, 0 false audit!
+        page.locator("#btn-remote-preview-push").click()
+        page.locator("#remote-diff-panel").wait_for(state="visible")
+        page.locator("#caldav-allow-write").check()
+        g_state.force_next_patch_status = 401
+        page.locator("#btn-caldav-push-last").click()
+        page.wait_for_function(
+            "() => document.getElementById('status-toast').textContent.includes('401')"
+        )
+        assert g_state.events["g-p2"]["location"] == "Phòng Cũ Trang 2"
+        page.locator("#btn-remote-audit-history").click()
+        page.locator("#remote-audit-panel").wait_for(state="visible")
+        assert "0 lần đẩy" in (page.locator("#remote-audit-summary").text_content() or "")
+    finally:
+        srv.shutdown()
+        srv.server_close()
