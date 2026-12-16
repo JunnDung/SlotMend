@@ -172,6 +172,27 @@ def _parse_google_item(
     raw_status = str(item.get("status", "confirmed") or "confirmed").lower()
     status = EventStatus.CANCELLED if raw_status == "cancelled" else EventStatus.CONFIRMED
 
+    primary_rem: int | None = None
+    extra_rems: list[int] = []
+    rem_obj = item.get("reminders")
+    if isinstance(rem_obj, dict) and not bool(rem_obj.get("useDefault")):
+        raw_overrides = rem_obj.get("overrides")
+        if isinstance(raw_overrides, list):
+            mins_found: set[int] = set()
+            for ov in raw_overrides:
+                if not isinstance(ov, dict):
+                    continue
+                try:
+                    m = int(ov.get("minutes", -1))
+                except (TypeError, ValueError):
+                    continue
+                if 1 <= m <= 10_080:
+                    mins_found.add(m)
+            if mins_found:
+                asc = sorted(mins_found)
+                primary_rem = asc[0]
+                extra_rems = sorted(asc[1:], reverse=True)
+
     ev = CalendarEvent(
         id=f"gcal-{ev_id}",
         uid=uid,
@@ -186,6 +207,8 @@ def _parse_google_item(
         rrule=rrule,
         sequence=int(item.get("sequence", 0) or 0),
         version=1,
+        relative_reminder_minutes=primary_rem,
+        extra_relative_reminders=extra_rems,
         has_explicit_timezone=True,
     )
     remote_href = f"{base_events_url.rstrip('/')}/{quote(ev_id, safe='')}"
@@ -299,6 +322,15 @@ def _parse_microsoft_graph_item(
         content_type = str(body_obj.get("contentType", "text") or "text").lower()
         notes = _strip_html_text(raw_content) if content_type == "html" else raw_content.strip()
 
+    ms_rem: int | None = None
+    if item.get("isReminderOn") is True:
+        try:
+            raw_rem_min = int(item.get("reminderMinutesBeforeStart", -1))
+            if 1 <= raw_rem_min <= 10_080:
+                ms_rem = raw_rem_min
+        except (TypeError, ValueError):
+            ms_rem = None
+
     ev = CalendarEvent(
         id=f"msgraph-{ev_id}",
         uid=uid,
@@ -313,6 +345,7 @@ def _parse_microsoft_graph_item(
         rrule=rrule,
         sequence=0,
         version=1,
+        relative_reminder_minutes=ms_rem,
         has_explicit_timezone=True,
     )
     remote_href = f"{base_events_url.rstrip('/')}/{quote(ev_id, safe='')}"
@@ -531,6 +564,33 @@ def pull_remote_calendar(
     raise ValueError(f"Nhà cung cấp lịch '{provider}' không được hỗ trợ.")
 
 
+def _parse_reminder_minutes(val: SnapshotValue) -> int | None:
+    if val is None or val == "":
+        return None
+    try:
+        iv = int(val)
+    except (TypeError, ValueError):
+        return None
+    return iv if 1 <= iv <= 10_080 else None
+
+
+def _parse_extra_reminders_csv(val: SnapshotValue) -> list[int]:
+    if val is None or val == "":
+        return []
+    out: set[int] = set()
+    for part in str(val).split(","):
+        s = part.strip()
+        if not s:
+            continue
+        try:
+            iv = int(s)
+        except ValueError:
+            continue
+        if 1 <= iv <= 10_080:
+            out.add(iv)
+    return sorted(out, reverse=True)
+
+
 def compute_outbound_diff(
     event: CalendarEvent,
     remote_snapshot: dict[str, SnapshotValue],
@@ -538,10 +598,10 @@ def compute_outbound_diff(
     """Compute exact field-by-field diff between last-pulled remote state and current local event."""
     local_snap = event.mutable_snapshot()
     diffs: list[dict[str, SnapshotValue | str]] = []
-    for field in ("summary", "start_at", "end_at", "location", "notes", "status"):
+    for field in REMOTE_SYNC_FIELDS:
         before = remote_snapshot.get(field)
         after = local_snap.get(field)
-        if before != after:
+        if not _same_sync_value(field, before, after):
             diffs.append({"field": field, "remote_before": before, "local_after": after})
     return diffs
 
@@ -569,13 +629,17 @@ def build_selective_outbound_event(
 
     merged: dict[str, Any] = {}
     local_snap = local_event.mutable_snapshot()
-    for field in ("summary", "start_at", "end_at", "location", "notes", "status"):
+    for field in REMOTE_SYNC_FIELDS:
         if field in allowed:
             val = local_snap.get(field)
         else:
             val = remote_snapshot.get(field, local_snap.get(field))
         if field == "status":
             merged[field] = EventStatus(str(val or local_event.status.value))
+        elif field == "relative_reminder_minutes":
+            merged["relative_reminder_minutes"] = _parse_reminder_minutes(val)
+        elif field == "extra_relative_reminders_csv":
+            merged["extra_relative_reminders"] = _parse_extra_reminders_csv(val)
         else:
             merged[field] = str(val or "")
 
@@ -652,6 +716,15 @@ def push_remote_event(
             for field_name, (g_key, g_val) in full_body_g.items()
             if allowed_g is None or field_name in allowed_g
         }
+        rem_approved_g = allowed_g is not None and (
+            "relative_reminder_minutes" in allowed_g or "extra_relative_reminders_csv" in allowed_g
+        )
+        all_rems_g = sorted(event.all_relative_reminders())
+        if rem_approved_g or (allowed_g is None and all_rems_g):
+            body["reminders"] = {
+                "useDefault": False,
+                "overrides": [{"method": "popup", "minutes": m} for m in all_rems_g],
+            }
         if not body:
             body = {g_key: g_val for g_key, g_val in full_body_g.values()}
         with httpx.Client(trust_env=False, timeout=timeout_s, follow_redirects=False) as client:
@@ -732,6 +805,14 @@ def push_remote_event(
                     for field_name, (ms_key, ms_val) in full_body_ms.items()
                     if allowed_ms is None or field_name in allowed_ms
                 }
+                rem_approved_ms = allowed_ms is not None and "relative_reminder_minutes" in allowed_ms
+                if rem_approved_ms or (allowed_ms is None and event.relative_reminder_minutes is not None):
+                    if event.relative_reminder_minutes is not None and event.relative_reminder_minutes > 0:
+                        body_ms["isReminderOn"] = True
+                        body_ms["reminderMinutesBeforeStart"] = int(event.relative_reminder_minutes)
+                    else:
+                        body_ms["isReminderOn"] = False
+                        body_ms["reminderMinutesBeforeStart"] = 0
                 if not body_ms:
                     body_ms = {ms_key: ms_val for ms_key, ms_val in full_body_ms.values()}
                 resp = client.patch(href, json=body_ms, headers=headers_ms)
@@ -775,12 +856,18 @@ REMOTE_SYNC_FIELDS: tuple[str, ...] = (
     "location",
     "notes",
     "status",
+    "relative_reminder_minutes",
+    "extra_relative_reminders_csv",
 )
 
 
 def _same_sync_value(field: str, a: SnapshotValue, b: SnapshotValue) -> bool:
     if a == b:
         return True
+    if field == "relative_reminder_minutes":
+        return _parse_reminder_minutes(a) == _parse_reminder_minutes(b)
+    if field == "extra_relative_reminders_csv":
+        return _parse_extra_reminders_csv(a) == _parse_extra_reminders_csv(b)
     if field in ("start_at", "end_at") and isinstance(a, str) and isinstance(b, str):
         try:
             da = datetime.fromisoformat(a)
@@ -901,6 +988,10 @@ def compute_3way_remote_reconcile(
         val = merged_snap.get(field)
         if field == "status":
             merged_updates[field] = EventStatus(str(val or local_event.status.value))
+        elif field == "relative_reminder_minutes":
+            merged_updates["relative_reminder_minutes"] = _parse_reminder_minutes(val)
+        elif field == "extra_relative_reminders_csv":
+            merged_updates["extra_relative_reminders"] = _parse_extra_reminders_csv(val)
         else:
             merged_updates[field] = str(val or "")
     merged_event = local_event.model_copy(update=merged_updates)

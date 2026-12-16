@@ -115,6 +115,10 @@ from slotmend.detection.multi_event import analyze_multi_event_chat
 from slotmend.detection.pipeline import analyze_chat_against_calendar
 from slotmend.integrations.caldav_client import pull_caldav_calendar, push_event_to_caldav
 from slotmend.integrations.providers import (
+    REMOTE_SYNC_FIELDS,
+    _parse_extra_reminders_csv,
+    _parse_reminder_minutes,
+    _same_sync_value,
     build_accept_remote_proposal,
     build_selective_outbound_event,
     compute_3way_remote_reconcile,
@@ -1106,12 +1110,18 @@ def create_app(
                 "location": str(rec.before_snapshot.get("location") or ""),
                 "notes": str(rec.before_snapshot.get("notes") or ""),
                 "status": EventStatus(str(rec.before_snapshot.get("status") or ev.status.value)),
+                "relative_reminder_minutes": _parse_reminder_minutes(
+                    rec.before_snapshot.get("relative_reminder_minutes")
+                ),
+                "extra_relative_reminders": _parse_extra_reminders_csv(
+                    rec.before_snapshot.get("extra_relative_reminders_csv")
+                ),
             }
         )
         rollback_fields = [
             k
-            for k in ("summary", "start_at", "end_at", "location", "notes", "status")
-            if rec.before_snapshot.get(k) != rec.after_snapshot.get(k)
+            for k in REMOTE_SYNC_FIELDS
+            if not _same_sync_value(k, rec.before_snapshot.get(k), rec.after_snapshot.get(k))
         ]
         out = push_remote_event(
             provider=rec.provider,
@@ -1493,6 +1503,7 @@ def create_app(
                     end_at=merged_ev.end_at,
                     location=merged_ev.location,
                     notes=merged_ev.notes,
+                    relative_reminder_minutes=merged_ev.relative_reminder_minutes,
                 ),
             )
         logger.info(
@@ -1943,6 +1954,7 @@ def create_app(
                         end_at=merged_ev.end_at,
                         location=merged_ev.location,
                         notes=merged_ev.notes,
+                        relative_reminder_minutes=merged_ev.relative_reminder_minutes,
                     ),
                 )
             pushed_n += 1

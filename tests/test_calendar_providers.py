@@ -202,11 +202,11 @@ def test_google_calendar_adapter_read_first_preview_and_etag_guarded_push(
 
 
 def test_microsoft_graph_and_unified_three_provider_benchmark() -> None:
-    """Verify CalDAV, Google Calendar, and Microsoft Graph pass all 114/114 safety, legacy CalDAV parity, safe re-pull ETag guard, selective rollback, CalDAV lossless selective patching, dry-run, accept_remote+undo, REMOTE_DELETED 404, write-confirm, token_file zero-leak & double-rollback idempotency invariants."""
+    """Verify CalDAV, Google Calendar, and Microsoft Graph pass all 120/120 safety, 3-provider reminder sync (pull/diff/selective-push/3-way-merge/rollback), legacy CalDAV parity, safe re-pull ETag guard, selective rollback, CalDAV lossless selective patching, dry-run, accept_remote+undo, REMOTE_DELETED 404, write-confirm, token_file zero-leak & double-rollback idempotency invariants."""
     from benchmarks.run_integrations_benchmark import run_benchmark
 
     summary = run_benchmark()
-    assert summary["passed"] == summary["total"] == 114, summary
+    assert summary["passed"] == summary["total"] == 120, summary
 
 
 def test_microsoft_graph_malformed_and_html_edge_cases() -> None:
@@ -296,3 +296,56 @@ def test_patch_ics_vevent_preserves_extra_properties_and_unapproved_fields() -> 
     assert "https://meet.example.test/room-1" in patched
     assert "X-APPLE-TRAVEL-ADVISORY-BEHAVIOR:AUTOMATIC" in patched
     assert "SEQUENCE:2" in patched
+
+
+def test_google_and_outlook_reminder_parsing_and_sync_equality() -> None:
+    from slotmend.integrations.providers import (
+        _parse_google_item,
+        _parse_microsoft_graph_item,
+        _same_sync_value,
+    )
+
+    g_item, g_issue = _parse_google_item(
+        {
+            "id": "g-rem-u1",
+            "iCalUID": "g-rem-u1@slotmend.local",
+            "summary": "Họp Google",
+            "start": {"dateTime": "2026-12-18T14:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+            "end": {"dateTime": "2026-12-18T15:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+            "reminders": {
+                "useDefault": False,
+                "overrides": [
+                    {"method": "popup", "minutes": 1440},
+                    {"method": "email", "minutes": 30},
+                    {"method": "popup", "minutes": 99999},  # > 7 days ignored safely
+                ],
+            },
+        },
+        "http://127.0.0.1:9999/events",
+        "Asia/Ho_Chi_Minh",
+    )
+    assert g_issue is None and g_item is not None
+    assert g_item.event.relative_reminder_minutes == 30
+    assert g_item.event.extra_relative_reminders == [1440]
+
+    ms_item, ms_issue = _parse_microsoft_graph_item(
+        {
+            "id": "ms-rem-u1",
+            "iCalUId": "ms-rem-u1@slotmend.local",
+            "subject": "Họp Outlook",
+            "start": {"dateTime": "2026-12-18T14:00:00", "timeZone": "SE Asia Standard Time"},
+            "end": {"dateTime": "2026-12-18T15:00:00", "timeZone": "SE Asia Standard Time"},
+            "isReminderOn": True,
+            "reminderMinutesBeforeStart": 45,
+        },
+        "http://127.0.0.1:9999/me/events",
+        "Asia/Ho_Chi_Minh",
+    )
+    assert ms_issue is None and ms_item is not None
+    assert ms_item.event.relative_reminder_minutes == 45
+
+    assert _same_sync_value("relative_reminder_minutes", 30, "30") is True
+    assert _same_sync_value("relative_reminder_minutes", None, "") is True
+    assert _same_sync_value("extra_relative_reminders_csv", "1440,60", "60, 1440") is True
+    assert _same_sync_value("extra_relative_reminders_csv", None, "") is True
+
