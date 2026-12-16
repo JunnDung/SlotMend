@@ -1003,6 +1003,77 @@ CASES: list[SyntheticOcrCase] = [
         expected_outcome="PROPOSE_UPDATE",
         expected_field_contains={"location": "Tre Việt", "relative_reminder_minutes": "45"},
     ),
+    SyntheticOcrCase(
+        case_id="ocr_79_zalo_q22_chained_14h30_plus_30m_tilted",
+        header_title="Nhóm Giao Diện",
+        messages=[
+            ("Nam", "Họp rà soát giao diện chốt dời sang 14h30 nhé.", "09:10"),
+            ("Linh", "Thôi lùi thêm 30 phút nữa đi cho chắc nha mọi người.", "09:12"),
+            ("Nam", "Ok chốt vậy nhé!", "09:13"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-17T15:00"},
+        jpeg_quality=22,
+        rotate_deg=2.8,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_80_messenger_old_orthography_huy_keo_cancel",
+        header_title="Nhóm Sản Phẩm",
+        messages=[
+            ("Mai", "Ăn tối nhóm sản phẩm huỷ kèo nha cả nhà, tuần này ai cũng bận hết rồi.", "16:20"),
+            ("Minh", "Ok vậy huỷ nha.", "16:21"),
+        ],
+        expected_outcome="PROPOSE_CANCEL",
+        expected_field_contains={"status": "CANCELLED"},
+        theme="messenger_blue",
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_81_whatsapp_dark_extend_duration_30m",
+        header_title="Nhóm Sản Phẩm",
+        messages=[
+            ("Vy", "Ăn tối nhóm sản phẩm giữ 19h nha, nhưng kéo dài thêm 30 phút nhé.", "17:30"),
+            ("An", "Ok chốt kéo dài thêm 30 phút.", "17:31"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"end_at": "2026-12-18T21:30"},
+        theme="dark",
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_82_telegram_dark_three_speaker_veto_resolve",
+        header_title="Nhóm Sản Phẩm",
+        date_divider="Forwarded from Minh",
+        messages=[
+            ("An", "Ăn tối nhóm sản phẩm đổi sang 20h nhé?", "18:00"),
+            ("Bình", "20h em bận mất rồi, 19h30 đi mọi người.", "18:02"),
+            ("Chi", "Ok chốt 19h30 nhé!", "18:03"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T19:30"},
+        theme="telegram_dark",
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_83_slack_dark_tilted_19_gio_kem_15_doi_wa",
+        header_title="#product-team",
+        messages=[
+            ("Thảo", "Ăn tối nhóm sản phẩm chốt 19 giờ kém 15, đổi wa Quán Sông Xanh nha.", "16:50"),
+            ("Huy", "Ok chốt Quán Sông Xanh.", "16:51"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T18:45", "location": "Sông Xanh"},
+        theme="slack_dark",
+        rotate_deg=3.5,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_84_viber_purple_vague_gan_8h_unconfirmed_ask",
+        header_title="Nhóm Sản Phẩm",
+        messages=[
+            ("Lan", "Ăn tối nhóm sản phẩm gặp nhau tầm gần 8h tối nha, để xem lại chứ chưa chốt hẳn đâu.", "15:15"),
+        ],
+        expected_outcome="NEEDS_CLARIFICATION",
+        expected_field_contains={},
+        theme="viber_purple",
+        jpeg_quality=24,
+    ),
 ]
 
 

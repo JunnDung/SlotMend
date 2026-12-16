@@ -357,7 +357,7 @@ _OCR_GLITCH_REPLACEMENTS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bd6i\b", re.IGNORECASE), "đổi"),
     (
         re.compile(
-            r"\bddi\s+(?=sang\b|qua\b|về\b|ve\b|quán\b|quan\b|địa\b|dia\b|phòng\b|phong\b|chỗ\b|cho\b|venue\b|lịch\b|lich\b|buổi\b|buoi\b|budi\b|giờ\b|gio\b|gid\b)",
+            r"\bddi\s+(?=sang\b|qua\b|wa\b|về\b|ve\b|quán\b|quan\b|địa\b|dia\b|phòng\b|phong\b|chỗ\b|cho\b|venue\b|lịch\b|lich\b|buổi\b|buoi\b|budi\b|giờ\b|gio\b|gid\b)",
             re.IGNORECASE,
         ),
         "đổi ",
@@ -448,6 +448,9 @@ _OCR_GLITCH_REPLACEMENTS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\b(gi[oờ]|ti[eéế]ng)\s+r[du][dđ][il1]\b", re.IGNORECASE), r"\1 rưỡi"),
     (re.compile(r"\bchiéu\b(?=\s|$|[.,!?])", re.IGNORECASE), "chiều"),
     (re.compile(r"\bT\s+TTM\b"), "TTTM"),
+    (re.compile(r"\bd[eéè]\s+xem\b", re.IGNORECASE), "để xem"),
+    (re.compile(r"\bch[uư][ftdđ]a\s+(?=ch[oóố]t\b|ch[aăắ]c\b|r[oõ]\b|th[oôố]ng\b)", re.IGNORECASE), "chưa "),
+    (re.compile(r"\bgiao\s+di[eé]n\b", re.IGNORECASE), "giao diện"),
 ]
 
 
