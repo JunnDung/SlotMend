@@ -664,29 +664,55 @@ def create_app(
                 detail=f"Không thể đọc lịch từ máy chủ CalDAV ({type(exc).__name__}).",
             ) from exc
 
-        import_res = store.import_events([item.event for item in pulled.items], pulled.issues)
+        protected_uids: set[str] = set()
+        clean_synced_uids: set[str] = set()
         for item in pulled.items:
+            existing_link = store.get_caldav_link(item.event.uid)
+            local_ev = store.get_event_by_uid(item.event.uid)
+            if existing_link is not None and local_ev is not None:
+                raw_old = existing_link.get("remote_snapshot")
+                old_snap: dict[str, SnapshotValue] = raw_old if isinstance(raw_old, dict) else {}
+                if compute_outbound_diff(local_ev, old_snap):
+                    protected_uids.add(item.event.uid)
+                else:
+                    clean_synced_uids.add(item.event.uid)
+
+        import_res = store.import_events(
+            [item.event for item in pulled.items],
+            pulled.issues,
+            force_update_uids=clean_synced_uids,
+        )
+        for item in pulled.items:
+            if item.event.uid in protected_uids:
+                continue
             store.save_caldav_link(
                 event_uid=item.event.uid,
                 calendar_url=req.calendar_url,
                 remote_href=item.remote_href,
                 remote_etag=item.remote_etag,
                 read_only=pulled.is_read_only_feed,
+                provider="caldav",
+                remote_snapshot=item.event.mutable_snapshot(),
             )
         logger.info(
-            "caldav_pull imported=%d updated=%d linked=%d read_only=%s",
+            "caldav_pull imported=%d updated=%d linked=%d protected=%d read_only=%s",
             import_res.imported_count,
             import_res.updated_count,
             len(pulled.items),
+            len(protected_uids),
             pulled.is_read_only_feed,
         )
+        msg = f"Đã tải {len(pulled.items)} sự kiện ở chế độ đọc trước (Read-Only mặc định)."
+        if protected_uids:
+            msg += (
+                f" Đã giữ nguyên {len(protected_uids)} sự kiện có thay đổi cục bộ chưa đẩy "
+                "để bảo vệ kiểm tra xung đột 412/3 chiều."
+            )
         return CalDavPullResult(
             import_result=import_res,
             linked_count=len(pulled.items),
             read_only_feed=pulled.is_read_only_feed,
-            message=(
-                f"Đã tải {len(pulled.items)} sự kiện ở chế độ đọc trước (Read-Only mặc định)."
-            ),
+            message=msg,
         )
 
     @app.post("/api/integrations/caldav/push", response_model=CalDavPushResult)
@@ -711,21 +737,38 @@ def create_app(
                 event_id=req.event_id,
                 message="Nguồn lịch là tệp .ics chỉ đọc, không hỗ trợ đẩy ngược CalDAV.",
             )
+        before_etag = str(link["remote_etag"])
+        raw_before = link.get("remote_snapshot")
+        before_snap: dict[str, SnapshotValue] = raw_before if isinstance(raw_before, dict) else {}
         out = push_event_to_caldav(
             event=ev,
             remote_href=str(link["remote_href"]),
-            remote_etag=str(link["remote_etag"]),
+            remote_etag=before_etag,
             allow_write=req.allow_write,
             username=req.username,
             password=req.password,
         )
         if out.status == "APPLIED" and out.new_etag is not None:
+            after_snap = ev.mutable_snapshot()
             store.save_caldav_link(
                 event_uid=ev.uid,
                 calendar_url=str(link["calendar_url"]),
                 remote_href=str(link["remote_href"]),
                 remote_etag=out.new_etag,
                 read_only=False,
+                provider="caldav",
+                remote_snapshot=after_snap,
+            )
+            store.record_remote_push(
+                event_id=ev.id,
+                event_uid=ev.uid,
+                provider="caldav",
+                remote_href=str(link["remote_href"]),
+                before_etag=before_etag,
+                after_etag=out.new_etag,
+                before_snapshot=before_snap,
+                after_snapshot=after_snap,
+                status="APPLIED",
             )
         logger.info("caldav_push status=%s", out.status)
         return CalDavPushResult(

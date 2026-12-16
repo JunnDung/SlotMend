@@ -2768,6 +2768,9 @@ def run_benchmark() -> dict[str, Any]:
     with tempfile.TemporaryDirectory() as tmp17:
         results.extend(_run_group17_checks(Path(tmp17)))
 
+    with tempfile.TemporaryDirectory() as tmp18:
+        results.extend(_run_group18_checks(Path(tmp18)))
+
     passed = sum(1 for r in results if r.passed)
     return {
         "passed": passed,
@@ -4204,6 +4207,251 @@ def _run_group17_checks(tmp_root: Path) -> list[CheckResult]:
         g17_srv.server_close()
         ms17_srv.shutdown()
         ms17_srv.server_close()
+    return out
+
+
+def _run_group18_checks(tmp_root: Path) -> list[CheckResult]:
+    """Group 18 (#114): Legacy /api/integrations/caldav/pull & /caldav/push parity (remote_snapshot,
+    safe re-pull ETag guard, clean fast-forward, audit + rollback), CalDAV approved multi-tier VALARM push
+    preserving ORGANIZER/ATTENDEE, and Google/Outlook HTTP 500 transient error zero-phantom-audit guard."""
+    out: list[CheckResult] = []
+    cd18 = _CalDavState()
+    cd18.resources = {
+        "/cal/evt-18.ics": {
+            "etag": '"cd18-v1"',
+            "ics": (
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//SlotMend//MockCalDAV18//EN\r\n"
+                "BEGIN:VEVENT\r\n"
+                "UID:cd18-evt-1@slotmend.local\r\n"
+                "SUMMARY:Họp Legacy Parity 18\r\n"
+                "DTSTART;TZID=Asia/Ho_Chi_Minh:20261218T140000\r\n"
+                "DTEND;TZID=Asia/Ho_Chi_Minh:20261218T153000\r\n"
+                "LOCATION:Phòng 180 Gốc\r\n"
+                "DESCRIPTION:Biên bản CalDAV 18\r\n"
+                "ORGANIZER;CN=Lead:mailto:lead18@example.test\r\n"
+                "ATTENDEE;CN=An:mailto:an18@example.test\r\n"
+                "X-PARITY18:YES\r\n"
+                "END:VEVENT\r\nEND:VCALENDAR\r\n"
+            ),
+        },
+        "/cal/evt-18-rem.ics": {
+            "etag": '"cd18-rem-v1"',
+            "ics": (
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//SlotMend//MockCalDAV18//EN\r\n"
+                "BEGIN:VEVENT\r\n"
+                "UID:cd18-rem-1@slotmend.local\r\n"
+                "SUMMARY:Họp Nhắc Đa Tầng 18\r\n"
+                "DTSTART;TZID=Asia/Ho_Chi_Minh:20261219T100000\r\n"
+                "DTEND;TZID=Asia/Ho_Chi_Minh:20261219T110000\r\n"
+                "LOCATION:Phòng 181\r\n"
+                "DESCRIPTION:Mô tả gốc nhắc việc 18\r\n"
+                "ORGANIZER;CN=Lead:mailto:rem18@example.test\r\n"
+                "ATTENDEE;CN=Mai:mailto:mai18@example.test\r\n"
+                "END:VEVENT\r\nEND:VCALENDAR\r\n"
+            ),
+        },
+    }
+    cd18_srv, cd18_url = _start_mock_caldav(cd18)
+    g18 = _GoogleState()
+    g18_srv, g18_url = _start_mock_google(g18)
+    ms18 = _MsGraphState()
+    ms18_srv, ms18_url = _start_mock_msgraph(ms18)
+    try:
+        app18 = create_app(db_path=tmp_root / "g18.db")
+        with TestClient(app18) as c18:
+            assert (
+                c18.post("/api/integrations/caldav/pull", json={"calendar_url": cd18_url}).status_code == 200
+            )
+            assert (
+                c18.post(
+                    "/api/integrations/pull",
+                    json={"provider": "google_calendar", "endpoint_url": g18_url, "bearer_token": "ya29.M18_G"},
+                ).status_code
+                == 200
+            )
+            assert (
+                c18.post(
+                    "/api/integrations/pull",
+                    json={"provider": "microsoft_graph", "endpoint_url": ms18_url, "bearer_token": "eyJ.M18_MS"},
+                ).status_code
+                == 200
+            )
+
+            def m18_1() -> str:
+                evs = {e["uid"]: e for e in c18.get("/api/events").json()}
+                ev = evs["cd18-evt-1@slotmend.local"]
+                assert (
+                    c18.patch(
+                        f"/api/events/{ev['id']}",
+                        json={"location": "Phòng 180 Đã Sửa", "expected_version": ev["version"]},
+                    ).status_code
+                    == 200
+                )
+                prev = c18.post("/api/integrations/push/preview", json={"event_id": ev["id"]}).json()
+                fields = [d["field"] for d in prev["changed_fields"]]
+                assert fields == ["location"], f"expected ['location'], got {fields}"
+                return "legacy_caldav_pull_populates_remote_snapshot_exact_diff"
+
+            def m18_2() -> str:
+                evs = {e["uid"]: e for e in c18.get("/api/events").json()}
+                ev = evs["cd18-evt-1@slotmend.local"]
+                assert cd18.resources is not None
+                cd18.resources["/cal/evt-18.ics"]["ics"] = cd18.resources["/cal/evt-18.ics"]["ics"].replace(
+                    "Phòng 180 Gốc", "Phòng 180 Server Đổi"
+                )
+                cd18.resources["/cal/evt-18.ics"]["etag"] = '"cd18-v2"'
+                rp = c18.post("/api/integrations/caldav/pull", json={"calendar_url": cd18_url}).json()
+                assert "giữ nguyên" in rp["message"].lower() or "chưa đẩy" in rp["message"].lower(), rp
+                p412 = c18.post(
+                    "/api/integrations/caldav/push",
+                    json={"event_id": ev["id"], "allow_write": True},
+                ).json()
+                assert p412["status"] == "CONFLICT_STOPPED"
+                assert "Phòng 180 Server Đổi" in cd18.resources["/cal/evt-18.ics"]["ics"]
+                return "legacy_caldav_pull_preserves_unpushed_edit_and_412_guard"
+
+            def m18_3() -> str:
+                evs = {e["uid"]: e for e in c18.get("/api/events").json()}
+                ev = evs["cd18-evt-1@slotmend.local"]
+                # Reset remote to match base ETag v1 so legacy caldav/push succeeds and logs audit + snapshot
+                assert cd18.resources is not None
+                cd18.resources["/cal/evt-18.ics"]["ics"] = cd18.resources["/cal/evt-18.ics"]["ics"].replace(
+                    "Phòng 180 Server Đổi", "Phòng 180 Gốc"
+                )
+                cd18.resources["/cal/evt-18.ics"]["etag"] = '"cd18-v1"'
+                aud_before = len(c18.get("/api/integrations/push/audit").json())
+                pushed = c18.post(
+                    "/api/integrations/caldav/push",
+                    json={"event_id": ev["id"], "allow_write": True},
+                ).json()
+                assert pushed["status"] == "APPLIED"
+                aud_after = c18.get("/api/integrations/push/audit").json()
+                assert len(aud_after) == aud_before + 1
+                pid = aud_after[0]["push_id"]
+                prev_clean = c18.post("/api/integrations/push/preview", json={"event_id": ev["id"]}).json()
+                assert prev_clean["changed_fields"] == []
+                rb = c18.post(
+                    "/api/integrations/push/rollback",
+                    json={"push_id": pid, "allow_write": True, "confirm_rollback": True},
+                ).json()
+                assert rb["status"] == "APPLIED"
+                raw = cd18.resources["/cal/evt-18.ics"]["ics"]
+                assert "Phòng 180 Gốc" in raw and "lead18@example.test" in raw and "X-PARITY18:YES" in raw
+                return "legacy_caldav_push_updates_snapshot_and_records_rollback_audit"
+
+            def m18_4() -> str:
+                # After clean rollback (0 unpushed local diff, version > 1), server updates location -> legacy pull fast-forwards!
+                assert cd18.resources is not None
+                cd18.resources["/cal/evt-18.ics"]["ics"] = cd18.resources["/cal/evt-18.ics"]["ics"].replace(
+                    "Phòng 180 Gốc", "Phòng 180 Server V3"
+                )
+                cd18.resources["/cal/evt-18.ics"]["etag"] = '"cd18-v3"'
+                assert c18.post("/api/integrations/caldav/pull", json={"calendar_url": cd18_url}).status_code == 200
+                ev_after = next(e for e in c18.get("/api/events").json() if e["uid"] == "cd18-evt-1@slotmend.local")
+                assert ev_after["location"] == "Phòng 180 Server V3"
+                prev = c18.post("/api/integrations/push/preview", json={"event_id": ev_after["id"]}).json()
+                assert prev["changed_fields"] == []
+                return "legacy_caldav_pull_clean_synced_fast_forwards_smoothly"
+
+            def m18_5() -> str:
+                # Push approved multi-tier relative reminders (30m + 1440m) to CalDAV preserving ORGANIZER/ATTENDEE/DESCRIPTION
+                prop = c18.post(
+                    "/api/proposals/analyze",
+                    json={
+                        "chat_text": "Nam: Họp Nhắc Đa Tầng 18 giữ 10h, nhớ nhắc trước 1 ngày và 30 phút nhé.",
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                ).json()
+                assert prop["outcome"] == "PROPOSE_UPDATE"
+                ap = c18.post("/api/proposals/apply", json={"proposal_id": prop["proposal_id"]}).json()
+                assert ap["status"] == "APPLIED"
+                # Also edit notes locally (UNAPPROVED!) and push ONLY relative_reminder_minutes + location
+                ev_now = ap["event"]
+                assert (
+                    c18.patch(
+                        f"/api/events/{ev_now['id']}",
+                        json={
+                            "location": "Phòng 181 Nhắc",
+                            "notes": "Nháp nhắc việc CHƯA duyệt",
+                            "expected_version": ev_now["version"],
+                        },
+                    ).status_code
+                    == 200
+                )
+                pushed = c18.post(
+                    "/api/integrations/push",
+                    json={
+                        "event_id": ev_now["id"],
+                        "allow_write": True,
+                        "confirm_push": True,
+                        "approved_fields": ["location", "relative_reminder_minutes"],
+                    },
+                ).json()
+                assert pushed["status"] == "APPLIED"
+                assert cd18.resources is not None
+                raw = cd18.resources["/cal/evt-18-rem.ics"]["ics"]
+                assert "-PT30M" in raw and ("-P1D" in raw or "-PT1440M" in raw)
+                assert "rem18@example.test" in raw and "mai18@example.test" in raw
+                assert "Mô tả gốc nhắc việc 18" in raw and "Nháp nhắc việc CHƯA duyệt" not in raw
+                return "caldav_approved_multitier_valarm_push_preserves_organizer_and_desc"
+
+            def m18_6() -> str:
+                evs = {e["uid"]: e for e in c18.get("/api/events").json()}
+                eg = evs["g-evt-1@slotmend.local"]
+                em = evs["ms-dinner-01@slotmend.local"]
+                c18.patch(
+                    f"/api/events/{eg['id']}",
+                    json={"location": "Quán 500 Google", "expected_version": eg["version"]},
+                )
+                c18.patch(
+                    f"/api/events/{em['id']}",
+                    json={"location": "Quán 500 Outlook", "expected_version": em["version"]},
+                )
+                aud_b = len(c18.get("/api/integrations/push/audit").json())
+                g18.force_next_patch_status = 500
+                rg = c18.post(
+                    "/api/integrations/push",
+                    json={
+                        "event_id": eg["id"],
+                        "allow_write": True,
+                        "confirm_push": True,
+                        "approved_fields": ["location"],
+                        "bearer_token": "ya29.M18_G",
+                    },
+                ).json()
+                ms18.force_next_patch_status = 500
+                rm = c18.post(
+                    "/api/integrations/push",
+                    json={
+                        "event_id": em["id"],
+                        "allow_write": True,
+                        "confirm_push": True,
+                        "approved_fields": ["location"],
+                        "bearer_token": "eyJ.M18_MS",
+                    },
+                ).json()
+                assert rg["status"] == "REJECTED" and "500" in rg["message"]
+                assert rm["status"] == "REJECTED" and "500" in rm["message"]
+                assert len(c18.get("/api/integrations/push/audit").json()) == aud_b
+                return "google_and_outlook_http_500_rejected_0_phantom_audit"
+
+            for name, fn in [
+                ("legacy_caldav_pull_populates_remote_snapshot_exact_diff", m18_1),
+                ("legacy_caldav_pull_preserves_unpushed_edit_and_412_guard", m18_2),
+                ("legacy_caldav_push_updates_snapshot_and_records_rollback_audit", m18_3),
+                ("legacy_caldav_pull_clean_synced_fast_forwards_smoothly", m18_4),
+                ("caldav_approved_multitier_valarm_push_preserves_organizer_and_desc", m18_5),
+                ("google_and_outlook_http_500_rejected_0_phantom_audit", m18_6),
+            ]:
+                out.append(_run_check(name, fn))
+    finally:
+        cd18_srv.shutdown()
+        cd18_srv.server_close()
+        g18_srv.shutdown()
+        g18_srv.server_close()
+        ms18_srv.shutdown()
+        ms18_srv.server_close()
     return out
 
 
