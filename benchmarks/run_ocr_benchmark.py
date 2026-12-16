@@ -690,6 +690,77 @@ CASES: list[SyntheticOcrCase] = [
         expected_field_contains={"location": "Gió Mới", "relative_reminder_minutes": "45"},
         screenshot_slices=((0, 3), (1, 4), (2, 5), (3, 6), (4, 7), (5, 8)),
     ),
+    SyntheticOcrCase(
+        case_id="ocr_55_compound_shift_1_tieng_15_phut_clinic_room",
+        header_title="Lịch Hẹn Dịch Vụ",
+        date_divider="Today",
+        messages=[
+            ("Minh", "Họp rà soát giao diện delay 1 tiếng 15 phút nha mọi người.", "08:30"),
+            ("Lan", "Ok chốt chuyển sang Phòng Khám 204 - Tầng 2 nhé.", "08:32"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-17T15:15", "location": "204"},
+        theme="whatsapp_green",
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_56_dark_blur_0_7px_lecture_hall",
+        header_title="Nhóm Thực Hành",
+        messages=[
+            ("Huy", "Họp rà soát giao diện giữ 14h, đổi sang Phòng B204 - Giảng đường 2 nhé.", "09:00"),
+            ("An", "Ok chốt Phòng B204 - Giảng đường 2.", "09:02"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"location": "B204"},
+        theme="dark",
+        blur_px=0.7,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_57_weekday_date_mismatch_asks_from_screenshot",
+        header_title="Nhóm Sản Phẩm",
+        messages=[
+            ("Minh", "Ăn tối nhóm sản phẩm chốt dời sang thứ Sáu ngày 19/12 lúc 19h nhé.", "10:15"),
+            ("Lan", "Ok đã nhận.", "10:16"),
+        ],
+        expected_outcome="NEEDS_CLARIFICATION",
+        expected_field_contains={},
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_58_messenger_forwarded_compound_reminder_75m",
+        header_title="Nhóm Sản Phẩm",
+        forwarded_header="Chuyển tiếp từ Lan",
+        reaction_pill="🔥 4",
+        messages=[
+            ("Huy", "Ăn tối nhóm sản phẩm giữ 19h nha, nhớ rời nhà trước 1 tiếng 15 phút nhé.", "15:10"),
+            ("An", "Ok chốt nhắc trước 1 tiếng 15 phút.", "15:12"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"relative_reminder_minutes": "75"},
+        theme="messenger_mixed",
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_59_ultra_compact_320px_1day_reminder",
+        header_title="Đối Tác Kỹ Thuật",
+        messages=[
+            ("Minh", "Gọi điện đối tác kỹ thuật giữ 20h nhé, nhắc mình trước 1 ngày nha.", "11:20"),
+            ("Lan", "Ok nhắc trước 1 ngày.", "11:21"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"relative_reminder_minutes": "1440"},
+        ultra_compact=True,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_60_three_events_single_screenshot",
+        header_title="Lịch Tuần Này",
+        date_divider="Hôm nay",
+        messages=[
+            ("Minh", "Họp rà soát giao diện chốt dời sang 15h30 thứ Năm nhé.", "16:00"),
+            ("Lan", "Còn Ăn tối nhóm sản phẩm giữ 19h nhưng đổi sang Quán Gió Mới nha.", "16:02"),
+            ("Huy", "Và Gọi điện đối tác kỹ thuật dời sang 21h tối thứ Sáu nhé.", "16:04"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={},
+        expected_multi_count=3,
+    ),
 ]
 
 
