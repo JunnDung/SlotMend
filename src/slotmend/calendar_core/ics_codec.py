@@ -168,8 +168,8 @@ def _parse_exdates(component: object, default_tz: str) -> list[str]:
     return sorted(result)
 
 
-def _parse_valarms(component: object) -> tuple[int | None, list[FixedReminder]]:
-    relative_minutes: int | None = None
+def _parse_valarms(component: object) -> tuple[int | None, list[int], list[FixedReminder]]:
+    rel_candidates: list[int] = []
     fixed: list[FixedReminder] = []
     subcomponents = getattr(component, "subcomponents", [])
     for sub in subcomponents:
@@ -188,8 +188,9 @@ def _parse_valarms(component: object) -> tuple[int | None, list[FixedReminder]]:
         action = _clean_ics_text(sub.get("ACTION", "DISPLAY")) or "DISPLAY"
         if isinstance(trigger_val, timedelta):
             total_seconds = int(trigger_val.total_seconds())
-            if total_seconds <= 0 and relative_minutes is None:
-                relative_minutes = abs(total_seconds) // 60
+            mins = abs(total_seconds) // 60
+            if total_seconds <= 0 and 0 <= mins <= 10_080:
+                rel_candidates.append(mins)
             else:
                 fixed.append(
                     FixedReminder(
@@ -206,7 +207,12 @@ def _parse_valarms(component: object) -> tuple[int | None, list[FixedReminder]]:
                     action=action,
                 )
             )
-    return relative_minutes, fixed
+    if not rel_candidates:
+        return None, [], fixed
+    unique_asc = sorted(set(rel_candidates))
+    primary = unique_asc[0]
+    extras = sorted(unique_asc[1:], reverse=True)
+    return primary, extras, fixed
 
 
 def parse_ics_bytes(
@@ -451,7 +457,7 @@ def parse_ics_bytes(
 
         location = _clean_ics_text(comp.get("LOCATION", ""))
         notes = _clean_ics_text(comp.get("DESCRIPTION", ""))
-        relative_minutes, fixed_reminders = _parse_valarms(comp)
+        relative_minutes, extra_rel_minutes, fixed_reminders = _parse_valarms(comp)
 
         events.append(
             CalendarEvent(
@@ -472,6 +478,7 @@ def parse_ics_bytes(
                 sequence=sequence,
                 version=1,
                 relative_reminder_minutes=relative_minutes,
+                extra_relative_reminders=extra_rel_minutes,
                 fixed_reminders=fixed_reminders,
                 has_explicit_timezone=has_explicit_tz,
             )
@@ -517,11 +524,11 @@ def export_ics_copy(events: list[CalendarEvent]) -> ExportResult:
                 except ValueError:
                     continue
 
-        if ev.relative_reminder_minutes is not None:
+        for rel_mins in ev.all_relative_reminders():
             alarm = Alarm()
             alarm.add("action", "DISPLAY")
-            alarm.add("description", f"Nhắc trước {ev.relative_reminder_minutes} phút")
-            alarm.add("trigger", timedelta(minutes=-ev.relative_reminder_minutes))
+            alarm.add("description", f"Nhắc trước {rel_mins} phút")
+            alarm.add("trigger", timedelta(minutes=-rel_mins))
             vevent.add_component(alarm)
 
         for fixed in ev.fixed_reminders:

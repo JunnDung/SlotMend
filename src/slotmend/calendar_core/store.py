@@ -346,6 +346,7 @@ class CalendarStore:
                         and existing.parent_uid == ev.parent_uid
                         and existing.recurrence_id == ev.recurrence_id
                         and existing.relative_reminder_minutes == ev.relative_reminder_minutes
+                        and existing.extra_relative_reminders == ev.extra_relative_reminders
                     )
                     # Never silently overwrite local edits (version > 1) on re-import of source file
                     if same_data or existing.version > 1:
@@ -357,7 +358,7 @@ class CalendarStore:
                                 summary = ?, start_at = ?, end_at = ?, timezone = ?,
                                 location = ?, notes = ?, status = ?, is_recurring = ?,
                                 rrule = ?, exdates_json = ?, parent_uid = ?, recurrence_id = ?,
-                                sequence = ?, relative_reminder_minutes = ?,
+                                sequence = ?, relative_reminder_minutes = ?, extra_relative_reminders_json = ?,
                                 fixed_reminders_json = ?, has_explicit_timezone = ?, updated_at = ?
                             WHERE id = ?
                             """,
@@ -376,6 +377,7 @@ class CalendarStore:
                                 ev.recurrence_id,
                                 max(existing.sequence, ev.sequence),
                                 ev.relative_reminder_minutes,
+                                extra_rems_json,
                                 fixed_json,
                                 int(ev.has_explicit_timezone),
                                 now,
