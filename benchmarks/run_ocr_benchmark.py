@@ -1213,6 +1213,53 @@ CASES: list[SyntheticOcrCase] = [
         expected_field_contains={},
         theme="night_shift",
     ),
+    SyntheticOcrCase(
+        case_id="ocr_97_dark_tilted_lui_lai_1_ngay_15h",
+        header_title="Nhóm Giao Diện",
+        messages=[
+            ("Nam", "Họp rà soát giao diện lùi lại 1 ngày lúc 15h nhé.", "09:15"),
+            ("Lan", "Ok chốt lùi lại 1 ngày 15h.", "09:16"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T15:00"},
+        theme="dark",
+        rotate_deg=-3.4,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_98_whatsapp_q20_day_som_len_1_ngay_and_venue",
+        header_title="Nhóm Sản Phẩm",
+        messages=[
+            ("Huy", "Ăn tối nhóm sản phẩm đẩy sớm lên 1 ngày và đổi sang Quán Bếp Xanh nha.", "16:30"),
+            ("An", "Ok chốt Quán Bếp Xanh.", "16:31"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-17T19:00", "location": "Bếp Xanh"},
+        theme="whatsapp_green",
+        jpeg_quality=20,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_99_telegram_dark_q22_hom_sau_16h_hop_gon_45p",
+        header_title="Nhóm Giao Diện",
+        messages=[
+            ("Minh", "Họp rà soát giao diện dời sang hôm sau lúc 16h, họp gọn trong 45 phút nhé.", "11:20"),
+            ("Linh", "Ok chốt hôm sau 16h họp gọn 45 phút.", "11:21"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T16:00", "end_at": "2026-12-18T16:45"},
+        theme="telegram_dark",
+        jpeg_quality=22,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_100_viber_purple_tilted_vague_som_hon_may_ngay_ask",
+        header_title="Nhóm Giao Diện",
+        messages=[
+            ("Nam", "Họp rà soát giao diện dời lên sớm hơn mấy ngày nhé.", "14:05"),
+        ],
+        expected_outcome="NEEDS_CLARIFICATION",
+        expected_field_contains={},
+        theme="viber_purple",
+        rotate_deg=3.2,
+    ),
 ]
 
 
