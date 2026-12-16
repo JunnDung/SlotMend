@@ -217,10 +217,25 @@ class CalendarStore:
                 raise
 
     def _row_to_event(self, row: sqlite3.Row) -> CalendarEvent:
-        fixed_raw = json.loads(row["fixed_reminders_json"] or "[]")
-        exdates_raw = json.loads(row["exdates_json"] or "[]")
-        extra_rems_raw = json.loads(row["extra_relative_reminders_json"] or "[]")
-        return CalendarEvent(
+        fixed_str = row["fixed_reminders_json"]
+        exdates_str = row["exdates_json"]
+        extra_str = row["extra_relative_reminders_json"]
+        fixed_reminders = (
+            [FixedReminder.model_validate(x) for x in json.loads(fixed_str)]
+            if fixed_str and fixed_str != "[]"
+            else []
+        )
+        exdates = (
+            [str(x) for x in json.loads(exdates_str)]
+            if exdates_str and exdates_str != "[]"
+            else []
+        )
+        extra_rems = (
+            [int(x) for x in json.loads(extra_str) if int(x) > 0]
+            if extra_str and extra_str != "[]"
+            else []
+        )
+        return CalendarEvent.model_construct(
             id=row["id"],
             uid=row["uid"],
             summary=row["summary"],
@@ -232,14 +247,14 @@ class CalendarStore:
             status=EventStatus(row["status"]),
             is_recurring=bool(row["is_recurring"]),
             rrule=row["rrule"],
-            exdates=[str(x) for x in exdates_raw],
+            exdates=exdates,
             parent_uid=row["parent_uid"],
             recurrence_id=row["recurrence_id"],
             sequence=int(row["sequence"]),
             version=int(row["version"]),
             relative_reminder_minutes=row["relative_reminder_minutes"],
-            extra_relative_reminders=[int(x) for x in extra_rems_raw if int(x) > 0],
-            fixed_reminders=[FixedReminder.model_validate(x) for x in fixed_raw],
+            extra_relative_reminders=extra_rems,
+            fixed_reminders=fixed_reminders,
             has_explicit_timezone=bool(row["has_explicit_timezone"]),
             source_calendar=str(row["source_calendar"] or "default"),
         )

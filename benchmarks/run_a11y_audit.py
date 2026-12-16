@@ -1198,6 +1198,60 @@ def _audit_page(page: Page, base_url: str) -> list[A11yCheck]:
         )
     )
 
+    # Check 43: Written Vietnamese clock time & instant typo self-correction proposal meets WCAG AA in Dark & Light Mode
+    page.locator("#chat-textarea").fill(
+        "An: Ăn tối nhóm sản phẩm dời sang tám giờ tối tại Quán Mây Xanh nhé.\n"
+        "An: *19h30, nhầm quán, ý mình là Quán Mây Trắng nha."
+    )
+    page.locator("#ref-date-input").fill("2026-12-15")
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => document.getElementById('field-changes-list').textContent.includes('Quán Mây Trắng')"
+    )
+    fc_text_43 = page.locator("#field-changes-list").text_content() or ""
+    c_43_dark = page.evaluate(CONTRAST_JS)
+    if page.evaluate("() => document.documentElement.dataset.theme") == "dark":
+        page.keyboard.press("Alt+d")
+    c_43_light = page.evaluate(CONTRAST_JS)
+    checks.append(
+        A11yCheck(
+            "a11y_43_written_time_and_self_correction_proposal_wcag_aa",
+            "19:30" in fc_text_43
+            and "Quán Mây Trắng" in fc_text_43
+            and len(c_43_dark["issues"]) == 0
+            and len(c_43_light["issues"]) == 0,
+            f"dark={len(c_43_dark['issues'])} light={len(c_43_light['issues'])}",
+        )
+    )
+
+    # Check 44: Hybrid online switch (Google Meet) + multi-tier reminder ('với') + Copy Summary (Alt+C) & 0px overflow @ 360px
+    page.locator("#chat-textarea").fill(
+        "Thảo: Họp rà soát giao diện giữ 14h nhưng chuyển qua họp online Google Meet, nhắc trước 45 phút với 15 phút nha."
+    )
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => document.getElementById('field-changes-list').textContent.includes('Google Meet')"
+    )
+    page.keyboard.press("Alt+c")
+    page.wait_for_function(
+        "() => (document.getElementById('status-toast').textContent || '').includes('Google Meet')"
+    )
+    copied_44 = str(page.evaluate("() => window.__slotmendLastCopiedSummary || ''"))
+    page.set_viewport_size({"width": 360, "height": 800})
+    page.wait_for_timeout(80)
+    ov_44_light = int(page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth"))
+    page.keyboard.press("Alt+d")
+    page.wait_for_timeout(80)
+    ov_44_dark = int(page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth"))
+    page.set_viewport_size({"width": 1280, "height": 860})
+    checks.append(
+        A11yCheck(
+            "a11y_44_hybrid_online_switch_proposal_and_copy_summary_360px",
+            "Google Meet" in copied_44 and ov_44_light <= 0 and ov_44_dark <= 0,
+            f"copied_ok={'Google Meet' in copied_44} ov_light={ov_44_light}px ov_dark={ov_44_dark}px",
+        )
+    )
+
     return checks
 
 
