@@ -58,7 +58,9 @@ EXACT_NOON_RE = re.compile(
 )
 
 EXACT_MIDNIGHT_RE = re.compile(
-    r"\b(?:(?:đúng\s*|dung\s*)?nửa\s*đêm|(?:đúng\s*|dung\s*)?nua\s*dem|0\s*(?:h|giờ|gio)\s*(?:đêm|dem))\b",
+    r"\b(?:(?:đúng\s*|dung\s*)?(?:nửa\s*đêm|nua\s*dem)(?:\s*(?:lúc\s*|luc\s*)?(?:12|0)\s*(?:giờ|gio|h)(?:00)?)?|"
+    r"(?:12|0)\s*(?:giờ|gio|h)(?:00)?\s*(?:nửa\s*đêm|nua\s*dem)|"
+    r"0\s*(?:giờ|gio|h)\s*(?:đêm|dem))\b",
     re.IGNORECASE,
 )
 
@@ -153,8 +155,8 @@ DURATION_DELTA_SHORTEN_RE = re.compile(
 )
 
 _RANGE_TIME_ENDPOINT = (
-    r"\d{1,2}\s*(?:(?:h|g|giờ|gio)\s*(?:kém|kem)\s*\d{1,2}(?:\s*(?:phút|phut|p\b))?|"
-    r"(?::|h|g|giờ|gio)\s*(?:rưỡi|ruoi|\d{1,2})?|rưỡi|ruoi|r\b|(?=\s*(?:am|pm)\b))"
+    r"\d{1,2}\s*(?:(?:giờ|gio|h|g)\s*(?:kém|kem)\s*\d{1,2}(?:\s*(?:phút|phut|p\b))?|"
+    r"(?:giờ|gio|:|h|g)\s*(?:rưỡi|ruoi|\d{1,2})?|rưỡi|ruoi|r\b|(?=\s*(?:am|pm)\b))"
     r"(?:\s*(?:sáng|trưa|trua|chiều|chieu|tối|đêm|dem|am|pm))?"
 )
 

@@ -83,7 +83,7 @@ Mở trình duyệt tại `http://127.0.0.1:8000` và bấm **Nạp dữ liệu 
 ## Đóng gói & cài đặt độc lập trên Windows (không cần Python, không cần quyền Admin)
 
 ```powershell
-# Đóng gói bản portable khởi động nhanh (20.06 MB zip kèm AES-256-GCM, khởi động lạnh ~1.17s, 46/46 smoke PASS, 0 giải nén ổ C:)
+# Đóng gói bản portable khởi động nhanh (20.06 MB zip kèm AES-256-GCM, khởi động lạnh ~1.16s min, 48/48 smoke PASS, 0 giải nén ổ C:)
 .\scripts\build-windows-exe.ps1 -Mode onedir
 
 # Cài vào %LOCALAPPDATA%\SlotMend + Start Menu + Add/Remove Programs (không cần Admin)
@@ -147,7 +147,7 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 - [CHANGELOG.md](CHANGELOG.md) — Ghi chú phát hành đầy đủ từ v1.0.0 tới v1.1.0
 - [docs/HANDOFF.md](docs/HANDOFF.md) — Bản giao việc và tiêu chí nghiệm thu v1.0
 - [docs/DECISIONS.md](docs/DECISIONS.md) — Các quyết định kiến trúc (ADR)
-- [docs/BENCHMARK_REPORT.md](docs/BENCHMARK_REPORT.md) — Báo cáo đo 454 hội thoại (18 tập), 24 ca tách đa cuộc hẹn, 90 ca đồng bộ lịch ngoài, 32 ca nhắc việc đa tầng & khứ hồi VALARM, 24 ca iTIP, 84 ảnh OCR, 24 ca bảo mật/riêng tư, 12 ca quy mô 500 sự kiện & SQLite WAL, 4,500 ca fuzz, 46/46 WCAG, 23/23 Chrome E2E & toàn bộ phép đo hậu-1.0
+- [docs/BENCHMARK_REPORT.md](docs/BENCHMARK_REPORT.md) — Báo cáo đo 574 hội thoại (23 tập), 24 ca tách đa cuộc hẹn, 120 ca đồng bộ lịch ngoài (kèm nhắc việc 3 nhà cung cấp), 32 ca nhắc việc đa tầng & khứ hồi VALARM, 24 ca iTIP, 112 ảnh OCR (avg_cer 0.1286), 24 ca bảo mật/riêng tư, 12 ca quy mô 500 sự kiện & SQLite WAL, 7,000 ca fuzz, 56/56 WCAG, 28/28 Chrome E2E, 48/48 smoke `slotmend.exe` & toàn bộ phép đo hậu-1.0
 - [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) — Kịch bản demo 60–90 giây
 - [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) — Sơ đồ kiến trúc và hướng dẫn sử dụng hằng ngày
 - [docs/LICENSES.md](docs/LICENSES.md) — Danh sách giấy phép và phụ thuộc đã kiểm tra

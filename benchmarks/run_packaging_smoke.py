@@ -1203,6 +1203,170 @@ def _measure_single_launch(exe_path: Path, db_path: Path, run_smoke: bool) -> tu
                     cd28_srv.shutdown()
                     cd28_srv.server_close()
                 smoke_checks["batch28_legacy_caldav_pull_push_parity_and_rollback_api"] = b28_leg_ok
+
+                # Verify #116 v23 rưỡi/kém ranges + nhắc sớm + mùng D tháng sau + 'gì đó' safety guard inside frozen exe
+                r_v23_rng = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": "Minh: Họp rà soát giao diện dời sang từ 14h30 tới 16h rưỡi và nhắc sớm 45 phút nhé.",
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                r_v23_nm = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": "Lan: Họp rà soát giao diện dời sang mùng 5 tháng sau lúc 15h nhé.",
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                r_v23_gd = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": "An: Họp rà soát giao diện dời sang tầm 15h gì đó nhé.",
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                v23_smoke_ok = False
+                if r_v23_rng.status_code == 200 and r_v23_nm.status_code == 200 and r_v23_gd.status_code == 200:
+                    p23_r = r_v23_rng.json()
+                    ch23_r = {fc["field"]: str(fc["after"] or "") for fc in p23_r.get("field_changes", [])}
+                    p23_n = r_v23_nm.json()
+                    ch23_n = {fc["field"]: str(fc["after"] or "") for fc in p23_n.get("field_changes", [])}
+                    v23_smoke_ok = (
+                        p23_r.get("outcome") == "PROPOSE_UPDATE"
+                        and "T14:30" in ch23_r.get("start_at", "")
+                        and "T16:30" in ch23_r.get("end_at", "")
+                        and ch23_r.get("relative_reminder_minutes") == "45"
+                        and p23_n.get("outcome") == "PROPOSE_UPDATE"
+                        and ch23_n.get("start_at", "").startswith("2027-01-05T15:00")
+                        and r_v23_gd.json().get("outcome") == "NEEDS_CLARIFICATION"
+                    )
+                smoke_checks["v23_ruoi_kem_range_nhac_som_next_month_and_gi_do_api"] = v23_smoke_ok
+
+                # Verify #118 3-provider reminder sync (Google multi-tier + Outlook HTML-safe selective push & rollback) inside frozen exe
+                g29 = _GoogleState()
+                g29.events = {
+                    "g29-1": {
+                        "id": "g29-1",
+                        "iCalUID": "g29-smoke-rem@slotmend.local",
+                        "etag": '"g29-etag-1"',
+                        "summary": "Họp Google Smoke29 Nhắc Việc",
+                        "location": "Phòng G29",
+                        "description": "Ghi chú gốc G29",
+                        "status": "confirmed",
+                        "reminders": {"useDefault": False, "overrides": [{"method": "popup", "minutes": 15}]},
+                        "start": {"dateTime": "2026-12-21T14:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+                        "end": {"dateTime": "2026-12-21T15:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+                    }
+                }
+                ms29 = _MsGraphState()
+                ms29.events = {
+                    "ms29-1": {
+                        "id": "ms29-1",
+                        "iCalUId": "ms29-smoke-rem@slotmend.local",
+                        "@odata.etag": 'W/"ms29-etag-1"',
+                        "subject": "Họp Outlook Smoke29 Nhắc Việc",
+                        "location": {"displayName": "Teams 29"},
+                        "body": {"contentType": "html", "content": "<div><p>Giữ <b>HTML29</b></p></div>"},
+                        "isAllDay": False,
+                        "isCancelled": False,
+                        "type": "singleInstance",
+                        "isReminderOn": True,
+                        "reminderMinutesBeforeStart": 20,
+                        "start": {"dateTime": "2026-12-22T10:00:00.0000000", "timeZone": "SE Asia Standard Time"},
+                        "end": {"dateTime": "2026-12-22T11:00:00.0000000", "timeZone": "SE Asia Standard Time"},
+                    }
+                }
+                g29_srv, g29_url = _start_mock_google(g29)
+                ms29_srv, ms29_url = _start_mock_msgraph(ms29)
+                b29_rem_ok = False
+                try:
+                    rg_p = client.post(
+                        f"{base}/api/integrations/pull",
+                        json={"provider": "google_calendar", "endpoint_url": g29_url, "bearer_token": "ya29.SM29"},
+                    )
+                    rm_p = client.post(
+                        f"{base}/api/integrations/pull",
+                        json={"provider": "microsoft_graph", "endpoint_url": ms29_url, "bearer_token": "eyJ.SM29"},
+                    )
+                    if rg_p.status_code == 200 and rm_p.status_code == 200:
+                        evs29 = {e["uid"]: e for e in client.get(f"{base}/api/events").json()}
+                        eg29 = evs29.get("g29-smoke-rem@slotmend.local")
+                        em29 = evs29.get("ms29-smoke-rem@slotmend.local")
+                        if eg29 and em29 and eg29.get("relative_reminder_minutes") == 15 and em29.get("relative_reminder_minutes") == 20:
+                            client.patch(
+                                f"{base}/api/events/{eg29['id']}",
+                                json={"relative_reminder_minutes": 45, "notes": "Nháp G29", "expected_version": eg29["version"]},
+                            )
+                            client.patch(
+                                f"{base}/api/events/{em29['id']}",
+                                json={"relative_reminder_minutes": 60, "notes": "Nháp MS29", "expected_version": em29["version"]},
+                            )
+                            pg29 = client.post(
+                                f"{base}/api/integrations/push",
+                                json={
+                                    "event_id": eg29["id"],
+                                    "allow_write": True,
+                                    "confirm_push": True,
+                                    "approved_fields": ["relative_reminder_minutes"],
+                                    "bearer_token": "ya29.SM29",
+                                },
+                            ).json()
+                            pm29 = client.post(
+                                f"{base}/api/integrations/push",
+                                json={
+                                    "event_id": em29["id"],
+                                    "allow_write": True,
+                                    "confirm_push": True,
+                                    "approved_fields": ["relative_reminder_minutes"],
+                                    "bearer_token": "eyJ.SM29",
+                                },
+                            ).json()
+                            if pg29.get("status") == "APPLIED" and pm29.get("status") == "APPLIED":
+                                g_ok = (
+                                    [o["minutes"] for o in g29.events["g29-1"]["reminders"]["overrides"]] == [45]
+                                    and g29.events["g29-1"]["description"] == "Ghi chú gốc G29"
+                                )
+                                ms_ok = (
+                                    ms29.events["ms29-1"]["reminderMinutesBeforeStart"] == 60
+                                    and "<b>HTML29</b>" in ms29.events["ms29-1"]["body"]["content"]
+                                )
+                                rbg = client.post(
+                                    f"{base}/api/integrations/push/rollback",
+                                    json={
+                                        "push_id": pg29["push_id"],
+                                        "allow_write": True,
+                                        "confirm_rollback": True,
+                                        "bearer_token": "ya29.SM29",
+                                    },
+                                ).json()
+                                rbm = client.post(
+                                    f"{base}/api/integrations/push/rollback",
+                                    json={
+                                        "push_id": pm29["push_id"],
+                                        "allow_write": True,
+                                        "confirm_rollback": True,
+                                        "bearer_token": "eyJ.SM29",
+                                    },
+                                ).json()
+                                b29_rem_ok = (
+                                    g_ok
+                                    and ms_ok
+                                    and rbg.get("status") == "APPLIED"
+                                    and rbm.get("status") == "APPLIED"
+                                    and [o["minutes"] for o in g29.events["g29-1"]["reminders"]["overrides"]] == [15]
+                                    and ms29.events["ms29-1"]["reminderMinutesBeforeStart"] == 20
+                                    and "<b>HTML29</b>" in ms29.events["ms29-1"]["body"]["content"]
+                                )
+                finally:
+                    g29_srv.shutdown()
+                    g29_srv.server_close()
+                    ms29_srv.shutdown()
+                    ms29_srv.server_close()
+                smoke_checks["batch29_3provider_reminder_sync_and_rollback_api"] = b29_rem_ok
         return cold_ms, smoke_checks
     finally:
         proc.terminate()
