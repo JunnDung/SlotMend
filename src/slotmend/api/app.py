@@ -65,6 +65,7 @@ from slotmend.contracts import (
     CheckRemindersRequest,
     CheckRemindersResult,
     EngineMode,
+    EventManualCreateRequest,
     EventManualUpdateRequest,
     EventStatus,
     ExportResult,
@@ -601,6 +602,14 @@ def create_app(
             req.duration_minutes,
         )
         return res
+
+    @app.post("/api/events", response_model=CalendarEvent)
+    def manual_create_event(req: EventManualCreateRequest) -> CalendarEvent:
+        status, ev, msg = store.create_event_manual(req)
+        if status != ApplyStatus.APPLIED or ev is None:
+            raise HTTPException(status_code=400, detail=msg)
+        logger.info("event_manual_create ok=true")
+        return ev
 
     @app.patch("/api/events/{event_id}", response_model=CalendarEvent)
     def manual_update_event(event_id: str, req: EventManualUpdateRequest) -> CalendarEvent:

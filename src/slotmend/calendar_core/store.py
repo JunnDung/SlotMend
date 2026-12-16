@@ -20,6 +20,7 @@ from slotmend.contracts import (
     ApplyProposalResult,
     ApplyStatus,
     CalendarEvent,
+    EventManualCreateRequest,
     EventManualUpdateRequest,
     EventStatus,
     FieldKind,
@@ -450,6 +451,97 @@ class CalendarStore:
                 (fingerprint, event_id),
             ).fetchone()
             return row is not None
+
+    def create_event_manual(
+        self,
+        req: EventManualCreateRequest,
+    ) -> tuple[ApplyStatus, CalendarEvent | None, str]:
+        """Create a brand-new working calendar event manually with atomic CREATE revision for Undo."""
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+        summary = req.summary.strip()
+        if not summary:
+            return ApplyStatus.REJECTED, None, "Tiêu đề cuộc hẹn không được để trống."
+        tz_name = (req.timezone or "Asia/Ho_Chi_Minh").strip() or "Asia/Ho_Chi_Minh"
+        try:
+            zone = ZoneInfo(tz_name)
+        except ZoneInfoNotFoundError:
+            return ApplyStatus.REJECTED, None, f"Múi giờ '{tz_name}' không hợp lệ."
+
+        try:
+            start_dt = datetime.fromisoformat(req.start_at.strip())
+            end_dt = datetime.fromisoformat(req.end_at.strip())
+        except ValueError:
+            return ApplyStatus.REJECTED, None, "Định dạng ngày giờ bắt đầu hoặc kết thúc không hợp lệ."
+
+        if start_dt.tzinfo is None:
+            start_dt = start_dt.replace(tzinfo=zone)
+        if end_dt.tzinfo is None:
+            end_dt = end_dt.replace(tzinfo=zone)
+        if end_dt < start_dt:
+            return ApplyStatus.REJECTED, None, "Thời gian kết thúc không thể sớm hơn thời gian bắt đầu."
+
+        rem = req.relative_reminder_minutes
+        if rem is not None and not (1 <= rem <= 10_080):
+            return ApplyStatus.REJECTED, None, "Nhắc việc tương đối phải nằm trong khoảng 1 phút đến 7 ngày."
+
+        new_id = str(uuid.uuid4())
+        new_uid = f"slotmend-manual-{new_id[:12]}@slotmend.local"
+        now = _utc_now_iso()
+        start_iso = start_dt.isoformat()
+        end_iso = end_dt.isoformat()
+
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO events (
+                    id, uid, summary, start_at, end_at, timezone, location, notes,
+                    status, is_recurring, rrule, exdates_json, parent_uid, recurrence_id,
+                    sequence, version, relative_reminder_minutes, extra_relative_reminders_json,
+                    fixed_reminders_json, has_explicit_timezone, source_calendar, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'CONFIRMED', 0, NULL, '[]', NULL, NULL,
+                          0, 1, ?, '[]', '[]', 1, 'manual', ?)
+                """,
+                (
+                    new_id,
+                    new_uid,
+                    summary,
+                    start_iso,
+                    end_iso,
+                    tz_name,
+                    req.location.strip(),
+                    req.notes.strip(),
+                    rem,
+                    now,
+                ),
+            )
+            created = self._get_event_in_tx(conn, new_id)
+            assert created is not None
+            after_snap = created.mutable_snapshot()
+            changed = ["summary", "start_at", "end_at"]
+            if req.location.strip():
+                changed.append("location")
+            if req.notes.strip():
+                changed.append("notes")
+            if rem is not None:
+                changed.append("relative_reminder_minutes")
+            conn.execute(
+                """
+                INSERT INTO revisions (
+                    revision_id, event_id, proposal_id, action,
+                    before_snapshot_json, after_snapshot_json, changed_fields_json,
+                    created_at, undone
+                ) VALUES (?, ?, NULL, 'CREATE', '{}', ?, ?, ?, 0)
+                """,
+                (
+                    str(uuid.uuid4()),
+                    new_id,
+                    json.dumps(after_snap, ensure_ascii=False),
+                    json.dumps(changed),
+                    now,
+                ),
+            )
+            return ApplyStatus.APPLIED, created, f"Đã tạo cuộc hẹn mới '{created.summary}'."
 
     def manual_update_event(
         self,

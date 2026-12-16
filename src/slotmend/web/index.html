@@ -127,6 +127,7 @@
             Kiểm tra iTIP (.ics)
             <input id="itip-file-input" type="file" accept=".ics,text/calendar" hidden />
           </label>
+          <button id="btn-new-event" type="button" class="btn btn-secondary">+ Thêm lịch</button>
           <button id="btn-load-demo" type="button" class="btn btn-primary">Nạp dữ liệu mẫu</button>
         </div>
       </div>
@@ -153,8 +154,24 @@
           <div class="view-switch" role="group" aria-label="Chế độ hiển thị lịch làm việc">
             <button id="btn-view-list" type="button" class="btn btn-secondary btn-small is-active" aria-pressed="true">Danh sách</button>
             <button id="btn-view-agenda" type="button" class="btn btn-secondary btn-small" aria-pressed="false">Theo ngày</button>
+            <button id="btn-view-month" type="button" class="btn btn-secondary btn-small" aria-pressed="false">Tháng</button>
           </div>
         </div>
+      </div>
+
+      <div id="month-calendar-wrap" class="month-calendar-wrap hidden" role="region" aria-label="Lịch tháng trực quan">
+        <div class="month-nav">
+          <button id="btn-month-prev" type="button" class="btn btn-secondary btn-small" aria-label="Tháng trước">‹ Trước</button>
+          <strong id="month-label" class="month-label"></strong>
+          <div class="btn-row">
+            <button id="btn-month-clear-day" type="button" class="btn btn-secondary btn-small hidden">Xem cả tháng</button>
+            <button id="btn-month-next" type="button" class="btn btn-secondary btn-small" aria-label="Tháng sau">Sau ›</button>
+          </div>
+        </div>
+        <div class="month-weekdays" aria-hidden="true">
+          <span>T2</span><span>T3</span><span>T4</span><span>T5</span><span>T6</span><span>T7</span><span>CN</span>
+        </div>
+        <div id="month-grid" class="month-grid"></div>
       </div>
 
       <ul id="event-list" class="event-list" aria-label="Danh sách cuộc hẹn">
@@ -416,18 +433,52 @@
     </section>
   </main>
 
-  <!-- Inline Manual Edit Modal (supports editing another field during review for 3-way merge) -->
+  <!-- Inline Manual Edit / Create Modal (supports editing another field during review for 3-way merge) -->
   <dialog id="edit-dialog" class="edit-dialog" aria-labelledby="edit-dialog-title">
     <form id="edit-event-form" method="dialog">
       <h3 id="edit-dialog-title">Chỉnh sửa trực tiếp cuộc hẹn</h3>
+      <input id="edit-event-mode" type="hidden" value="edit" />
       <input id="edit-event-id" type="hidden" />
       <input id="edit-event-version" type="hidden" />
 
       <label for="edit-summary" class="field-label">Tiêu đề</label>
       <input id="edit-summary" type="text" required />
 
+      <div class="edit-time-grid">
+        <div>
+          <label for="edit-start-at" class="field-label">Bắt đầu</label>
+          <input id="edit-start-at" type="datetime-local" required />
+        </div>
+        <div>
+          <label for="edit-end-at" class="field-label">Kết thúc</label>
+          <input id="edit-end-at" type="datetime-local" required />
+        </div>
+      </div>
+
       <label for="edit-location" class="field-label">Địa điểm</label>
       <input id="edit-location" type="text" />
+
+      <div class="edit-time-grid">
+        <div>
+          <label for="edit-reminder-minutes" class="field-label">Nhắc việc tương đối</label>
+          <select id="edit-reminder-minutes" class="select-input">
+            <option value="">Không nhắc / Giữ nguyên</option>
+            <option value="15">Trước 15 phút</option>
+            <option value="30">Trước 30 phút</option>
+            <option value="45">Trước 45 phút</option>
+            <option value="60">Trước 1 tiếng</option>
+            <option value="120">Trước 2 tiếng</option>
+            <option value="1440">Trước 1 ngày</option>
+          </select>
+        </div>
+        <div id="edit-status-wrap">
+          <label for="edit-status" class="field-label">Trạng thái</label>
+          <select id="edit-status" class="select-input">
+            <option value="CONFIRMED">Đang hiệu lực</option>
+            <option value="CANCELLED">Đã hủy</option>
+          </select>
+        </div>
+      </div>
 
       <label for="edit-notes" class="field-label">Ghi chú</label>
       <textarea id="edit-notes" rows="3"></textarea>

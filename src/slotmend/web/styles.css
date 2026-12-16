@@ -1158,3 +1158,104 @@ input[type="date"],
     animation: none;
   }
 }
+
+/* --- Month Calendar Grid & Enhanced Edit Modal --- */
+.month-calendar-wrap {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  background: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.month-nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.month-label {
+  font-size: 0.94rem;
+  color: var(--text);
+}
+
+.month-weekdays,
+.month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.month-weekdays span {
+  text-align: center;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--muted);
+  padding: 2px 0;
+}
+
+.month-day-btn {
+  min-height: 38px;
+  padding: 4px 2px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+.month-day-btn:hover {
+  background: var(--surface-hover);
+}
+
+.month-day-btn.is-other-month {
+  opacity: 0.48;
+}
+
+.month-day-btn.has-events {
+  border-color: var(--primary);
+}
+
+.month-day-btn.is-selected {
+  background: var(--primary);
+  color: #ffffff;
+  border-color: var(--primary);
+}
+
+.month-day-count {
+  font-size: 0.7rem;
+  line-height: 1;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--ask-bg);
+  color: var(--ask-text);
+  font-weight: 700;
+}
+
+.month-day-btn.is-selected .month-day-count {
+  background: #ffffff;
+  color: var(--primary);
+}
+
+.edit-time-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+}
+
+.edit-time-grid input,
+.edit-time-grid select {
+  width: 100%;
+  min-height: 36px;
+}
