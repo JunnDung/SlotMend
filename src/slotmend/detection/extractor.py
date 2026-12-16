@@ -34,7 +34,7 @@ WEEKDAY_PATTERNS: list[tuple[re.Pattern[str], int]] = [
 ]
 
 EXPLICIT_DATE_RE = re.compile(
-    r"\b(?:ngày\s*)?(\d{1,2})\s*(?:/|-|\s+tháng\s+)(\d{1,2})(?:\s*(?:/|-|\s+năm\s+)(\d{4}))?\b",
+    r"\b(?:ngày\s*|ngay\s*|mùng\s*|mung\s*|mồng\s*|mong\s*)?(\d{1,2})\s*(?:/|-|\s+th(?:á|a)ng\s+)(\d{1,2})(?:\s*(?:/|-|\s+n(?:ă|a)m\s+)(\d{4}))?\b",
     re.IGNORECASE,
 )
 
@@ -66,6 +66,8 @@ VAGUE_TIME_OR_DATE_RE = re.compile(
     r"(?:đầu|dau)\s*(?:giờ|gio)\s*(?:sáng|sang|chiều|chieu)|"
     r"(?:cuối|cuoi)\s*(?:giờ|gio)\s*(?:sáng|sang|chiều|chieu)|"
     r"sáng\s*sớm|sang\s*som|"
+    r"(?:(?:tuần|tuan)\s*(?:sau|tới|toi)\s*)?(?:rảnh|ranh)\s*(?:hôm|hom|ngày|ngay|lúc|luc|giờ|gio)\s*(?:nào|nao)|"
+    r"(?:hôm|hom|ngày|ngay|lúc|luc|giờ|gio)\s*(?:nào|nao)\s*(?:rảnh|ranh)|"
     r"(?:dời|đổi|chuyển|doi|chuyen)\s*(?:sang|qua)\s*(?:tuần\s*(?:sau|tới)\s*nữa|tuan\s*(?:sau|toi)\s*nua|(?:\d|hai|ba)\s*(?:tuần|tuan)\s*(?:nữa|nua)|tuần\s*sau|tuan\s*sau|tuần\s*tới|tuan\s*toi)(?=\s*(?:nhé|nha|đi|[,.;!?]|$)))\b",
     re.IGNORECASE,
 )
@@ -110,8 +112,11 @@ BACKGROUND_TIME_CONTEXT_RE = re.compile(
 DURATION_RE = re.compile(
     r"(?:kéo\s*dài\s*(?:thành|lên)|keo\s*dai\s*(?:thanh|len)|"
     r"rút\s*ngắn\s*(?:còn)|rut\s*ngan\s*(?:con)|"
-    r"thời\s*lượng|thoi\s*luong|họp\s*(?:trong\s*)?)\s*"
-    r"(\d{1,3})\s*(phút|phut|p\b|tiếng|tieng|giờ|gio|h\b)",
+    r"thời\s*lượng|thoi\s*luong|họp\s*(?:trong\s*)?|hop\s*(?:trong\s*)?)\s*"
+    r"(?:(n[uử]a)\s*(ti[eếé]ng|gi[oờ])|"
+    r"(\d{1,2})\s*(?:ti[eếé]ng|gi[oờ])\s*(r[uư][oỡ]i)|"
+    r"(\d{1,2})\s*(?:ti[eếé]ng|gi[oờ]|h|hrs?|hours?)\s*(\d{1,2})\s*(?:ph[uú]t|p\b|mins?|minutes?|m\b)?|"
+    r"(\d{1,3})\s*(ph[uú]t|p\b|mins?|minutes?|m\b|ti[eếé]ng|gi[oờ]|h\b|hrs?|hours?))",
     re.IGNORECASE,
 )
 
@@ -198,6 +203,7 @@ LOCATION_PATTERNS: list[re.Pattern[str]] = [
         r"(?:dời|zời|doi)\s*(?:quán|quan|địa\s*điểm|dia\s*diem|chỗ|chổ|cho|phòng|phong|venue|location)\s*(?:sang|qua|wa|về|ve)\b|"
         r"(?:quay\s*lại|quay\s*lai|trở\s*lại|tro\s*lai|về\s*lại|ve\s*lai)\s+|"
         r"\b(?:qua|wa|sang|chốt|chot)\s+(?=(?:quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toà|toa|tầng|tang|lầu|lau|số\s+\d|so\s+\d|sảnh|sanh|cơ\s*sở|hẻm|hem|ngõ|ngo|sân|san|cổng|cong|xưởng|xuong)\b)|"
+        r"(?:(?:đổi|doi|chuyển|chuyen)\s+(?=(?:phòng|phong)\s+\d[A-Za-z0-9]*\b))|"
         r"(?:\d{1,2}\s*(?:(?::|h|g|\/)\d{0,2}|(?:giờ|gio)\s*(?:rưỡi|ruoi|\d{0,2})|rưỡi|ruoi)\s*(?:trưa|trua|sáng|sang|chiều|chieu|tối|toi|am|pm)?\s*(?:ngày\s*\d{1,2}/\d{1,2})?\s+)(?:(?:ở|o|tại|tai)\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toà|toa|tầng|tang|lầu|lau|số|so\s+\d|sảnh|sanh|cơ\s*sở|hẻm|hem|ngõ|ngo|sân|san|\d+\s+[A-ZÀ-Ỹ])|(?=(?:phòng|phong)\s+\d[A-Za-z0-9]*\b))|"
         r"(?:\d{1,3}\s*(?:phút|phut|tiếng|tieng|giờ|gio)\s+)(?:ở|o|tại|tai)\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toà|toa|tầng|tang|lầu|lau|số|so\s+\d|sảnh|sanh|cơ\s*sở)|"
         r"\b(?:gặp|gap)\s+(?:(?:nhau|trực\s*tiếp|truc\s*tiep)\s+)?(?:ở|o|tại|tai)\b|\b(?:họp|hop)\s+(?:ở|o|tại|tai)\b|\b(?:ăn|an)\s+(?:ở|o|tại|tai)\b|"
@@ -417,10 +423,11 @@ def _sanitize_chat_text(chat_text: str) -> str:
 
 
 _VN_MIN_WORDS: tuple[tuple[str, str], ...] = (
-    (r"bốn\s+mươi\s+lăm|bon\s+muoi\s+lam", "45"),
-    (r"ba\s+mươi\s+lăm|ba\s+muoi\s+lam", "35"),
+    (r"năm\s+mươi\s+lăm|nam\s+muoi\s+lam|năm\s+lăm|nam\s+lam", "55"),
+    (r"bốn\s+mươi\s+lăm|bon\s+muoi\s+lam|bốn\s+lăm|bon\s+lam", "45"),
+    (r"ba\s+mươi\s+lăm|ba\s+muoi\s+lam|ba\s+lăm|ba\s+lam", "35"),
     (r"ba\s+mươi|ba\s+muoi", "30"),
-    (r"hai\s+mươi\s+lăm|hai\s+muoi\s+lam", "25"),
+    (r"hai\s+mươi\s+lăm|hai\s+muoi\s+lam|hai\s+lăm|hai\s+lam", "25"),
     (r"hai\s+mươi|hai\s+muoi", "20"),
     (r"mười\s+lăm|muoi\s+lam", "15"),
     (r"mười|muoi", "10"),
@@ -812,6 +819,7 @@ def _clean_location(raw_loc: str) -> str:
         r"giữa\s*trưa(?:\s+thứ\s*\w+)?|đúng\s*(?:trưa|ngọ)(?:\s+thứ\s*\w+)?|"
         r"(?:\d{1,2}|một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười)\s*ngày\s*nữa|"
         r"(?:quán|chỗ|phòng|địa\s*điểm|nơi)\s*cũ|"
+        r"(?:ngày|ngay|mùng|mung|mồng|mong)\s*\d{1,2}\s*(?:/|-|\s+th(?:á|a)ng\s+)\d{1,2}(?:\s*(?:/|-|\s+n(?:ă|a)m\s+)\d{4})?|"
         r"\d{1,2}/\d{1,2}(?:/\d{4})?)",
         loc,
         re.IGNORECASE,
@@ -906,9 +914,7 @@ def _extract_duration(
     m = DURATION_RE.search(cleaned)
     if not m:
         return None
-    val = int(m.group(1))
-    unit = m.group(2).lower()
-    mins = val * 60 if unit in ("tiếng", "tieng", "giờ", "gio", "h") else val
+    mins = _parse_vn_duration_groups(m)
     if 0 < mins <= 720:
         return ExtractedDuration(
             minutes=mins,
@@ -1801,7 +1807,14 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
             stripped_t = EMOJI_STRIP_RE.sub("", focused_t).strip()
             if not stripped_t or QUOTE_REPLY_LINE_RE.match(turn.raw_line.strip()):
                 continue
-            if UNRESOLVED_DEFER_RE.search(focused_t):
+            if UNRESOLVED_DEFER_RE.search(focused_t) or (
+                "?" in focused_t
+                and re.search(
+                    r"\b(?:cuối\s*cùng|cuoi\s*cung|rốt\s*cuộc|rot\s*cuoc|ủa\s*tưởng|ua\s*tuong)\b.+\b(?:hay|chứ|chu)\b",
+                    focused_t,
+                    re.IGNORECASE,
+                )
+            ):
                 extraction.conflict_question = (
                     "Hội thoại ghi nhận lịch vẫn chưa được chốt cuối cùng. "
                     "Bạn muốn xác nhận ngày và giờ cụ thể nào?"

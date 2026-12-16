@@ -80,16 +80,23 @@ def match_candidate_event(
             reason="Không tìm thấy cuộc hẹn đích được chỉ định trong bản lịch làm việc.",
         )
 
+    # Strip leading speaker labels (e.g. "An: ", "Nam: ") so speaker names never collide with
+    # Vietnamese event verbs like "Ăn tối" after diacritic folding.
+    speaker_stripped = re.sub(
+        r"(?m)^\s*(?!\d{1,2}:\d{2})[A-Za-zÀ-ỹ][A-Za-zÀ-ỹ0-9_.\- ]{0,23}:\s*",
+        "",
+        extraction.topic_text,
+    )
     excuse_stripped = re.sub(
         r"\b(?:vì|vi|bởi\s*vì|boi\s*vi|tại\s*vì|tai\s*vi|do)\s+"
         r"(?:(?:trước\s*đó|truoc\s*do|sau\s*đó|sau\s*do|lúc\s*đó|luc\s*do)\s+)?"
         r"(?:mình|minh|em|anh|chị|chi|tôi|toi|tui|bên\s*mình|nhóm|nhom)\s+"
         r"(?:bận|ban|kẹt|ket|trùng|trung|phải\s*đi|phai\s*di|có\s*lịch|co\s*lich)\b[^.!?\n]*",
         " ",
-        extraction.topic_text,
+        speaker_stripped,
         flags=re.IGNORECASE,
     )
-    topic_for_match = excuse_stripped if excuse_stripped.strip() else extraction.topic_text
+    topic_for_match = excuse_stripped if excuse_stripped.strip() else speaker_stripped
     chat_norm = _normalize(topic_for_match)
     chat_tokens = _tokens(topic_for_match)
 
