@@ -1466,6 +1466,55 @@ def _audit_page(page: Page, base_url: str) -> list[A11yCheck]:
         )
     )
 
+    # Check 53: v22 week delta ('lùi lại 1 tuần') + word reminder ('nhắc trước hai tiếng') diff contrast & 360px
+    page.locator("#chat-textarea").fill(
+        "Huy: Ăn tối nhóm sản phẩm lùi lại 1 tuần và nhắc trước hai tiếng nhé."
+    )
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => (document.getElementById('field-changes-list').textContent || '').includes('25/12/2026')"
+    )
+    fc53 = page.locator("#field-changes-list").text_content() or ""
+    c53 = page.evaluate(CONTRAST_JS)
+    apply_h_53 = int(page.locator("#btn-apply").evaluate("el => Math.round(el.getBoundingClientRect().height)"))
+    page.set_viewport_size({"width": 360, "height": 780})
+    ov53 = int(page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth"))
+    page.set_viewport_size({"width": 1280, "height": 860})
+    checks.append(
+        A11yCheck(
+            "a11y_53_v22_week_delta_and_word_reminder_diff_contrast_360px",
+            "25/12/2026" in fc53
+            and "120" in fc53
+            and len(c53["issues"]) == 0
+            and apply_h_53 >= 36
+            and ov53 <= 0,
+            f"low_contrast={len(c53['issues'])} apply_h={apply_h_53}px overflow_360px={ov53}px",
+        )
+    )
+
+    # Check 54: v22 non-leap date ('29/02/2027') clarification card has WCAG AA contrast, hides Apply & 0px @ 360px
+    page.locator("#chat-textarea").fill(
+        "Minh: Họp rà soát giao diện dời sang ngày 29/02/2027 lúc 14h nhé."
+    )
+    page.locator("#btn-analyze").click()
+    page.locator("#proposal-clarification").wait_for(state="visible")
+    c54 = page.evaluate(CONTRAST_JS)
+    apply_hidden_54 = not bool(page.locator("#btn-apply").is_visible())
+    clar_txt_54 = (page.locator("#proposal-clarification").text_content() or "").strip()
+    page.set_viewport_size({"width": 360, "height": 780})
+    ov54 = int(page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth"))
+    page.set_viewport_size({"width": 1280, "height": 860})
+    checks.append(
+        A11yCheck(
+            "a11y_54_v22_non_leap_29_02_2027_clarification_contrast_360px",
+            apply_hidden_54
+            and bool(clar_txt_54)
+            and len(c54["issues"]) == 0
+            and ov54 <= 0,
+            f"apply_hidden={apply_hidden_54} low_contrast={len(c54['issues'])} overflow_360px={ov54}px",
+        )
+    )
+
     return checks
 
 

@@ -1575,3 +1575,68 @@ def test_e2e_v21_day_deltas_workplace_duration_and_invalid_clock_ui(
     assert not page.locator("#btn-apply").is_visible()
     assert page_errors == []
     assert console_errors == []
+
+
+@pytest.mark.e2e
+def test_e2e_v22_week_delta_hom_truoc_word_reminder_and_non_leap_ui(
+    page: Page, live_url: str
+) -> None:
+    """Real browser E2E #27: 'lùi lại 1 tuần và nhắc trước hai tiếng' -> Apply -> Undo,
+    'dời lên hôm trước lúc 15h' -> Apply -> Undo, and non-leap '29/02/2027' safety ask."""
+    page_errors: list[str] = []
+    console_errors: list[str] = []
+    page.on("pageerror", lambda err: page_errors.append(str(err)))
+    page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+
+    page.goto(live_url, wait_until="networkidle")
+    page.locator("#btn-load-demo").click()
+    page.locator("#event-list .event-item").first.wait_for(state="visible")
+    page.locator("#ref-date-input").fill("2026-12-15")
+
+    # 1. 'lùi lại 1 tuần và nhắc trước hai tiếng' -> 25/12/2026 + 120m reminder -> Apply -> Undo
+    page.locator("#chat-textarea").fill(
+        "Huy: Ăn tối nhóm sản phẩm lùi lại 1 tuần và nhắc trước hai tiếng nhé."
+    )
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => (document.getElementById('field-changes-list').textContent || '').includes('25/12/2026')"
+    )
+    fc1 = page.locator("#field-changes-list").text_content() or ""
+    assert "25/12/2026" in fc1 and "120" in fc1
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        "() => (document.getElementById('event-list').textContent || '').includes('25/12/2026')"
+    )
+    page.locator("#btn-undo").click()
+    page.wait_for_function(
+        "() => !(document.getElementById('event-list').textContent || '').includes('25/12/2026')"
+    )
+
+    # 2. 'dời lên hôm trước lúc 15h' -> 16/12/2026 15:00 -> Apply -> Undo
+    page.locator("#chat-textarea").fill(
+        "Minh: Họp rà soát giao diện dời lên hôm trước lúc 15h nhé."
+    )
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => (document.getElementById('field-changes-list').textContent || '').includes('16/12/2026')"
+    )
+    fc2 = page.locator("#field-changes-list").text_content() or ""
+    assert "16/12/2026" in fc2 and "15:00" in fc2
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        "() => (document.getElementById('event-list').textContent || '').includes('15:00')"
+    )
+    page.locator("#btn-undo").click()
+    page.wait_for_function(
+        "() => !(document.getElementById('event-list').textContent || '').includes('15:00')"
+    )
+
+    # 3. Non-leap date '29/02/2027' -> NEEDS_CLARIFICATION + Apply hidden
+    page.locator("#chat-textarea").fill(
+        "Minh: Họp rà soát giao diện dời sang ngày 29/02/2027 lúc 14h nhé."
+    )
+    page.locator("#btn-analyze").click()
+    page.locator("#proposal-clarification").wait_for(state="visible")
+    assert not page.locator("#btn-apply").is_visible()
+    assert page_errors == []
+    assert console_errors == []

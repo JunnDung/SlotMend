@@ -1077,6 +1077,132 @@ def _measure_single_launch(exe_path: Path, db_path: Path, run_smoke: bool) -> tu
                     g27_srv.shutdown()
                     g27_srv.server_close()
                 smoke_checks["batch27_repull_etag_guard_preserves_412_api"] = b27_guard_ok
+
+                # Verify #112 v22 week deltas + hom-truoc + Vietnamese-word reminder + non-leap 29/02/2027 inside frozen exe
+                r_v22_wk = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": "Huy: Ăn tối nhóm sản phẩm lùi lại 1 tuần và nhắc trước hai tiếng nhé.",
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                r_v22_ht = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": "Minh: Họp rà soát giao diện dời lên hôm trước lúc 15h nhé.",
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                r_v22_nl = client.post(
+                    f"{base}/api/proposals/analyze",
+                    json={
+                        "chat_text": "Minh: Họp rà soát giao diện dời sang ngày 29/02/2027 lúc 14h nhé.",
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                v22_smoke_ok = False
+                if r_v22_wk.status_code == 200 and r_v22_ht.status_code == 200 and r_v22_nl.status_code == 200:
+                    p22_wk = r_v22_wk.json()
+                    ch22_wk = {fc["field"]: str(fc["after"] or "") for fc in p22_wk.get("field_changes", [])}
+                    p22_ht = r_v22_ht.json()
+                    ch22_ht = {fc["field"]: str(fc["after"] or "") for fc in p22_ht.get("field_changes", [])}
+                    v22_smoke_ok = (
+                        p22_wk.get("outcome") == "PROPOSE_UPDATE"
+                        and ch22_wk.get("start_at", "").startswith("2026-12-25")
+                        and ch22_wk.get("relative_reminder_minutes") == "120"
+                        and p22_ht.get("outcome") == "PROPOSE_UPDATE"
+                        and ch22_ht.get("start_at", "").startswith("2026-12-16T15:00")
+                        and r_v22_nl.json().get("outcome") == "NEEDS_CLARIFICATION"
+                    )
+                smoke_checks["v22_week_delta_hom_truoc_word_reminder_and_non_leap_api"] = v22_smoke_ok
+
+                # Verify #114 legacy CalDAV pull/push full safety parity (snapshot preview + audit + rollback) inside frozen exe
+                cd28 = _CalDavState()
+                cd28.resources = {
+                    "/cal/smoke28_leg.ics": {
+                        "etag": '"cd-sm28-1"',
+                        "ics": (
+                            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//SlotMend//Smoke28//EN\r\n"
+                            "BEGIN:VEVENT\r\n"
+                            "UID:cd-smoke28-leg@slotmend.local\r\n"
+                            "SUMMARY:Họp Smoke28 Legacy CalDAV\r\n"
+                            "DTSTART;TZID=Asia/Ho_Chi_Minh:20261221T140000\r\n"
+                            "DTEND;TZID=Asia/Ho_Chi_Minh:20261221T150000\r\n"
+                            "LOCATION:Phòng Gốc Smoke28\r\n"
+                            "DESCRIPTION:Biên bản CalDAV 28\r\n"
+                            "ORGANIZER;CN=Lead28:mailto:lead28@example.test\r\n"
+                            "ATTENDEE;CN=An28:mailto:an28@example.test\r\n"
+                            "END:VEVENT\r\nEND:VCALENDAR\r\n"
+                        ),
+                    }
+                }
+                cd28_srv, cd28_url = _start_mock_caldav(cd28)
+                b28_leg_ok = False
+                try:
+                    if (
+                        client.post(
+                            f"{base}/api/integrations/caldav/pull",
+                            json={"calendar_url": cd28_url},
+                        ).status_code
+                        == 200
+                    ):
+                        ev28 = next(
+                            (
+                                e
+                                for e in client.get(f"{base}/api/events").json()
+                                if e["uid"] == "cd-smoke28-leg@slotmend.local"
+                            ),
+                            None,
+                        )
+                        if ev28 is not None:
+                            client.patch(
+                                f"{base}/api/events/{ev28['id']}",
+                                json={"expected_version": ev28["version"], "location": "Phòng Mới Smoke28"},
+                            )
+                            r_prev28 = client.post(
+                                f"{base}/api/integrations/push/preview",
+                                json={"event_id": ev28["id"]},
+                            )
+                            prev_fields = (
+                                [d["field"] for d in r_prev28.json().get("changed_fields", [])]
+                                if r_prev28.status_code == 200
+                                else []
+                            )
+                            r_push28 = client.post(
+                                f"{base}/api/integrations/caldav/push",
+                                json={"event_id": ev28["id"], "allow_write": True},
+                            )
+                            aud28 = client.get(f"{base}/api/integrations/push/audit").json()
+                            rec28 = next(
+                                (a for a in aud28 if a.get("event_id") == ev28["id"] and a.get("status") == "APPLIED"),
+                                None,
+                            )
+                            if r_push28.status_code == 200 and r_push28.json().get("status") == "APPLIED" and rec28 is not None:
+                                r_rb28 = client.post(
+                                    f"{base}/api/integrations/push/rollback",
+                                    json={
+                                        "push_id": rec28["push_id"],
+                                        "allow_write": True,
+                                        "confirm_rollback": True,
+                                    },
+                                )
+                                raw28 = cd28.resources["/cal/smoke28_leg.ics"]["ics"]
+                                b28_leg_ok = (
+                                    prev_fields == ["location"]
+                                    and r_rb28.status_code == 200
+                                    and r_rb28.json().get("status") == "APPLIED"
+                                    and "Phòng Gốc Smoke28" in raw28
+                                    and "Phòng Mới Smoke28" not in raw28
+                                    and "lead28@example.test" in raw28
+                                    and "an28@example.test" in raw28
+                                )
+                finally:
+                    cd28_srv.shutdown()
+                    cd28_srv.server_close()
+                smoke_checks["batch28_legacy_caldav_pull_push_parity_and_rollback_api"] = b28_leg_ok
         return cold_ms, smoke_checks
     finally:
         proc.terminate()
