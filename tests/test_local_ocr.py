@@ -557,3 +557,19 @@ def test_ocr_repairs_v21_lii_lai_sdm_len_and_ddi_len() -> None:
     assert "sớm lên 1 ngay" in cleaned
     assert "dời lên sớm hơn may ngay" in cleaned
 
+
+def test_ocr_repairs_v22_116m_hom_thc_bang_and_colonless_timestamp_di() -> None:
+    from slotmend.ocr.vision_ocr import _merge_wrapped_chat_lines
+
+    noisy = [
+        "09:41 5G 98%",
+        "Nhóm Giao Diện",
+        "An: Ok chot 116m trước 15h.",
+        "Vy: An tối nhóm san pham van 19h thc'! Sau, nhac trước hai tiếng nha.",
+        "Minh: Hop ra soat giao diện đổi sang ngay 29/02/2027 luc 14h nhé. 1105 Di",
+    ]
+    cleaned = _merge_wrapped_chat_lines(noisy)
+    assert "hôm trước 15h" in cleaned
+    assert "thứ Sau" in cleaned
+    assert "1105 Di" not in cleaned
+

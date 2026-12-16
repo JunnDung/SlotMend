@@ -842,7 +842,7 @@ def _parse_date_in_segment(text: str) -> ExtractedDate | None:
             raw_phrase=m_next_day_ev.group(0).strip(),
         )
     m_prev_day_ev = re.search(
-        r"\b(?:(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi|ngày|ngay)\s+)?(?:hôm\s*trước|hom\s*truoc)\b",
+        r"\b(?:(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi|ngày|ngay)\s+)?h[oô]m\s*tr(?:ước|uoc)\b",
         low,
     )
     if m_prev_day_ev:
@@ -906,7 +906,7 @@ def _clean_location(raw_loc: str) -> str:
     if re.fullmatch(
         r"(?:\d{1,2}\s*(?::|h|g|giờ|rưỡi|r)\s*\d{0,2}\s*(?:sáng|trưa|chiều|tối|am|pm)?|"
         r"thứ\s*\w+|t[2-7]|chủ\s*nhật|cn|mai|ngày\s*mai|mốt|ngày\s*mốt|tuần\s*sau(?:\s*nữa)?|tuần\s*tới(?:\s*nữa)?|"
-        r"(?:(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi|ngày|ngay)\s+)?(?:hôm\s*sau|hom\s*sau|hôm\s*trước|hom\s*truoc)|"
+        r"(?:(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi|ngày|ngay)\s+)?(?:h[oô]m\s*sau|h[oô]m\s*tr(?:ước|uoc))|"
         r"(?:\d|hai|ba|bốn)\s*(?:tuần|tuan)\s*(?:nữa|nua)|"
         r"đầu\s*tuần\s*(?:sau|tới)|cuối\s*tuần(?:\s*này|\s*sau)?|"
         r"(?:đầu|giữa|cuối|dau|giua|cuoi)\s*(?:tháng|thang)(?:\s*này|\s*nay|\s*sau|\s*tới|\s*toi)?|"

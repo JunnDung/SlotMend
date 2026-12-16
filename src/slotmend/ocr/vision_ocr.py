@@ -293,7 +293,7 @@ _MOBILE_META_LINE_RE = re.compile(
 )
 _INLINE_READ_RECEIPT_RE = re.compile(
     r"\s+(?:[0-9oOuU]{1,2}[:•.]?[0-9oOuU]{2,3}\s+)?(?:[·•]\s*)?(?:(?:đã|da|dä|đä|oa|oä|0a)\s*)?(?:xem|em|gem|yern|gửi|gui|nhận|nhan|seen|sent|delivered)\s*$|"
-    r"\s+\d{1,2}[:•.]\d{2}\s*[.·•]?\s*(?:đã|da|dä|đä|di|dĩ)\s*$|"
+    r"\s+\d{1,2}[:•.]?\d{2}\s*[.·•]?\s*(?:đã|da|dä|đä|di|dĩ)\s*$|"
     r"\s+\d{2}\s+\d{2}\s+(?:DO|DA|OA|DX)\s*$|"
     r"\s+\d{1,2}\s*[.•:]{2,}[a-z]{1,4}\s*$|"
     r"\s*[·•]\s*(?:yern|xem|em|gem|[a-z]\.[·•][a-z]{1,4})?\s*$",
@@ -454,7 +454,7 @@ _OCR_GLITCH_REPLACEMENTS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bgiao\s+di[eé]n\b", re.IGNORECASE), "giao diện"),
     (
         re.compile(
-            r"\bthc['’]?r(?=\s+(?:Hai|Ba|Tu|Tư|Nam|Năm|Sau|Sáu|Bay|Bảy|[2-7])\b)",
+            r"\bthc['’]?[r!](?=\s+(?:Hai|Ba|Tu|Tư|Nam|Năm|Sau|Sáu|Bay|Bảy|[2-7])\b)",
             re.IGNORECASE,
         ),
         "thứ",
@@ -477,6 +477,7 @@ _OCR_GLITCH_REPLACEMENTS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\blén(?=\s+(?:\d|s[oớ]m|sdm))", re.IGNORECASE), "lên"),
     (re.compile(r"\b(sớm)\s+hdn\b", re.IGNORECASE), r"\1 hơn"),
     (re.compile(r"\bddi\s+l[eéê]n\b", re.IGNORECASE), "dời lên"),
+    (re.compile(r"\b(?:11|ll|h)6m(?=\s+(?:tr[uư][oớ]c|sau|nay)\b)", re.IGNORECASE), "hôm"),
 ]
 
 
