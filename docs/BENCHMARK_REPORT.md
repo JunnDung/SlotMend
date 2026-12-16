@@ -1021,6 +1021,50 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
   - **Trình duyệt thật Chrome:** WCAG 2.1 AA **`42/42 → 44/44 PASS`** (Light & Dark Mode + `0px` tràn ngang `360px`); Playwright Chrome E2E **`20/20 → 21/21 PASS`** (`0` lỗi console/page).
   - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.05 MB`** (`668` file), khởi động lạnh trung vị **`1,184.6 ms`** (`1,171.2 ms` min), **`30/30 → 32/32` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm `v16` giờ bằng chữ + tự sửa lỗi & `HTTP 503 Retry-After` + integrity v8), xác minh `SHA256SUMS.txt` 100% (`privacy_scan_clean: true`).
 
+## 88. Cải tiến hậu-1.0 #88 (`8c4e8d4`) — Xuất/nhập khứ hồi `.ics` đa tầng `VALARM`, Nhắc đa ngày (tối đa 7 ngày), Kiểm định DST & Nhắc việc cục bộ `32/32`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_reminder_benchmark` và `pytest tests/test_local_reminders.py`.
+- **Kết quả đo trước → sau:**
+
+| Chỉ số | Trước (`28a9cea`) | Sau (`8c4e8d4`) |
+|---|---:|---:|
+| Bộ kiểm định nhắc việc tương đối đa tầng | `28/32` (xuất `.ics` rơi `extra_relative_reminders`, chặn `> 1440m`) | **`32/32 (100%, live_jitter_ms=6.46 ms)`** |
+| Khứ hồi `.ics` (`export_ics_copy` → `parse_ics_bytes`) | Mất toàn bộ tầng phụ (`rt_extra=[]`) | **Bảo toàn 100% tầng chính + mọi tầng phụ (`[60, 20]`) + `VALARM` cố định** |
+| Chuyển giờ mùa hè DST (`America/New_York` 2026-03-08) | Chưa kiểm định | **Tính chính xác tuyệt đối `-3600s` (`01:30 EST`) & `-900s` (`03:15 EDT`)** |
+
+## 89. Cải tiến hậu-1.0 #89 (`5d5efa9`) — Bộ đo du lịch/chuyến bay, đại từ ngữ cảnh, đổi 4 trường & phủ định 1 phần `v17_travel_and_context` (24 ca) + Đối đầu `qwen3:1.7b`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_benchmark --dataset benchmarks/dataset_v17_travel_and_context.json --split all [--include-ollama]` và `pytest tests/test_v17_travel_and_context.py`.
+- **Kết quả đo trước → sau (24 hội thoại — 6 họ kịch bản):**
+
+| Phương án | Chọn sai | Đổi sai trường | Hỏi đúng lúc | Giải quyết | Acc / Macro-F1 | Độ trễ TB |
+|---|---:|---:|---:|---:|---:|---:|
+| `rules_engine` Trước (`8c4e8d4`) | 0/24 | 5/19 | 4/4 | 15/20 | `0.958 / 0.909` | `0.96 ms` |
+| `last_message_baseline` | 5/24 | 3/19 | 4/4 | 16/20 | `0.833 / 0.402` | `1.41 ms` |
+| `ollama_local` (`qwen3:1.7b`, `127.0.0.1:11434`) | 0/24 | 17/21 | 2/4 | 5/20 | `0.833 / 0.764` | `1,296.81 ms` |
+| **`rules_engine` Sau #89 (`5d5efa9`, Mặc định)** | **`0/24`** | **`0/19`** | **`4/4 (100%)`** | **`20/20 (100%)`** | **`1.000 / 1.000`** | **`0.96 ms`** |
+
+- **Quyết định:** `rules_engine` thắng áp đảo (`20/20` & `timely_ask=4/4` vs `5/20` & `2/4`, nhanh hơn **`1,351×`**; tổng 294 hội thoại khó đối đầu trên 12 tập: `rules_engine` `234/234` vs `qwen3:1.7b` `60/234`) → giữ `rules_engine` làm mặc định. Tổng **17 bộ NLP (`dev`..`v17`): `430/430 (100%, 0 hồi quy)`**.
+
+## 90. Cải tiến hậu-1.0 #90 (`515f802`) — OCR cục bộ mở rộng 72 ảnh chụp cực khó (`66/66 → 72/72`, kỷ lục mới `avg_cer=0.1431`)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_ocr_benchmark` và `pytest tests/test_local_ocr.py`.
+- **Kết quả đo trước → sau (100% offline trên Windows WinRT OCR):**
+
+| Chỉ số | Trước (`5d5efa9`) | Sau (`515f802`) |
+|---|---:|---:|
+| Khớp đề xuất đầu cuối (72 ảnh) / Tập 64 ảnh khó | `72/72` / `64/64` | **`72/72 (100%)` / `64/64 (100%)`** |
+| CER trung bình toàn tập / tập khó | `0.1452` / `0.1458` | **`0.1431` / `0.1435` (kỷ lục thấp nhất mới)** |
+| CER `ocr_68` (tối + mờ `0.6px` + nghiêng `-3.2°`) | `0.2431` | **`0.1528` (giảm `37.1%`)** |
+
+## 91. Cải tiến hậu-1.0 #91 (Chốt Đợt 22) — Fuzz `3,500/3,500`, Bảo mật/Riêng tư `24/24` & `slotmend.exe` (`34/34` smoke, `20.05 MB`, `1.17s`) + `SHA256SUMS.txt`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_property_fuzz`, `python -m benchmarks.run_security_privacy_audit`, `.\scripts\prepare-release.ps1 -RebuildWindowsPortable`, và `python -m benchmarks.run_packaging_smoke`.
+- **Kết quả đo cuối Đợt 22:**
+  - **Property-based & Fuzz đột biến (`seed=20261216`):** **`3,000/3,000 → 3,500/3,500 PASS (0 lỗi trong 4.68s)`** (thêm `250` ca giờ chữ + du lịch `v16`/`v17` & `250` ca khứ hồi `.ics` đa tầng `VALARM` ngẫu nhiên).
+  - **Kiểm toán Bảo mật & Riêng tư Localhost:** **`20/20 → 24/24 PASS`** (thêm CSRF `403` trên `/api/reminders/snooze`, `/dismiss`, `/api/proposals/apply`, `/api/revisions/undo`, `Cache-Control: no-store` trên reminders/stats, `0` rò rỉ passphrase trên lỗi `422`).
+  - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.05 MB`** (`668` file), khởi động lạnh trung vị **`1,171.8 ms`** (`1,168.3 ms` min), **`32/32 → 34/34` smoke test PASS** trực tiếp trên `slotmend.exe` (bắt & sửa kịp hồi quy địa chỉ có `, Phường ...` + thêm khứ hồi `VALARM` đa ngày & `v17`), xác minh `SHA256SUMS.txt` 100% (`privacy_scan_clean: true`).
+
 
 
 

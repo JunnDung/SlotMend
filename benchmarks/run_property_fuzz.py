@@ -666,6 +666,94 @@ def _fuzz_consensus_v15_250(rng: random.Random, events: list[CalendarEvent]) -> 
     return {"total": total, "failures": len(failures), "max_ms": round(max_ms, 2), "sample": failures[:5]}
 
 
+def _fuzz_written_time_and_travel_v16_v17_250(rng: random.Random, events: list[CalendarEvent]) -> dict[str, Any]:
+    """250 randomized Vietnamese written-number times, self-corrections, hybrid switches, travel delays & partial negations."""
+    patterns = [
+        "An: {ev} chốt dời sang tám giờ tối nhé mọi người.",
+        "An: {ev} dời sang 18h30 tại Quán Mây Xanh nhé.\nAn: *19h30, nhầm quán, ý mình là Quán Mây Trắng nha.",
+        "Lan: {ev} giữ 14h nhưng chuyển qua họp online Google Meet, nhắc trước 2 ngày và 30 phút nha.",
+        "Hùng: {ev} delay 2 tiếng 15 phút nha mọi người.",
+        "Quân: {ev} không đổi giờ nữa, chỉ đổi địa điểm qua Phòng 601 thôi nhé.",
+        "Vy: {ev} chốt dời sang Chủ Nhật ngày 19/12 lúc 19h nhé.",
+        "Minh: {ev} giữ 19h nhưng kéo dài đến 22h30 nhé.",
+        "Huy: {ev} chuyển sang mười giờ kém mười lăm sáng nhé.",
+    ]
+
+    failures: list[str] = []
+    max_ms = 0.0
+    total = 250
+    for i in range(total):
+        ev_name = rng.choice(["Ăn tối nhóm sản phẩm", "Họp rà soát giao diện", "Gọi điện đối tác kỹ thuật"])
+        chat = rng.choice(patterns).format(ev=ev_name)
+        t0 = time.perf_counter()
+        try:
+            prop = analyze_chat_against_calendar(
+                AnalyzeChatRequest(chat_text=chat, reference_date="2026-12-15", timezone="Asia/Ho_Chi_Minh"),
+                events,
+            )
+            ms = (time.perf_counter() - t0) * 1000
+            max_ms = max(max_ms, ms)
+            assert prop.outcome in {
+                ProposalOutcome.PROPOSE_UPDATE,
+                ProposalOutcome.PROPOSE_CANCEL,
+                ProposalOutcome.NO_CHANGE,
+                ProposalOutcome.NEEDS_CLARIFICATION,
+            }
+            if "Chủ Nhật ngày 19/12" in chat:
+                assert prop.outcome == ProposalOutcome.NEEDS_CLARIFICATION
+            if prop.target_event_uid and any(e.uid == prop.target_event_uid and e.is_recurring for e in events):
+                assert prop.outcome == ProposalOutcome.NEEDS_CLARIFICATION
+        except Exception as exc:
+            failures.append(f"v16_v17_{i}: {type(exc).__name__}: {exc}")
+    return {"total": total, "failures": len(failures), "max_ms": round(max_ms, 2), "sample": failures[:5]}
+
+
+def _fuzz_multitier_valarm_roundtrip_250(rng: random.Random) -> dict[str, Any]:
+    """250 randomized multi-tier VALARM .ics export -> parse roundtrip & fixed VALARM preservation invariants."""
+    from slotmend.calendar_core.ics_codec import export_ics_copy
+    from slotmend.contracts import FixedReminder
+
+    failures: list[str] = []
+    pool_mins = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 720, 1440, 2880, 4320]
+    total = 250
+    for i in range(total):
+        try:
+            k = rng.randint(1, 4)
+            chosen = sorted(rng.sample(pool_mins, k))
+            primary = chosen[0]
+            extras = sorted(chosen[1:], reverse=True)
+            n_fixed = rng.randint(0, 2)
+            fixed_list = [
+                FixedReminder(
+                    trigger=f"20261218T0{f_idx + 1}0000Z",
+                    description=f"Nhắc cố định {f_idx + 1}",
+                )
+                for f_idx in range(n_fixed)
+            ]
+            ev = CalendarEvent(
+                id=f"fz-valarm-{i}",
+                uid=f"fz-valarm-{i}@slotmend.local",
+                summary=f"Sự kiện nhắc đa tầng #{i}",
+                start_at="2026-12-18T19:00:00+07:00",
+                end_at="2026-12-18T20:30:00+07:00",
+                timezone="Asia/Ho_Chi_Minh",
+                location="Phòng Kiểm Thử",
+                relative_reminder_minutes=primary,
+                extra_relative_reminders=extras,
+                fixed_reminders=fixed_list,
+            )
+            exported = export_ics_copy([ev])
+            parsed, issues = parse_ics_bytes(exported.ics_content.encode("utf-8"))
+            assert len(issues) == 0 and len(parsed) == 1
+            rt = parsed[0]
+            assert rt.relative_reminder_minutes == primary
+            assert rt.extra_relative_reminders == extras
+            assert len(rt.fixed_reminders) == n_fixed
+        except Exception as exc:
+            failures.append(f"valarm_{i}: {type(exc).__name__}: {exc}")
+    return {"total": total, "failures": len(failures), "sample": failures[:5]}
+
+
 def run_property_fuzz() -> dict[str, Any]:
     rng = random.Random(SEED)
     demo_events, _ = parse_ics_bytes(load_demo_ics_bytes())
@@ -683,6 +771,8 @@ def run_property_fuzz() -> dict[str, Any]:
         "regional_social_v13_250": _fuzz_regional_social_v13_250(rng, demo_events),
         "service_booking_v14_250": _fuzz_service_booking_v14_250(rng, demo_events),
         "consensus_v15_250": _fuzz_consensus_v15_250(rng, demo_events),
+        "written_time_and_travel_v16_v17_250": _fuzz_written_time_and_travel_v16_v17_250(rng, demo_events),
+        "multitier_valarm_roundtrip_250": _fuzz_multitier_valarm_roundtrip_250(rng),
     }
     total_cases = sum(s["total"] for s in sections.values())
     total_failures = sum(s["failures"] for s in sections.values())

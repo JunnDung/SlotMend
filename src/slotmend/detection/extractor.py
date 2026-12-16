@@ -207,7 +207,8 @@ LOCATION_PATTERNS: list[re.Pattern[str]] = [
     re.compile(
         r"(?:\d{1,2}\s*(?:(?::|h|g)\d{0,2}|(?:giờ|gio)\s*(?:rưỡi|ruoi|\d{0,2})|rưỡi|ruoi)\s*(?:trưa|trua|sáng|sang|chiều|chieu|tối|toi|am|pm)?\s+)"
         r"(?:ở|o|tại|tai)\s+"
-        r"((?:quán|quan|phòng|phong|khách\s*sạn|khach\s*san|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|tầng|tang|lầu|lau|sảnh|sanh|cơ\s*sở|hẻm|hem|ngõ|ngo|sân|san|cổng|cong)\b[^.,;!?\n]+)",
+        r"((?:quán|quan|phòng|phong|khách\s*sạn|khach\s*san|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|tầng|tang|lầu|lau|sảnh|sanh|cơ\s*sở|hẻm|hem|ngõ|ngo|sân|san|cổng|cong)\b[^.,;!?\n]+"
+        r"(?:,\s*(?:quận|quan|q\.?\s*\d|phường|phuong|p\.?\s*\d|tòa|toa|tầng|tang|lầu|lau|khu|tp\.?|thành\s*phố|hà\s*nội|hcm)[^.,;!?\n]*)?)",
         re.IGNORECASE,
     ),
 ]
