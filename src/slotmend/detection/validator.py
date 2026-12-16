@@ -84,6 +84,9 @@ def _resolve_date(
                 raise _InvalidCalendarDateError(f"{extracted.day:02d}/{extracted.month:02d}/{year + 1}") from exc
         return candidate
 
+    if extracted.kind == "event_offset_days" and extracted.offset_days is not None:
+        return current_event_date + timedelta(days=extracted.offset_days)
+
     if extracted.kind == "relative_days" and extracted.offset_days is not None:
         if extracted.offset_days == 7 and "tuần sau" in extracted.raw_phrase.lower():
             return current_event_date + timedelta(days=7)
