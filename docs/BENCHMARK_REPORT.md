@@ -941,6 +941,47 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
   - **Trình duyệt thật Chrome:** WCAG 2.1 AA **`36/36 → 38/38 PASS`** (kiểm cảnh báo mâu thuẫn thứ-ngày `role="alert"` trên cả Light & Dark Mode + xác minh tiêu đề CSP/XFO/nosniff); Playwright E2E **`18/18 → 19/19 PASS`** (`0` lỗi JS/CSP console).
   - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.04 MB`**, **`28/28` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm `v14` dịch giờ ghép + mâu thuẫn thứ-ngày & xác minh CSP/CSRF `403`), xác minh `SHA256SUMS.txt` 100% (`privacy_scan_clean: true`).
 
+## 80. Cải tiến hậu-1.0 #80 (`1a38989`) — Bộ đo đồng thuận nhóm đa người, nhiều bong bóng & viết tắt di động `v15_group_consensus` (24 ca) + Đối đầu `qwen3:1.7b`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_benchmark --dataset benchmarks/dataset_v15_group_consensus.json --split all [--include-ollama]` và `pytest tests/test_v15_group_consensus.py`.
+- **Kết quả đo trước → sau (24 hội thoại — 6 họ kịch bản: biểu quyết `+1`/`vote`, nhiều bong bóng liên tiếp, quyền phủ quyết người chủ chốt, viết tắt `t6`/`t7`/`cn`/`hnay`/`ngmai`/`ko huy dau`, nhắc đa tầng & 4 ca chia rẽ phải hỏi lại):**
+
+| Phương án | Chọn sai | Đổi sai trường | Hỏi đúng lúc | Giải quyết | Acc / Macro-F1 | Độ trễ TB |
+|---|---:|---:|---:|---:|---:|---:|
+| `rules_engine` Trước (`1e3d581`) | 0/24 | 6/19 | 4/4 | 14/20 | `0.917 / 0.935` | `0.86 ms` |
+| `last_message_baseline` | 13/24 | 10/19 | 4/4 | 10/20 | `0.583 / 0.451` | `1.08 ms` |
+| `ollama_local` (`qwen3:1.7b`, `127.0.0.1:11434`) | 0/24 | 14/19 | 3/4 | 6/20 | `0.917 / 0.832` | `1,303.90 ms` |
+| **`rules_engine` Sau #80 (`1a38989`, Mặc định)** | **`0/24`** | **`0/19`** | **`4/4 (100%)`** | **`20/20 (100%)`** | **`1.000 / 1.000`** | **`0.88 ms`** |
+
+- **Quyết định:** `rules_engine` thắng áp đảo (`20/20` & `timely_ask=4/4` vs `6/20` & `3/4`, nhanh hơn **`1,482×`**; tổng 246 hội thoại khó đối đầu trên 10 tập: `rules_engine` `194/194` vs `qwen3:1.7b` `49/194`) → giữ `rules_engine` làm mặc định. Tổng **15 bộ NLP (`dev`..`v15`): `382/382 (100%, 0 hồi quy)`**.
+
+## 81. Cải tiến hậu-1.0 #81 (`e5d4785`) — Kiểm định Quy mô 500 Sự kiện cả năm, SQLite WAL 8 luồng song song & Độ bền Sao lưu `.smbak` (`12/12`)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_scale_durability_benchmark` và `pytest tests/test_scale_durability.py`.
+- **Kết quả đo trước → sau (500 sự kiện tổng hợp: 460 đơn + 40 `RRULE` + 3 nguồn lịch):**
+
+| Chỉ số | Trước (`1a38989`) | Sau (`e5d4785`) |
+|---|---:|---:|
+| Kiểm định quy mô & độ bền (`12` kịch bản) | `10/12` (rơi tầng nhắc thứ 2 sau liên từ `"với"`) | **`12/12 (100%)`** |
+| Nhập `.ics` 500 sự kiện / Nhập lại bất biến (`0` trùng) | `122.7 ms` parse + `21.3 ms` import / `29.3 ms` reimport | **`129.1 ms` parse + `21.3 ms` import / `30.7 ms` reimport (`unchanged=500`)** |
+| Tìm không dấu / Phân tích chọn 1 trong 500 / Xung đột + Giờ trống | `10.3 ms` / `21.2 ms` / `10.8 ms` | **`10.5 ms` / `23.5 ms` / `11.1 ms`** |
+| 8 luồng WAL đọc/ghi đồng thời + `PRAGMA integrity_check` | Không có `RLock` ghi + `busy_timeout` tường minh | **`0` lỗi `SQLITE_BUSY`, `healthy=True`, `fk_violations=0`, `schema v8`** |
+| Sao lưu mã hóa `.smbak` (500 sự kiện) & Phục hồi DB hỏng | `28.2 KB` | **`28.3 KB` (`0` lộ plaintext, từ chối sai mật khẩu, cách ly & phục hồi 500/500)** |
+
+## 82. Cải tiến hậu-1.0 #82 (`1fa97db`) — Sao chép Tóm tắt Đề xuất cục bộ (`Alt+C`), Điều hướng WAI-ARIA Tablist (`←`/`→`/`Home`/`End`), WCAG 2.1 AA `42/42` & Chrome E2E `20/20`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_a11y_audit` và `pytest tests/test_a11y_audit.py tests/test_e2e_playwright.py`.
+- **Kết quả đo:**
+  - **WCAG 2.1 AA trên Chrome thật:** **`38/38 → 42/42 (100%)`** — kiểm chứng roving `tabindex` + `ArrowRight`/`ArrowLeft`/`Home`/`End` trên `#batch-proposal-tabs`, nút `#btn-copy-proposal-summary` (`height=40px >= 36px`, `0` lỗi tương phản cả Light & Dark Mode), bảng 9 phím tắt `#shortcuts-dialog`, và `0px` tràn ngang ở `360px` & `375px` Dark Mode khi đang mở đề xuất.
+  - **Playwright Chrome E2E thật:** **`19/19 → 20/20 PASS`** (`0` lỗi JS/console, xác minh luồng tách 2 cuộc hẹn → chuyển tab bằng bàn phím → sao chép tóm tắt tiếng Việt cục bộ qua nút bấm & `Alt+C`).
+
+## 83. Cải tiến hậu-1.0 #83 (Chốt Đợt 20) — Fuzz `3,000/3,000` (`service_booking_v14_250` + `consensus_v15_250`) & `slotmend.exe` (`30/30` smoke, `20.04 MB`, `1.18s`) + `SHA256SUMS.txt`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_property_fuzz`, `.\scripts\prepare-release.ps1 -RebuildWindowsPortable`, và `python -m benchmarks.run_packaging_smoke`.
+- **Kết quả đo cuối Đợt 20:**
+  - **Property-based & Fuzz đột biến (`seed=20261216`):** **`2,500/2,500 → 3,000/3,000 PASS (0 lỗi trong 3.32s)`** (thêm `250` ca dịch giờ ghép + mâu thuẫn thứ-ngày `v14` & `250` ca đồng thuận `+1`/viết tắt/phủ định `v15`).
+  - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.04 MB`** (`668` file), khởi động lạnh trung vị **`1,177.8 ms`** (`1,163.3 ms` min), **`28/28 → 30/30` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm `v15` viết tắt + nhắc `"với"` & tài nguyên UI Copy Summary / WAI-ARIA tablist), xác minh `SHA256SUMS.txt` 100% (`privacy_scan_clean: true`).
+
 
 
 

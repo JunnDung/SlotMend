@@ -575,6 +575,97 @@ def _fuzz_regional_social_v13_250(rng: random.Random, events: list[CalendarEvent
     return {"total": total, "failures": len(failures), "max_ms": round(max_ms, 2), "sample": failures[:5]}
 
 
+def _fuzz_service_booking_v14_250(rng: random.Random, events: list[CalendarEvent]) -> dict[str, Any]:
+    """250 randomized compound-shift, weekday-vs-date mismatch guard, & 1-day reminder fuzz cases."""
+    shifts = [
+        "delay 1 tiếng 15 phút",
+        "trễ 1h20p",
+        "lùi 2 giờ 10 phút",
+        "đẩy lên 1 tiếng 30 phút",
+        "dời sang thứ Sáu ngày 19/12 lúc 19h",  # Intentional mismatch: 2026-12-19 is Saturday!
+        "dời sang thứ Sáu ngày 18/12 lúc 19h30",
+        "chốt 20h, nhắc trước 1 ngày nha",
+        "giữ 19h, nhắc trước 45 phút với 15 phút nhé",
+    ]
+    venues = ["", "đổi qua Phòng Khám Hòa Hảo", "chuyển sang Quán Trà Chiều", "ở 125 Nguyễn Huệ, Quận 1"]
+    tails = ["nhé.", "nha mọi người.", "hay để hôm sau?", "ok chốt!", ""]
+
+    failures: list[str] = []
+    max_ms = 0.0
+    total = 250
+    for i in range(total):
+        ev_name = rng.choice(["Ăn tối nhóm sản phẩm", "Họp rà soát giao diện", "Gọi điện đối tác kỹ thuật"])
+        sh = rng.choice(shifts)
+        vn = rng.choice(venues)
+        tl = rng.choice(tails)
+        chat = f"Khách: {ev_name} {sh} {vn} {tl}"
+        t0 = time.perf_counter()
+        try:
+            prop = analyze_chat_against_calendar(
+                AnalyzeChatRequest(chat_text=chat, reference_date="2026-12-15", timezone="Asia/Ho_Chi_Minh"),
+                events,
+            )
+            ms = (time.perf_counter() - t0) * 1000
+            max_ms = max(max_ms, ms)
+            assert prop.outcome in {
+                ProposalOutcome.PROPOSE_UPDATE,
+                ProposalOutcome.PROPOSE_CANCEL,
+                ProposalOutcome.NO_CHANGE,
+                ProposalOutcome.NEEDS_CLARIFICATION,
+            }
+            # Weekday-vs-date mismatch ('thứ Sáu ngày 19/12' in Dec 2026) MUST NEVER silently update!
+            if "thứ Sáu ngày 19/12" in sh:
+                assert prop.outcome == ProposalOutcome.NEEDS_CLARIFICATION
+            if prop.target_event_uid and any(e.uid == prop.target_event_uid and e.is_recurring for e in events):
+                assert prop.outcome == ProposalOutcome.NEEDS_CLARIFICATION
+        except Exception as exc:
+            failures.append(f"service_v14_{i}: {type(exc).__name__}: {exc}")
+    return {"total": total, "failures": len(failures), "max_ms": round(max_ms, 2), "sample": failures[:5]}
+
+
+def _fuzz_consensus_v15_250(rng: random.Random, events: list[CalendarEvent]) -> dict[str, Any]:
+    """250 randomized multi-person consensus (+1/vote), multi-bubble, & mobile shorthand (t6/t7/hnay/ngmai) fuzz cases."""
+    patterns = [
+        "Minh: {ev} dời sang 8h30 sáng nhé?\nLan: +1\nHùng: Ai cũng ok 8h30 rồi, chốt luôn nha.",
+        "An: {ev} chốt t6 16h nhé mn.",
+        "Bình: {ev} dời qua ngmai 10h sáng nhé.",
+        "Chi: {ev} đẩy lên hnay 16h30 tại Phòng 402 nha.",
+        "Dũng: {ev} định hủy?\nEm: ko huy dau, vẫn giữ nguyên nha.",
+        "Giang: {ev} hay dời 18h?\nHà: Tớ chọn 19h.\nKhánh: Mình thích 18h hơn.",
+        "Nga: {ev} giữ Chủ Nhật 8h nhưng đổi qua Công Viên Tao Đàn nhé.",
+        "Lâm: {ev}\nLâm: dời sang t7 15h nhé\nLâm: nhắc trước 1 tiếng với 15 phút.",
+    ]
+
+    failures: list[str] = []
+    max_ms = 0.0
+    total = 250
+    for i in range(total):
+        ev_name = rng.choice(["Ăn tối nhóm sản phẩm", "Họp rà soát giao diện", "Gọi điện đối tác kỹ thuật"])
+        tmpl = rng.choice(patterns)
+        chat = tmpl.format(ev=ev_name)
+        t0 = time.perf_counter()
+        try:
+            prop = analyze_chat_against_calendar(
+                AnalyzeChatRequest(chat_text=chat, reference_date="2026-12-15", timezone="Asia/Ho_Chi_Minh"),
+                events,
+            )
+            ms = (time.perf_counter() - t0) * 1000
+            max_ms = max(max_ms, ms)
+            assert prop.outcome in {
+                ProposalOutcome.PROPOSE_UPDATE,
+                ProposalOutcome.PROPOSE_CANCEL,
+                ProposalOutcome.NO_CHANGE,
+                ProposalOutcome.NEEDS_CLARIFICATION,
+            }
+            if "ko huy dau" in chat:
+                assert prop.outcome != ProposalOutcome.PROPOSE_CANCEL
+            if prop.target_event_uid and any(e.uid == prop.target_event_uid and e.is_recurring for e in events):
+                assert prop.outcome == ProposalOutcome.NEEDS_CLARIFICATION
+        except Exception as exc:
+            failures.append(f"consensus_v15_{i}: {type(exc).__name__}: {exc}")
+    return {"total": total, "failures": len(failures), "max_ms": round(max_ms, 2), "sample": failures[:5]}
+
+
 def run_property_fuzz() -> dict[str, Any]:
     rng = random.Random(SEED)
     demo_events, _ = parse_ics_bytes(load_demo_ics_bytes())
@@ -590,6 +681,8 @@ def run_property_fuzz() -> dict[str, Any]:
         "reconcile_3way_250": _fuzz_reconcile_3way_250(rng),
         "bilingual_v12_250": _fuzz_bilingual_v12_250(rng, demo_events),
         "regional_social_v13_250": _fuzz_regional_social_v13_250(rng, demo_events),
+        "service_booking_v14_250": _fuzz_service_booking_v14_250(rng, demo_events),
+        "consensus_v15_250": _fuzz_consensus_v15_250(rng, demo_events),
     }
     total_cases = sum(s["total"] for s in sections.values())
     total_failures = sum(s["failures"] for s in sections.values())
