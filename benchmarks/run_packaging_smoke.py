@@ -653,6 +653,53 @@ def _measure_single_launch(exe_path: Path, db_path: Path, run_smoke: bool) -> tu
                         and ch_b.get("start_at", "").startswith("2026-12-17T16:15")
                     )
                 smoke_checks["v17_partial_negation_and_travel_delay_api"] = v17_ok
+
+                # Verify #92 numbered multi-event list + standalone '*19h30' correction inside frozen exe
+                r_b23_multi = client.post(
+                    f"{base}/api/proposals/analyze-batch",
+                    json={
+                        "chat_text": (
+                            "1) Ăn tối nhóm sản phẩm dời sang 20h tại Quán Hoa Mai\n"
+                            "*19h30\n"
+                            "2) Họp rà soát giao diện đổi qua Phòng 602 lúc 15h30 nhé."
+                        ),
+                        "reference_date": "2026-12-15",
+                        "timezone": "Asia/Ho_Chi_Minh",
+                    },
+                )
+                b23_multi_ok = False
+                if r_b23_multi.status_code == 200:
+                    props = r_b23_multi.json().get("proposals", [])
+                    if len(props) == 2:
+                        p0_ch = {
+                            fc["field"]: str(fc["after"] or "")
+                            for fc in props[0].get("field_changes", [])
+                            if fc.get("kind") == "CHANGE"
+                        }
+                        p1_ch = {
+                            fc["field"]: str(fc["after"] or "")
+                            for fc in props[1].get("field_changes", [])
+                            if fc.get("kind") == "CHANGE"
+                        }
+                        b23_multi_ok = (
+                            p0_ch.get("location") == "Quán Hoa Mai"
+                            and p0_ch.get("start_at", "").startswith("2026-12-18T19:30")
+                            and p1_ch.get("location") == "Phòng 602"
+                            and p1_ch.get("start_at", "").startswith("2026-12-17T15:30")
+                        )
+                smoke_checks["batch23_numbered_multi_event_and_star_time_api"] = b23_multi_ok
+
+                # Verify #94 CRLF URL control-char guard (400) inside frozen exe
+                r_b23_url = client.post(
+                    f"{base}/api/integrations/pull",
+                    json={
+                        "provider": "caldav",
+                        "endpoint_url": "http://127.0.0.1:9999/cal\r\nX-Inject: 1",
+                    },
+                )
+                smoke_checks["batch23_crlf_url_control_char_rejected_400"] = (
+                    r_b23_url.status_code == 400
+                )
         return cold_ms, smoke_checks
     finally:
         proc.terminate()

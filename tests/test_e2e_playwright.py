@@ -1256,3 +1256,64 @@ def test_e2e_written_time_self_correction_and_hybrid_meet_workflow(
     )
     assert page_errors == []
     assert console_errors == []
+
+
+@pytest.mark.e2e
+def test_e2e_numbered_multi_event_and_star_time_correction_ui(
+    page: Page, live_url: str
+) -> None:
+    """Real browser E2E #22: Numbered 2-event list with standalone '*19h30' correction -> batch tabs -> Apply both -> Undo both."""
+    page_errors: list[str] = []
+    console_errors: list[str] = []
+    page.on("pageerror", lambda err: page_errors.append(str(err)))
+    page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+
+    page.goto(live_url, wait_until="networkidle")
+    page.locator("#btn-load-demo").click()
+    page.locator("#event-list .event-item").first.wait_for(state="visible")
+
+    chat = (
+        "1) Ăn tối nhóm sản phẩm dời sang 20h tại Quán Hoa Mai\n"
+        "*19h30\n"
+        "2) Họp rà soát giao diện đổi qua Phòng 602 lúc 15h30 nhé."
+    )
+    page.locator("#chat-textarea").fill(chat)
+    page.locator("#ref-date-input").fill("2026-12-15")
+    page.locator("#btn-analyze").click()
+
+    tabs = page.locator("#batch-proposal-tabs [role='tab']")
+    tabs.nth(1).wait_for(state="visible")
+    assert tabs.count() == 2
+
+    # Tab 1: Ăn tối nhóm sản phẩm corrected by standalone '*19h30' + Quán Hoa Mai
+    fc1 = page.locator("#field-changes-list").text_content() or ""
+    assert "19:30" in fc1 and "Quán Hoa Mai" in fc1
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        "() => document.getElementById('event-list').textContent.includes('Quán Hoa Mai')"
+    )
+
+    # Switch to Tab 2 via ArrowRight -> Họp rà soát giao diện (Phòng 602 + 15:30)
+    tabs.first.focus()
+    page.keyboard.press("ArrowRight")
+    page.wait_for_function(
+        "() => document.getElementById('field-changes-list').textContent.includes('Phòng 602')"
+    )
+    fc2 = page.locator("#field-changes-list").text_content() or ""
+    assert "15:30" in fc2 and "Phòng 602" in fc2
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        "() => document.getElementById('event-list').textContent.includes('Phòng 602')"
+    )
+
+    # Undo both in LIFO order
+    page.locator("#btn-undo").click()
+    page.wait_for_function(
+        "() => !document.getElementById('event-list').textContent.includes('Phòng 602')"
+    )
+    page.locator("#btn-undo").click()
+    page.wait_for_function(
+        "() => !document.getElementById('event-list').textContent.includes('Quán Hoa Mai')"
+    )
+    assert page_errors == []
+    assert console_errors == []

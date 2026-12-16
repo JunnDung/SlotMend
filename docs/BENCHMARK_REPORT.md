@@ -1065,6 +1065,40 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
   - **Kiểm toán Bảo mật & Riêng tư Localhost:** **`20/20 → 24/24 PASS`** (thêm CSRF `403` trên `/api/reminders/snooze`, `/dismiss`, `/api/proposals/apply`, `/api/revisions/undo`, `Cache-Control: no-store` trên reminders/stats, `0` rò rỉ passphrase trên lỗi `422`).
   - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.05 MB`** (`668` file), khởi động lạnh trung vị **`1,171.8 ms`** (`1,168.3 ms` min), **`32/32 → 34/34` smoke test PASS** trực tiếp trên `slotmend.exe` (bắt & sửa kịp hồi quy địa chỉ có `, Phường ...` + thêm khứ hồi `VALARM` đa ngày & `v17`), xác minh `SHA256SUMS.txt` 100% (`privacy_scan_clean: true`).
 
+## 92. Cải tiến hậu-1.0 #92 (`aedd6c7`) — Tách đa cuộc hẹn mở rộng `24/24` (danh sách đánh số, lọc mệnh đề lý do & đính chính `*time`)
+
+- **Lệnh tái hiện:** `pytest tests/test_multi_event_decomposition.py`.
+- **Kết quả đo:** Nâng bộ kiểm định tách đa cuộc hẹn lên **`24/24 PASS (100%)`** (hỗ trợ danh sách đánh số `1) ... 2) ...`, bộ lọc mệnh đề lý do `vì 16h bận...`, tự sửa giờ đơn lẻ `*19h30`), `0` hồi quy trên toàn bộ 17 tập NLP (`430/430`).
+
+## 93. Cải tiến hậu-1.0 #93 (`e18d17b`) — OCR cục bộ mở rộng 78 ảnh chụp cực khó (`76/78 → 78/78`, kỷ lục mới `avg_cer=0.1425`)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_ocr_benchmark` và `pytest tests/test_local_ocr.py`.
+- **Kết quả đo trước → sau (100% offline trên Windows WinRT OCR):**
+
+| Chỉ số | Trước (`aedd6c7`) | Sau (`e18d17b`) |
+|---|---:|---:|
+| Khớp đề xuất đầu cuối (78 ảnh) / Tập 70 ảnh khó | `76/78` / `68/70` | **`78/78 (100%)` / `70/70 (100%)`** |
+| CER trung bình toàn tập | `0.1429` | **`0.1425` (kỷ lục thấp nhất mới)** |
+
+## 94. Cải tiến hậu-1.0 #94 (`d9d706d`) — Ma trận tích hợp 3 nhà cung cấp mock `84/84`, Chặn ký tự điều khiển CRLF trong URL (`400`) & Bảo toàn `remote_push_audit` qua `.smbak`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_integrations_benchmark` và `pytest tests/test_calendar_providers.py`.
+- **Kết quả đo trước → sau (0 tài khoản thật):**
+
+| Chỉ số | Trước (`e18d17b`) | Sau (`d9d706d`) |
+|---|---:|---:|
+| Ma trận 3 nhà cung cấp mock (`CalDAV` + `Google` + `Microsoft Graph`) | `79/84` (trước khi vá 2 lỗi thật) | **`84/84 (100%, 4,859.3 ms)`** |
+| Chặn URL chứa ký tự điều khiển CRLF (`\r\nX-Inject: 1`) | Lọt qua validator → gửi ra ngoài (`HTTP 502`) | **Chặn ngay `HTTP 400`, `0` yêu cầu ra ngoài (`4/4` URL hỏng)** |
+| Bảo toàn bảng `remote_push_audit` khi sao lưu & khôi phục `.smbak` | Mất sạch `remote_push_audit` (`0` dòng) | **Bảo toàn nguyên vẹn 100% `push_id`, `batch_id`, `rolled_back` & `9/9` liên kết** |
+
+## 95. Cải tiến hậu-1.0 #95 (Chốt Đợt 23) — Fuzz `4,000/4,000`, Chrome E2E `22/22` & `slotmend.exe` (`36/36` smoke, `20.05 MB`, `1.17s`) + `SHA256SUMS.txt`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_property_fuzz`, `pytest -m e2e`, `.\scripts\prepare-release.ps1 -RebuildWindowsPortable`, và `python -m benchmarks.run_packaging_smoke`.
+- **Kết quả đo cuối Đợt 23:**
+  - **Property-based & Fuzz đột biến (`seed=20261216`):** **`3,500/3,500 → 4,000/4,000 PASS (0 lỗi trong 5.64s)`** (thêm `250` ca tách danh sách đánh số + `*19h30` & `250` ca chặn URL chứa ký tự điều khiển).
+  - **Playwright Chrome E2E:** **`21/21 → 22/22 PASS`** (`0` lỗi console/page; thêm E2E #22 kiểm thử toàn luồng danh sách đánh số 2 cuộc hẹn + `*19h30` → duyệt thẻ tab → Hoàn tác LIFO).
+  - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.05 MB`** (`668` file), khởi động lạnh trung vị **`1,174.9 ms`** (`1,160.2 ms` min), **`34/34 → 36/36` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm API tách danh sách đánh số + `*19h30` và chặn URL CRLF `400`), xác minh `SHA256SUMS.txt` 100% (`privacy_scan_clean: true`).
+
 
 
 
