@@ -51,6 +51,7 @@ class _CalDavState:
         self.force_next_put_status = 0
         self.force_next_put_retry_after = ""
         self.force_next_report_malformed = False
+        self.force_next_report_status = 0
         self.resources: dict[str, dict[str, str]] | None = None
 
 
@@ -63,6 +64,13 @@ def _start_mock_caldav(state: _CalDavState) -> tuple[HTTPServer, str]:
             length = int(self.headers.get("Content-Length", "0"))
             if length > 0:
                 self.rfile.read(length)
+            if state.force_next_report_status:
+                code = state.force_next_report_status
+                state.force_next_report_status = 0
+                self.send_response(code)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             if state.force_next_report_malformed:
                 state.force_next_report_malformed = False
                 bad = b"<d:multistatus><broken-xml"
@@ -356,6 +364,7 @@ class _MsGraphState:
         self.page_size = 0
         self.force_cross_origin_next_link = False
         self.force_next_get_malformed = False
+        self.force_next_get_status = 0
 
 
 def _start_mock_msgraph(state: _MsGraphState) -> tuple[HTTPServer, str]:
@@ -366,6 +375,13 @@ def _start_mock_msgraph(state: _MsGraphState) -> tuple[HTTPServer, str]:
             return
 
         def do_GET(self) -> None:  # noqa: N802
+            if state.force_next_get_status:
+                code = state.force_next_get_status
+                state.force_next_get_status = 0
+                self.send_response(code)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             if state.force_next_get_malformed:
                 state.force_next_get_malformed = False
                 bad = b'{"value": [invalid-json'
@@ -2475,6 +2491,198 @@ def run_benchmark() -> dict[str, Any]:
                                                                     ("csrf_cross_origin_403_blocks_all_sync_write_endpoints", m11_4),
                                                                     ("caldav_429_retry_after_safe_reject_0_audit", m11_5),
                                                                     ("google_pull_401_expired_token_safe_502_preserves_local", m11_6),
+                                                                ]:
+                                                                    results.append(_run_check(n, f))
+
+                                                                # 12. Full 412->3-Way-Merge->Rollback Recovery across all 3 providers + 401 Pull + 503 Retry-After (6 cases -> 78/78)
+                                                                def m12_1() -> str:
+                                                                    # Outlook pull HTTP 401 returns clean 502 with 401 guidance & preserves local calendar
+                                                                    cnt_b = len(c10.get("/api/events").json())
+                                                                    ms10_state.force_next_get_status = 401
+                                                                    r = c10.post(
+                                                                        "/api/integrations/pull",
+                                                                        json={"provider": "microsoft_graph", "endpoint_url": ms10_url, "bearer_token": "eyJ.EXPIRED_MS_PULL_99"},
+                                                                    )
+                                                                    assert r.status_code == 502 and "401" in r.json()["detail"]
+                                                                    assert len(c10.get("/api/events").json()) == cnt_b
+                                                                    assert "EXPIRED_MS_PULL_99" not in "\n".join(log_records)
+                                                                    return "outlook_pull_401_safe_502_preserves_local=ok"
+
+                                                                def m12_2() -> str:
+                                                                    # CalDAV pull HTTP 401 returns clean 502 with 401 guidance & preserves local calendar
+                                                                    cnt_b = len(c10.get("/api/events").json())
+                                                                    cd10_state.force_next_report_status = 401
+                                                                    r = c10.post(
+                                                                        "/api/integrations/pull",
+                                                                        json={"provider": "caldav", "endpoint_url": cd10_url, "username": "demo", "password": "BAD_CD_PASSWORD_99"},
+                                                                    )
+                                                                    assert r.status_code == 502 and "401" in r.json()["detail"]
+                                                                    assert len(c10.get("/api/events").json()) == cnt_b
+                                                                    assert "BAD_CD_PASSWORD_99" not in "\n".join(log_records)
+                                                                    return "caldav_pull_401_safe_502_preserves_local=ok"
+
+                                                                def m12_3() -> str:
+                                                                    # Google & Outlook HTTP 503 with Retry-After -> clean REJECTED with 503 & Retry-After, 0 false audit
+                                                                    evs = {e["uid"]: e["id"] for e in c10.get("/api/events").json()}
+                                                                    g_id = evs["g-evt-1@slotmend.local"]
+                                                                    ms_id = evs["ms-tokyo-01@slotmend.local"]
+                                                                    aud_b = len(c10.get("/api/integrations/push/audit").json())
+                                                                    c10.patch(f"/api/events/{g_id}", json={"location": "Phòng 503 G"})
+                                                                    c10.patch(f"/api/events/{ms_id}", json={"location": "Phòng 503 MS"})
+                                                                    g10_state.force_next_patch_status = 503
+                                                                    g10_state.force_next_patch_retry_after = "18"
+                                                                    rg = c10.post(
+                                                                        "/api/integrations/push",
+                                                                        json={"event_id": g_id, "allow_write": True, "confirm_push": True, "bearer_token": "ya29.M12_503_G"},
+                                                                    ).json()
+                                                                    assert rg["status"] == "REJECTED" and "503" in rg["message"] and "18" in rg["message"]
+                                                                    ms10_state.force_next_patch_status = 503
+                                                                    ms10_state.force_next_patch_retry_after = "22"
+                                                                    rm = c10.post(
+                                                                        "/api/integrations/push",
+                                                                        json={"event_id": ms_id, "allow_write": True, "confirm_push": True, "bearer_token": "eyJ.M12_503_MS"},
+                                                                    ).json()
+                                                                    assert rm["status"] == "REJECTED" and "503" in rm["message"] and "22" in rm["message"]
+                                                                    assert len(c10.get("/api/integrations/push/audit").json()) == aud_b
+                                                                    assert "M12_503_G" not in "\n".join(log_records) and "M12_503_MS" not in "\n".join(log_records)
+                                                                    return "google_and_outlook_503_retry_after_0_audit=ok"
+
+                                                                def m12_4() -> str:
+                                                                    # Google full recovery: stale ETag 412 -> reconcile preview (0 writes) -> SAFE_MERGE -> 1-click rollback
+                                                                    evs = {e["uid"]: e["id"] for e in c10.get("/api/events").json()}
+                                                                    g_id = evs["g-evt-1@slotmend.local"]
+                                                                    # Server edits summary (disjoint field) and bumps ETag while local edits location
+                                                                    g10_state.events["g-1"]["summary"] = "Tiêu đề mới trên Google Server"
+                                                                    g10_state.events["g-1"]["etag"] = '"g-etag-drift-m12"'
+                                                                    c10.patch(f"/api/events/{g_id}", json={"location": "Phòng Merge Google M12"})
+                                                                    r412 = c10.post(
+                                                                        "/api/integrations/push",
+                                                                        json={"event_id": g_id, "allow_write": True, "confirm_push": True, "bearer_token": "ya29.M12_REC"},
+                                                                    ).json()
+                                                                    assert r412["status"] == "CONFLICT_STOPPED"
+                                                                    patches_before = g10_state.patch_count
+                                                                    prev = c10.post(
+                                                                        "/api/integrations/push/reconcile",
+                                                                        json={"event_id": g_id, "resolution": "preview", "bearer_token": "ya29.M12_REC"},
+                                                                    ).json()
+                                                                    assert g10_state.patch_count == patches_before
+                                                                    assert prev["status"] == "SAFE_MERGE_AVAILABLE" and prev["live_remote_etag"] == '"g-etag-drift-m12"'
+                                                                    mres = c10.post(
+                                                                        "/api/integrations/push/reconcile",
+                                                                        json={
+                                                                            "event_id": g_id,
+                                                                            "resolution": "merge_and_push",
+                                                                            "allow_write": True,
+                                                                            "confirm_merge": True,
+                                                                            "expected_live_etag": prev["live_remote_etag"],
+                                                                            "bearer_token": "ya29.M12_REC",
+                                                                        },
+                                                                    ).json()
+                                                                    assert mres["status"] == "MERGED_AND_PUSHED" and mres["push_id"]
+                                                                    assert g10_state.events["g-1"]["location"] == "Phòng Merge Google M12"
+                                                                    assert g10_state.events["g-1"]["summary"] == "Tiêu đề mới trên Google Server"
+                                                                    rb = c10.post(
+                                                                        "/api/integrations/push/rollback",
+                                                                        json={"push_id": mres["push_id"], "allow_write": True, "confirm_rollback": True, "bearer_token": "ya29.M12_REC"},
+                                                                    ).json()
+                                                                    assert rb["status"] == "APPLIED"
+                                                                    assert g10_state.events["g-1"]["summary"] == "Tiêu đề mới trên Google Server"
+                                                                    assert g10_state.events["g-1"]["location"] != "Phòng Merge Google M12"
+                                                                    return "google_412_to_merge_to_rollback=ok"
+
+                                                                def m12_5() -> str:
+                                                                    # Outlook full recovery: stale ETag 412 -> reconcile preview (0 writes) -> SAFE_MERGE -> 1-click rollback
+                                                                    evs = {e["uid"]: e["id"] for e in c10.get("/api/events").json()}
+                                                                    ms_id = evs["ms-tokyo-01@slotmend.local"]
+                                                                    ms10_state.events["ms-tokyo-1"]["subject"] = "Tiêu đề mới trên Outlook Server"
+                                                                    ms10_state.events["ms-tokyo-1"]["@odata.etag"] = 'W/"ms-etag-drift-m12"'
+                                                                    c10.patch(f"/api/events/{ms_id}", json={"location": "Phòng Merge Outlook M12"})
+                                                                    r412 = c10.post(
+                                                                        "/api/integrations/push",
+                                                                        json={"event_id": ms_id, "allow_write": True, "confirm_push": True, "bearer_token": "eyJ.M12_REC"},
+                                                                    ).json()
+                                                                    assert r412["status"] == "CONFLICT_STOPPED"
+                                                                    patches_before = ms10_state.patch_count
+                                                                    prev = c10.post(
+                                                                        "/api/integrations/push/reconcile",
+                                                                        json={"event_id": ms_id, "resolution": "preview", "bearer_token": "eyJ.M12_REC"},
+                                                                    ).json()
+                                                                    assert ms10_state.patch_count == patches_before
+                                                                    assert prev["status"] == "SAFE_MERGE_AVAILABLE" and prev["live_remote_etag"] == 'W/"ms-etag-drift-m12"'
+                                                                    mres = c10.post(
+                                                                        "/api/integrations/push/reconcile",
+                                                                        json={
+                                                                            "event_id": ms_id,
+                                                                            "resolution": "merge_and_push",
+                                                                            "allow_write": True,
+                                                                            "confirm_merge": True,
+                                                                            "expected_live_etag": prev["live_remote_etag"],
+                                                                            "bearer_token": "eyJ.M12_REC",
+                                                                        },
+                                                                    ).json()
+                                                                    assert mres["status"] == "MERGED_AND_PUSHED" and mres["push_id"]
+                                                                    assert ms10_state.events["ms-tokyo-1"]["location"]["displayName"] == "Phòng Merge Outlook M12"
+                                                                    assert ms10_state.events["ms-tokyo-1"]["subject"] == "Tiêu đề mới trên Outlook Server"
+                                                                    rb = c10.post(
+                                                                        "/api/integrations/push/rollback",
+                                                                        json={"push_id": mres["push_id"], "allow_write": True, "confirm_rollback": True, "bearer_token": "eyJ.M12_REC"},
+                                                                    ).json()
+                                                                    assert rb["status"] == "APPLIED"
+                                                                    assert ms10_state.events["ms-tokyo-1"]["subject"] == "Tiêu đề mới trên Outlook Server"
+                                                                    assert ms10_state.events["ms-tokyo-1"]["location"]["displayName"] != "Phòng Merge Outlook M12"
+                                                                    return "outlook_412_to_merge_to_rollback=ok"
+
+                                                                def m12_6() -> str:
+                                                                    # CalDAV full recovery: stale ETag 412 -> reconcile preview (0 writes) -> SAFE_MERGE -> 1-click rollback
+                                                                    evs = {e["uid"]: e["id"] for e in c10.get("/api/events").json()}
+                                                                    cd_id = evs["cd-evt-1@slotmend.local"]
+                                                                    cd10_state.ics = cd10_state.ics.replace(
+                                                                        "SUMMARY:Ăn tối nhóm CalDAV",
+                                                                        "SUMMARY:Tiêu đề mới trên CalDAV Server",
+                                                                    )
+                                                                    cd10_state.etag = '"cd-etag-drift-m12"'
+                                                                    c10.patch(f"/api/events/{cd_id}", json={"location": "Quán Merge CalDAV M12"})
+                                                                    r412 = c10.post(
+                                                                        "/api/integrations/push",
+                                                                        json={"event_id": cd_id, "allow_write": True, "confirm_push": True},
+                                                                    ).json()
+                                                                    assert r412["status"] == "CONFLICT_STOPPED"
+                                                                    puts_before = cd10_state.put_count
+                                                                    prev = c10.post(
+                                                                        "/api/integrations/push/reconcile",
+                                                                        json={"event_id": cd_id, "resolution": "preview"},
+                                                                    ).json()
+                                                                    assert cd10_state.put_count == puts_before
+                                                                    assert prev["status"] == "SAFE_MERGE_AVAILABLE" and prev["live_remote_etag"] == '"cd-etag-drift-m12"'
+                                                                    mres = c10.post(
+                                                                        "/api/integrations/push/reconcile",
+                                                                        json={
+                                                                            "event_id": cd_id,
+                                                                            "resolution": "merge_and_push",
+                                                                            "allow_write": True,
+                                                                            "confirm_merge": True,
+                                                                            "expected_live_etag": prev["live_remote_etag"],
+                                                                        },
+                                                                    ).json()
+                                                                    assert mres["status"] == "MERGED_AND_PUSHED" and mres["push_id"]
+                                                                    assert "Quán Merge CalDAV M12" in cd10_state.ics
+                                                                    assert "Tiêu đề mới trên CalDAV Server" in cd10_state.ics
+                                                                    rb = c10.post(
+                                                                        "/api/integrations/push/rollback",
+                                                                        json={"push_id": mres["push_id"], "allow_write": True, "confirm_rollback": True},
+                                                                    ).json()
+                                                                    assert rb["status"] == "APPLIED"
+                                                                    assert "Tiêu đề mới trên CalDAV Server" in cd10_state.ics
+                                                                    assert "Quán Merge CalDAV M12" not in cd10_state.ics
+                                                                    return "caldav_412_to_merge_to_rollback=ok"
+
+                                                                for n, f in [
+                                                                    ("outlook_pull_401_expired_token_safe_502_preserves_local", m12_1),
+                                                                    ("caldav_pull_401_bad_credentials_safe_502_preserves_local", m12_2),
+                                                                    ("google_and_outlook_503_retry_after_safe_reject_0_audit", m12_3),
+                                                                    ("google_412_to_reconcile_3way_merge_and_1click_rollback", m12_4),
+                                                                    ("outlook_412_to_reconcile_3way_merge_and_1click_rollback", m12_5),
+                                                                    ("caldav_412_to_reconcile_3way_merge_and_1click_rollback", m12_6),
                                                                 ]:
                                                                     results.append(_run_check(n, f))
                                                         finally:
