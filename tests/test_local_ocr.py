@@ -487,3 +487,19 @@ def test_ocr_repairs_written_hour_rddi_and_chieu_diacritic() -> None:
     assert "ba giờ rưỡi chiều" in cleaned
     assert "1 tiếng rưỡi" in cleaned
 
+
+def test_ocr_repairs_tentative_chufa_chot_de_xem_and_doi_wa() -> None:
+    from slotmend.ocr.vision_ocr import _merge_wrapped_chat_lines
+
+    noisy = [
+        "09:41 5G 98%",
+        "Nhóm Sản Phẩm",
+        "Lan: An toi nhóm san pham gap nhau tam gan 8h toi nha, dé xem lai chu chufa chốt han dau.",
+        "Thao: Hop ra soat giao dién ddi wa Quan Song Xanh nha.",
+    ]
+    cleaned = _merge_wrapped_chat_lines(noisy)
+    assert "để xem" in cleaned
+    assert "chưa chốt" in cleaned
+    assert "đổi wa" in cleaned
+    assert "giao diện" in cleaned
+
