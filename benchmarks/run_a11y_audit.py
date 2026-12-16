@@ -1073,6 +1073,128 @@ def _audit_page(page: Page, base_url: str) -> list[A11yCheck]:
         )
     )
 
+    # Check 39: WAI-ARIA Tabs keyboard navigation (ArrowRight, ArrowLeft, End, Home + roving tabindex) on #batch-proposal-tabs
+    page.locator("#chat-textarea").fill(
+        "Minh: Ăn tối nhóm sản phẩm giữ 19h đổi sang Quán Gió Mới nhé.\n"
+        "Lan: Còn Họp rà soát giao diện chốt dời sang thứ Sáu 15h30 nha."
+    )
+    page.locator("#ref-date-input").fill("2026-12-15")
+    page.locator("#btn-analyze").click()
+    page.locator("#batch-proposal-tabs .batch-tab-btn").nth(1).wait_for(state="visible")
+    page.locator("#batch-proposal-tabs .batch-tab-btn").first.focus()
+    page.keyboard.press("ArrowRight")
+    after_right = page.evaluate(
+        """() => {
+            const tabs = Array.from(document.querySelectorAll('#batch-proposal-tabs .batch-tab-btn'));
+            return {
+                selectedIdx: tabs.findIndex((t) => t.getAttribute('aria-selected') === 'true'),
+                tabIndexes: tabs.map((t) => t.getAttribute('tabindex')),
+                focusedIdx: tabs.findIndex((t) => t === document.activeElement),
+            };
+        }"""
+    )
+    page.keyboard.press("ArrowLeft")
+    after_left = int(
+        page.evaluate(
+            "() => Array.from(document.querySelectorAll('#batch-proposal-tabs .batch-tab-btn')).findIndex((t) => t.getAttribute('aria-selected') === 'true')"
+        )
+    )
+    page.keyboard.press("End")
+    after_end = int(
+        page.evaluate(
+            "() => Array.from(document.querySelectorAll('#batch-proposal-tabs .batch-tab-btn')).findIndex((t) => t.getAttribute('aria-selected') === 'true')"
+        )
+    )
+    page.keyboard.press("Home")
+    after_home = int(
+        page.evaluate(
+            "() => Array.from(document.querySelectorAll('#batch-proposal-tabs .batch-tab-btn')).findIndex((t) => t.getAttribute('aria-selected') === 'true')"
+        )
+    )
+    checks.append(
+        A11yCheck(
+            "a11y_39_batch_tablist_arrow_home_end_keyboard_nav",
+            after_right["selectedIdx"] == 1
+            and after_right["focusedIdx"] == 1
+            and after_right["tabIndexes"] == ["-1", "0"]
+            and after_left == 0
+            and after_end == 1
+            and after_home == 0,
+            f"right={after_right} left={after_left} end={after_end} home={after_home}",
+        )
+    )
+
+    # Check 40: #btn-copy-proposal-summary has >=36px target, accessible label, WCAG AA contrast in Dark & Light, and Alt+C toast
+    copy_btn_info = page.evaluate(
+        """() => {
+            const btn = document.getElementById('btn-copy-proposal-summary');
+            const rect = btn ? btn.getBoundingClientRect() : { height: 0 };
+            return {
+                exists: Boolean(btn),
+                height: Math.round(rect.height),
+                text: btn ? (btn.textContent || '').trim() : '',
+                title: btn ? (btn.getAttribute('title') || '') : '',
+            };
+        }"""
+    )
+    c_copy_dark = page.evaluate(CONTRAST_JS)
+    page.keyboard.press("Alt+c")
+    copied_summary = str(page.evaluate("() => window.__slotmendLastCopiedSummary || ''"))
+    toast_copy_text = page.locator("#status-toast").text_content() or ""
+    # Switch back to Light Mode to verify contrast in Light Mode as well
+    if page.evaluate("() => document.documentElement.dataset.theme") == "dark":
+        page.keyboard.press("Alt+d")
+    c_copy_light = page.evaluate(CONTRAST_JS)
+    checks.append(
+        A11yCheck(
+            "a11y_40_copy_summary_button_touch_and_contrast_light_and_dark",
+            copy_btn_info["exists"]
+            and copy_btn_info["height"] >= 36
+            and "Alt+C" in copy_btn_info["text"]
+            and "Quán Gió Mới" in copied_summary
+            and "Đã sao chép tóm tắt cục bộ" in toast_copy_text
+            and len(c_copy_dark["issues"]) == 0
+            and len(c_copy_light["issues"]) == 0,
+            f"btn={copy_btn_info} dark={len(c_copy_dark['issues'])} light={len(c_copy_light['issues'])}",
+        )
+    )
+
+    # Check 41: Shortcuts help dialog documents all daily shortcuts including Alt+D, Alt+C, and Left/Right tab arrows
+    page.locator("#btn-shortcuts-help").click()
+    page.locator("#shortcuts-dialog[open]").wait_for(state="visible")
+    sc_text = page.locator("#shortcuts-dialog").text_content() or ""
+    sc_items = page.locator("#shortcuts-dialog .shortcuts-list li").count()
+    page.locator("#btn-close-shortcuts").click()
+    checks.append(
+        A11yCheck(
+            "a11y_41_shortcuts_dialog_lists_all_shortcuts_incl_alt_c_and_arrows",
+            sc_items >= 9
+            and "Alt + C" in sc_text
+            and "Alt + D" in sc_text
+            and "←" in sc_text
+            and "→" in sc_text,
+            f"items={sc_items}",
+        )
+    )
+
+    # Check 42: Zero horizontal overflow at 360px & 375px in Dark Mode with active multi-event proposal & Copy Summary button
+    if page.evaluate("() => document.documentElement.dataset.theme") != "dark":
+        page.keyboard.press("Alt+d")
+    page.set_viewport_size({"width": 360, "height": 800})
+    page.wait_for_timeout(80)
+    ov_360 = int(page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth"))
+    page.set_viewport_size({"width": 375, "height": 812})
+    page.wait_for_timeout(80)
+    ov_375 = int(page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth"))
+    page.set_viewport_size({"width": 1280, "height": 860})
+    checks.append(
+        A11yCheck(
+            "a11y_42_narrow_360px_dark_mode_active_proposal_zero_overflow",
+            ov_360 <= 0 and ov_375 <= 0,
+            f"overflow_360px={ov_360}px overflow_375px={ov_375}px",
+        )
+    )
+
     return checks
 
 
