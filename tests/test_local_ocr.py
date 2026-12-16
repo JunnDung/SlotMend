@@ -420,3 +420,18 @@ def test_ocr_repairs_regional_whatsapp_viber_unread_and_glare_glitches() -> None
     assert "TTTM Vincom" in cleaned
     assert "bể kèo" in cleaned
     assert "hủy kèo" in cleaned
+
+
+def test_ocr_strips_inline_status_bar_and_repairs_blur_lecture_hall_glitches() -> None:
+    from slotmend.ocr.vision_ocr import _merge_wrapped_chat_lines
+
+    noisy = [
+        "09:41 5G 98%",
+        "Nhóm Thực Hành",
+        "Huy: Hop ra soat giao dién giữ 14h, đổi sang SG 98% Phong B204 - Giang dddng 2 nhé.",
+        "An: Ok chot Phong B204 - Giang dddng 2. 0902 gem",
+    ]
+    cleaned = _merge_wrapped_chat_lines(noisy)
+    assert "SG 98%" not in cleaned
+    assert "0902 gem" not in cleaned
+    assert "Giang đường 2" in cleaned

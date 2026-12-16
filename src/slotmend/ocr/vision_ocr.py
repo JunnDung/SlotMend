@@ -292,10 +292,10 @@ _MOBILE_META_LINE_RE = re.compile(
     re.IGNORECASE,
 )
 _INLINE_READ_RECEIPT_RE = re.compile(
-    r"\s+(?:[0-9oOuU]{1,2}[:•.]?[0-9oOuU]{2,3}\s+)?(?:[·•]\s*)?(?:(?:đã|da|dä|đä|oa|oä|0a)\s+)?(?:xem|em|yern|gửi|gui|nhận|nhan|seen|sent|delivered)\s*$|"
+    r"\s+(?:[0-9oOuU]{1,2}[:•.]?[0-9oOuU]{2,3}\s+)?(?:[·•]\s*)?(?:(?:đã|da|dä|đä|oa|oä|0a)\s+)?(?:xem|em|gem|yern|gửi|gui|nhận|nhan|seen|sent|delivered)\s*$|"
     r"\s+\d{2}\s+\d{2}\s+(?:DO|DA|OA|DX)\s*$|"
     r"\s+\d{1,2}\s*[.•:]{2,}[a-z]{1,4}\s*$|"
-    r"\s*[·•]\s*(?:yern|xem|em|[a-z]\.[·•][a-z]{1,4})?\s*$",
+    r"\s*[·•]\s*(?:yern|xem|em|gem|[a-z]\.[·•][a-z]{1,4})?\s*$",
     re.IGNORECASE,
 )
 _RECALLED_MSG_LINE_RE = re.compile(
@@ -370,6 +370,8 @@ _OCR_GLITCH_REPLACEMENTS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"(?<=\d\s)ph[eé]t\b", re.IGNORECASE), "phút"),
     (re.compile(r"\bngddi\b", re.IGNORECASE), "người"),
     (re.compile(r"\bVddn\b"), "Vườn"),
+    (re.compile(r"\bdddng\b", re.IGNORECASE), "đường"),
+    (re.compile(r"\b(?:5G|4G|SG|LTE)\s+\d{1,3}%\s*", re.IGNORECASE), ""),
     (re.compile(r"\bM[dđ][il1]\b"), "Mới"),
     (re.compile(r"\bD[dđ][il1](?=\s+(?:sang|qua|v[eề])\b)", re.IGNORECASE), "dời"),
     (re.compile(r"(?<!\d)(1\d|2[0-3]|0?[6-9])1-4([0-5]\d)(?!\d)"), r"\1h\2"),
