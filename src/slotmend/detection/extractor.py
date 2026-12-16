@@ -161,7 +161,7 @@ AMBIGUOUS_TIMEZONE_RE = re.compile(
 )
 
 ONLINE_PLATFORM_RE = re.compile(
-    r"(?:(?:chuyển|chuyen|đổi|doi|họp|hop|switch|move)\s*(?:sang|qua|to)?\s*(?:họp\s*|hop\s*)?(?:online\s*)?(?:qua\s+|bằng\s+|trên\s+|on\s+)?|"
+    r"(?:(?:chuyển|chuyen|đổi|doi|họp|hop|switch|move)\s*(?:sang|qua|to)?\s*(?:họp\s*|hop\s*)?(?:(?:online|trực\s*tuyến|truc\s*tuyen)\s*)?(?:qua\s+|bằng\s+|trên\s+|on\s+)?|"
     r"(?:trên|tren|via|on)\s+)\b(Google\s*Meet|Microsoft\s*Teams|MS\s*Teams|Zoom|Teams)\b",
     re.IGNORECASE,
 )
@@ -173,8 +173,8 @@ TIME_DELTA_DELAY_RE = re.compile(
     r"(?:(?:lại|lai|thêm|them|hơn|hon|sau|by)\s*)?)"
     r"(?:(nửa|nua)\s*(tiếng|tieng|giờ|gio)|"
     r"(\d{1,2})\s*(?:tiếng|tieng|giờ|gio)\s*(rưỡi|ruoi)|"
-    r"(\d{1,2})\s*(?:tiếng|tieng|giờ|gio|h|hrs?|hours?)\s*(\d{1,2})\s*(?:phút|phut|p\b|mins?|minutes?|m\b)?|"
-    r"(\d{1,3})\s*(phút|phut|p\b|mins?|minutes?|m\b|tiếng|tieng|giờ|gio|h\b|hrs?|hours?))",
+    r"(\d{1,2})\s*(?:tiếng|tieng|giờ|gio|h|hrs?|hours?)\s*(\d{1,2})(?!\d)\s*(?:phút|phut|p\b|mins?|minutes?|m\b)?(?!\s*(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi|đêm|dem|am|pm)\b)|"
+    r"(\d{1,3})\s*(phút|phut|p\b|mins?|minutes?|m\b|tiếng|tieng|giờ|gio|h\b|hrs?|hours?)\b(?!\s*(?:\d{1,2}(?!\d)\s*)?(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi|đêm|dem|am|pm)\b))",
     re.IGNORECASE,
 )
 
@@ -184,8 +184,8 @@ TIME_DELTA_EARLY_RE = re.compile(
     r"(?:(?:hơn|hon|lại|lai|lên|len|trước|truoc|by)\s*)?"
     r"(?:(nửa|nua)\s*(tiếng|tieng|giờ|gio)|"
     r"(\d{1,2})\s*(?:tiếng|tieng|giờ|gio)\s*(rưỡi|ruoi)|"
-    r"(\d{1,2})\s*(?:tiếng|tieng|giờ|gio|h|hrs?|hours?)\s*(\d{1,2})\s*(?:phút|phut|p\b|mins?|minutes?|m\b)?|"
-    r"(\d{1,3})\s*(phút|phut|p\b|mins?|minutes?|m\b|tiếng|tieng|giờ|gio|h\b|hrs?|hours?))",
+    r"(\d{1,2})\s*(?:tiếng|tieng|giờ|gio|h|hrs?|hours?)\s*(\d{1,2})(?!\d)\s*(?:phút|phut|p\b|mins?|minutes?|m\b)?(?!\s*(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi|đêm|dem|am|pm)\b)|"
+    r"(\d{1,3})\s*(phút|phut|p\b|mins?|minutes?|m\b|tiếng|tieng|giờ|gio|h\b|hrs?|hours?)\b(?!\s*(?:\d{1,2}(?!\d)\s*)?(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi|đêm|dem|am|pm)\b))",
     re.IGNORECASE,
 )
 
@@ -198,7 +198,8 @@ LOCATION_PATTERNS: list[re.Pattern[str]] = [
         r"(?:qua|sang|chốt|chot)\s+(?=(?:quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|tầng|tang|lầu|lau|số\s+\d|so\s+\d|sảnh|sanh|cơ\s*sở|hẻm|hem|ngõ|ngo|sân|san|cổng|cong|xưởng|xuong)\b)|"
         r"(?:\d{1,2}\s*(?:(?::|h|g|\/)\d{0,2}|(?:giờ|gio)\s*(?:rưỡi|ruoi|\d{0,2})|rưỡi|ruoi)\s*(?:trưa|trua|sáng|sang|chiều|chieu|tối|toi|am|pm)?\s*(?:ngày\s*\d{1,2}/\d{1,2})?\s+)(?:(?:ở|o|tại|tai)\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|tầng|tang|lầu|lau|số|so\s+\d|sảnh|sanh|cơ\s*sở|hẻm|hem|ngõ|ngo|sân|san|\d+\s+[A-ZÀ-Ỹ])|(?=(?:phòng|phong)\s+\d[A-Za-z0-9]*\b))|"
         r"(?:\d{1,3}\s*(?:phút|phut|tiếng|tieng|giờ|gio)\s+)(?:ở|o|tại|tai)\s+(?=quán|quan|phòng|phong|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toa|tầng|tang|lầu|lau|số|so\s+\d|sảnh|sanh|cơ\s*sở)|"
-        r"(?:gặp|gap)\s*(?:nhau\s*)?(?:ở|tại|tai)\b|(?:họp|hop)\s*(?:ở|tại|tai)\b|(?:ăn|an)\s*(?:ở|tại|tai)\b|"
+        r"(?:gặp|gap)\s*(?:nhau\s*|trực\s*tiếp\s*|truc\s*tiep\s*)?(?:ở|o|tại|tai)\b|(?:họp|hop)\s*(?:ở|o|tại|tai)\b|(?:ăn|an)\s*(?:ở|o|tại|tai)\b|"
+        r"(?:ý\s*mình\s*là|y\s*minh\s*la|mới\s*đúng\s*là|moi\s*dung\s*la|chính\s*xác\s*là)\s+|"
         r"(?:địa\s*điểm|dia\s*diem|venue)\s*(?:mới\s*|moi\s*)?(?:là|la|:))\s*"
         r"([^.,;!?\n]+(?:,\s*(?:quận|quan|q\.?\s*\d|phường|phuong|p\.?\s*\d|tòa|toa|tầng|tang|lầu|lau|khu|tp\.?|thành\s*phố|hà\s*nội|hcm)[^.,;!?\n]*)?)",
         re.IGNORECASE,
@@ -398,6 +399,64 @@ def _sanitize_chat_text(chat_text: str) -> str:
     normalized = unicodedata.normalize("NFC", chat_text)
     normalized = _INVISIBLE_CHARS_RE.sub("", normalized)
     return normalized.translate(_FULLWIDTH_TRANS)
+
+
+_VN_MIN_WORDS: tuple[tuple[str, str], ...] = (
+    (r"bốn\s+mươi\s+lăm|bon\s+muoi\s+lam", "45"),
+    (r"ba\s+mươi\s+lăm|ba\s+muoi\s+lam", "35"),
+    (r"ba\s+mươi|ba\s+muoi", "30"),
+    (r"hai\s+mươi\s+lăm|hai\s+muoi\s+lam", "25"),
+    (r"hai\s+mươi|hai\s+muoi", "20"),
+    (r"mười\s+lăm|muoi\s+lam", "15"),
+    (r"mười|muoi", "10"),
+    (r"năm|nam", "5"),
+)
+
+_VN_HOUR_WORDS: tuple[tuple[str, str], ...] = (
+    (r"mười\s+hai|muoi\s+hai", "12"),
+    (r"mười\s+một|muoi\s+mot", "11"),
+    (r"mười|muoi", "10"),
+    (r"chín|chin", "9"),
+    (r"tám|tam", "8"),
+    (r"bảy|bẩy|bay", "7"),
+    (r"sáu|sau", "6"),
+    (r"năm|nam", "5"),
+    (r"bốn|bon|tư|tu", "4"),
+    (r"ba", "3"),
+    (r"hai", "2"),
+    (r"một|mot", "1"),
+)
+
+_VN_MIN_BEFORE_UNIT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
+    (re.compile(rf"\b(?:{pat})(?=\s+(?:phút|phut)\b)", re.IGNORECASE), digit)
+    for pat, digit in _VN_MIN_WORDS
+)
+_VN_MIN_AFTER_HOUR_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
+    (re.compile(rf"(?<=\b(?:giờ|gio|kém|kem)\s)(?:{pat})\b", re.IGNORECASE), digit)
+    for pat, digit in _VN_MIN_WORDS
+)
+_VN_HOUR_BEFORE_UNIT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
+    (
+        re.compile(
+            rf"(?<!thứ\s)(?<!thu\s)(?<!phòng\s)(?<!phong\s)(?<!tầng\s)(?<!tang\s)\b(?:{pat})(?=\s+(?:giờ|gio|rưỡi|ruoi|tiếng|tieng)\b)",
+            re.IGNORECASE,
+        ),
+        digit,
+    )
+    for pat, digit in _VN_HOUR_WORDS
+)
+
+
+def _normalize_vietnamese_time_words(text: str) -> str:
+    """Convert Vietnamese written-word numbers in time/duration contexts to digits without altering quotes or weekdays."""
+    out = text
+    for rx, digit in _VN_HOUR_BEFORE_UNIT_PATTERNS:
+        out = rx.sub(digit, out)
+    for rx, digit in _VN_MIN_BEFORE_UNIT_PATTERNS:
+        out = rx.sub(digit, out)
+    for rx, digit in _VN_MIN_AFTER_HOUR_PATTERNS:
+        out = rx.sub(digit, out)
+    return out
 
 
 def parse_chat_turns(chat_text: str) -> list[ChatTurn]:
@@ -695,8 +754,10 @@ def _clean_location(raw_loc: str) -> str:
 def _extract_location_from_turn(text: str) -> str | None:
     if KEEP_LOCATION_RE.search(text):
         return None
-    m_online = ONLINE_PLATFORM_RE.search(text)
-    if m_online:
+    for m_online in ONLINE_PLATFORM_RE.finditer(text):
+        before_ctx = text[max(0, m_online.start() - 24) : m_online.start()]
+        if re.search(r"\b(?:không|ko|khong|khum|bỏ|bo|hết|het|ngừng|ngung|đừng|dung)\b", before_ctx, re.IGNORECASE):
+            continue
         plat = m_online.group(1).strip()
         low = plat.lower()
         if "meet" in low:
@@ -951,6 +1012,7 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
         text = _focus_active_clause(raw_turn_text)
         if text != raw_turn_text:
             any_focused = True
+        text = _normalize_vietnamese_time_words(text)
         focused_topic_parts.append(text)
         ev = ChatEvidence(turn_index=turn.turn_index, speaker=turn.speaker, quote=turn.raw_line)
 
@@ -1032,6 +1094,11 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
         if GLOBAL_NO_CHANGE_RE.search(text):
             extraction.explicit_no_change = True
             extraction.no_change_evidence = ev
+            # Clear earlier turns' tentative/confirmed proposals superseded by an explicit global no-change retraction
+            confirmed_dates = [d for d in confirmed_dates if d.evidence and d.evidence.turn_index >= turn.turn_index]
+            confirmed_times = [t for t in confirmed_times if t.evidence and t.evidence.turn_index >= turn.turn_index]
+            confirmed_deltas = [d for d in confirmed_deltas if d.evidence and d.evidence.turn_index >= turn.turn_index]
+            confirmed_locs = [loc for loc in confirmed_locs if loc.evidence and loc.evidence.turn_index >= turn.turn_index]
 
         # 2. Cancel intent (only when not negated and not clearing a reminder)
         text_no_rem_clear = REMINDER_CLEAR_RE.sub(" ", text)
@@ -1223,7 +1290,7 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
             # Check if turn says "sang thứ Bảy" / "qua chủ nhật" / "về Chủ Nhật" / "dời sang ngày 20/12"
             last_target_ed: ExtractedDate | None = None
             for m_target_date in re.finditer(
-                r"(?:sang|qua|về|ve|đến|tới|vào|thành|dời|zời|chốt|chot)\s+([^,.;!?]+)", text, re.IGNORECASE
+                r"(?:sang|qua|về|ve|đến|tới|vào|thành|dời|zời|chốt|chot|mà\s*là|ma\s*la)\s+([^,.;!?]+)", text, re.IGNORECASE
             ):
                 cand_ed = _parse_date_in_segment(m_target_date.group(1))
                 if cand_ed is not None:
@@ -1236,6 +1303,7 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
                         r"\b(?:dời|zời|chuyển|chuyen|"
                         r"(?:đổi|doi)\s*(?:ngày|ngay|sang|qua|lịch|lich|buổi|buoi|cuộc\s*họp|cuoc\s*hop|hẹn|hen|kèo|keo)|"
                         r"(?:chốt|chot)\s+(?:về|ve|sang|qua|t[2-7]|cn|chủ\s*nhật|chu\s*nhat|thứ\s*\w+|thu\s*\w+|hnay|hôm\s*nay|hom\s*nay|ngmai|ngày\s*mai|ngay\s*mai)|"
+                        r"mà\s*là|ma\s*la|"
                         r"lùi|lui|đẩy|day)\b",
                         text,
                         re.IGNORECASE,
