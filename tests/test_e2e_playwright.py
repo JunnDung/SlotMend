@@ -1640,3 +1640,68 @@ def test_e2e_v22_week_delta_hom_truoc_word_reminder_and_non_leap_ui(
     assert not page.locator("#btn-apply").is_visible()
     assert page_errors == []
     assert console_errors == []
+
+
+@pytest.mark.e2e
+def test_e2e_v23_ruoi_kem_range_nhac_som_next_month_and_gi_do_guard_ui(
+    page: Page, live_url: str
+) -> None:
+    """Real browser E2E #28: 'từ 14h30 tới 16h rưỡi và nhắc sớm 45 phút' -> Apply -> Undo,
+    'mùng 5 tháng sau lúc 15h' -> Apply -> Undo, and approximate 'tầm 15h gì đó' safety ask."""
+    page_errors: list[str] = []
+    console_errors: list[str] = []
+    page.on("pageerror", lambda err: page_errors.append(str(err)))
+    page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+
+    page.goto(live_url, wait_until="networkidle")
+    page.locator("#btn-load-demo").click()
+    page.locator("#event-list .event-item").first.wait_for(state="visible")
+    page.locator("#ref-date-input").fill("2026-12-15")
+
+    # 1. 'từ 14h30 tới 16h rưỡi và nhắc sớm 45 phút' -> 14:30-16:30 + 45m -> Apply -> Undo
+    page.locator("#chat-textarea").fill(
+        "Minh: Họp rà soát giao diện dời sang từ 14h30 tới 16h rưỡi và nhắc sớm 45 phút nhé."
+    )
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => (document.getElementById('field-changes-list').textContent || '').includes('16:30')"
+    )
+    fc1 = page.locator("#field-changes-list").text_content() or ""
+    assert "14:30" in fc1 and "16:30" in fc1 and "45" in fc1
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        "() => (document.getElementById('event-list').textContent || '').includes('14:30')"
+    )
+    page.locator("#btn-undo").click()
+    page.wait_for_function(
+        "() => !(document.getElementById('event-list').textContent || '').includes('14:30')"
+    )
+
+    # 2. 'mùng 5 tháng sau lúc 15h' -> 05/01/2027 15:00 -> Apply -> Undo
+    page.locator("#chat-textarea").fill(
+        "Lan: Họp rà soát giao diện dời sang mùng 5 tháng sau lúc 15h nhé."
+    )
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => (document.getElementById('field-changes-list').textContent || '').includes('05/01/2027')"
+    )
+    fc2 = page.locator("#field-changes-list").text_content() or ""
+    assert "05/01/2027" in fc2 and "15:00" in fc2
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        "() => (document.getElementById('event-list').textContent || '').includes('05/01/2027')"
+    )
+    page.locator("#btn-undo").click()
+    page.wait_for_function(
+        "() => !(document.getElementById('event-list').textContent || '').includes('05/01/2027')"
+    )
+
+    # 3. Approximate 'tầm 15h gì đó' -> NEEDS_CLARIFICATION + Apply hidden
+    page.locator("#chat-textarea").fill(
+        "An: Họp rà soát giao diện dời sang tầm 15h gì đó nhé."
+    )
+    page.locator("#btn-analyze").click()
+    page.locator("#proposal-clarification").wait_for(state="visible")
+    assert not page.locator("#btn-apply").is_visible()
+    assert page_errors == []
+    assert console_errors == []

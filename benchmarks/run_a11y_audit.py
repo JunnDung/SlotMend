@@ -1515,6 +1515,57 @@ def _audit_page(page: Page, base_url: str) -> list[A11yCheck]:
         )
     )
 
+    # Check 55: v23 rưỡi/kém time range + nhắc sớm ('từ 14h30 tới 16h rưỡi và nhắc sớm 45 phút') contrast & 0px @ 360px
+    page.locator("#chat-textarea").fill(
+        "Minh: Họp rà soát giao diện dời sang từ 14h30 tới 16h rưỡi và nhắc sớm 45 phút nhé."
+    )
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => (document.getElementById('field-changes-list').textContent || '').includes('16:30')"
+    )
+    fc55 = page.locator("#field-changes-list").text_content() or ""
+    c55 = page.evaluate(CONTRAST_JS)
+    apply_box_55 = page.locator("#btn-apply").bounding_box()
+    apply_h_55 = round(apply_box_55["height"], 1) if apply_box_55 else 0.0
+    page.set_viewport_size({"width": 360, "height": 780})
+    ov55 = int(page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth"))
+    page.set_viewport_size({"width": 1280, "height": 860})
+    checks.append(
+        A11yCheck(
+            "a11y_55_v23_ruoi_range_and_nhac_som_diff_contrast_360px",
+            "14:30" in fc55
+            and "16:30" in fc55
+            and "45" in fc55
+            and len(c55["issues"]) == 0
+            and apply_h_55 >= 36
+            and ov55 <= 0,
+            f"low_contrast={len(c55['issues'])} apply_h={apply_h_55}px overflow_360px={ov55}px",
+        )
+    )
+
+    # Check 56: v23 approximate 'gì đó' clarification card has WCAG AA contrast, hides Apply & 0px @ 360px
+    page.locator("#chat-textarea").fill(
+        "Lan: Họp rà soát giao diện dời sang tầm 15h gì đó nhé."
+    )
+    page.locator("#btn-analyze").click()
+    page.locator("#proposal-clarification").wait_for(state="visible")
+    c56 = page.evaluate(CONTRAST_JS)
+    apply_hidden_56 = not bool(page.locator("#btn-apply").is_visible())
+    clar_txt_56 = (page.locator("#proposal-clarification").text_content() or "").strip()
+    page.set_viewport_size({"width": 360, "height": 780})
+    ov56 = int(page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth"))
+    page.set_viewport_size({"width": 1280, "height": 860})
+    checks.append(
+        A11yCheck(
+            "a11y_56_v23_approx_gi_do_clarification_contrast_360px",
+            apply_hidden_56
+            and bool(clar_txt_56)
+            and len(c56["issues"]) == 0
+            and ov56 <= 0,
+            f"apply_hidden={apply_hidden_56} low_contrast={len(c56['issues'])} overflow_360px={ov56}px",
+        )
+    )
+
     return checks
 
 

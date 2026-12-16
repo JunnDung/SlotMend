@@ -1314,6 +1314,44 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
   - **Property-based & Fuzz đột biến (`seed=20261216`):** **`6,000/6,000 → 6,500/6,500 PASS (0 lỗi trong 9.09s)`** (thêm `250` ca `v22` dịch tuần/nhắc viết chữ/`12h30 đêm`/không nhuận và `250` ca bất biến diff `remote_snapshot` + `patch_ics_vevent` `VALARM`/`ORGANIZER`).
   - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.06 MB`** (`668` file), khởi động lạnh trung vị **`1,171.9 ms`** (`1,152.1–1,171.6 ms` min), **`44/44 → 46/46` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm API `v22` & xác minh parity `caldav/pull` → `push/preview` → `caldav/push` → `push/rollback`), xác minh `SHA256SUMS.txt` 100% (`privacy_scan_clean: true`).
 
+## 116. Cải tiến hậu-1.0 #116 (`3c0e5d9`) — Bộ đo `v23_ranges_nhac_som_and_next_month` (24 ca: khoảng giờ `rưỡi`/`kém` kế thừa buổi, `nhắc sớm`/`báo sớm`, `nửa đêm`, `mùng D tháng sau`, khóa `gì đó`)
+
+- **Lệnh tái hiện:** `pytest tests/test_v23_ranges_nhac_som_and_next_month.py`.
+- **Kết quả đo `v23_ranges_nhac_som_and_next_month` (24 hội thoại):**
+
+| Phương án | Ca đủ thông tin giải quyết | Chọn sai lịch | Đổi sai trường | Hỏi đúng lúc | Accuracy | Macro-F1 | Độ trễ TB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `last_message_baseline` | `18/20 (90.0%)` | `1/24` | `2/20` | `4/4 (100%)` | `0.9583` | `0.9316` | `0.81 ms` |
+| `rules_engine` Sau (`3c0e5d9`) | **`20/20 (100%)`** | **`0/24`** | **`0/20`** | **`4/4 (100%)`** | **`1.0000`** | **`1.0000`** | **`1.98 ms`** |
+
+- **Tổng cộng 23 bộ đo NLP tiếng Việt:** **`574/574 (100%, 0 hồi quy)`**.
+
+## 117. Cải tiến hậu-1.0 #117 (`47a125a`) — OCR ảnh chụp cục bộ `112/112` (`hard: 104/104`, kỷ lục mới dưới 0.13: `avg_cer=0.1286`, 100% offline)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_ocr_benchmark` và `pytest tests/test_local_ocr.py`.
+- **Kết quả đo (6 ảnh khó mới `ocr_107`–`ocr_112`):**
+  - **Khớp đề xuất đầu cuối:** **`112/112 (100%)`** (**`hard: 104/104`**).
+  - **CER trung bình toàn tập:** phá mốc `0.13`, đạt kỷ lục mới **`avg_cer=0.1286`** (giảm từ `0.1313` ở #113; sửa các lỗi hậu-OCR `rudi`/`tdi`/`den`/`gi-d6` & chuẩn hóa từ nhanh, 100% offline WinRT OCR).
+
+## 118. Cải tiến hậu-1.0 #118 (`f88a00b`) — Đồng bộ nhắc việc tương đối đầy đủ trên 3 nhà cung cấp (`CalDAV` + `Google` + `Microsoft Graph`) & Ma trận `120/120`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_integrations_benchmark` và `pytest tests/test_calendar_providers.py`.
+- **Kết quả đo trước → sau (0 tài khoản thật):**
+
+| Chỉ số | Trước (`47a125a`) | Sau (`f88a00b`) |
+|---|---:|---:|
+| Ma trận 3 nhà cung cấp mock (`CalDAV` + `Google` + `Microsoft Graph`) | `114/120` (`7,310.13 ms`; `0/6` ca nhắc việc 3 nhà cung cấp pass) | **`120/120 (100%, 9,439.29 ms)`** |
+| Đồng bộ nhắc việc trên Google (`reminders.overrides`), Outlook (`isReminderOn`/`reminderMinutesBeforeStart`), CalDAV (`VALARM`) | `compute_outbound_diff` chỉ biết 6 trường; Google/Outlook không đọc/đẩy/hoàn tác nhắc việc | **Đủ 8 trường trong `REMOTE_SYNC_FIELDS`: Pull → Diff Preview → Selective Push bảo toàn HTML/Description/`ORGANIZER` → 3-Way `SAFE_MERGE`/`CONFLICT_STOPPED` (`0` ghi) → Hoàn tác 1 chạm** |
+
+## 119. Cải tiến hậu-1.0 #119 (Chốt Đợt 29) — WCAG `56/56`, Chrome E2E `28/28`, Cột mốc Fuzz `7,000/7,000` & `slotmend.exe` (`48/48` smoke, `20.06 MB`, `1.16s` min) + `SHA256SUMS.txt`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_a11y_audit`, `python -m benchmarks.run_property_fuzz`, `pytest -m e2e`, `.\scripts\prepare-release.ps1 -RebuildWindowsPortable`, và `python -m benchmarks.run_packaging_smoke`.
+- **Kết quả đo cuối Đợt 29:**
+  - **WCAG 2.1 AA trình duyệt thật:** **`54/54 → 56/56 PASS`** (`0` lỗi tương phản, `0px` tràn ngang `360px` cho đề xuất khoảng giờ `14h30 tới 16h rưỡi` + `nhắc sớm 45 phút` & thẻ hỏi lại cụm mơ hồ `tầm 15h gì đó`).
+  - **Playwright Chrome E2E:** **`27/27 → 28/28 PASS`** (`0` lỗi console/page; thêm E2E #28 kiểm thử khoảng giờ `rưỡi` + `nhắc sớm`, `mùng 5 tháng sau lúc 15h` & khóa `tầm 15h gì đó` + Hoàn tác).
+  - **Property-based & Fuzz đột biến (`seed=20261216`):** **`6,500/6,500 → 7,000/7,000 PASS (0 lỗi trong 10.30s)`** (thêm `250` ca `v23` + `250` ca bất biến đồng bộ nhắc việc 3 nhà cung cấp; chính bộ fuzz này bắt và vá 2 lỗi thật trong `extractor.py`: thứ tự alternation `g` trước `giờ` cắt cụt `"4 giờ chiều"` khi kế thừa buổi và `"nửa đêm 12h"` bị đọc thành `12:00` trưa).
+  - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.06 MB`** (`668` file), khởi động lạnh **`1,155.4 ms` min** (`1,448.2 ms` median), **`46/46 → 48/48` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm API `v23` & xác minh đồng bộ/hoàn tác nhắc việc Google + Outlook bảo toàn HTML), xác minh `SHA256SUMS.txt` 100% (`privacy_scan_clean: true`).
+
 
 
 

@@ -1406,6 +1406,168 @@ def _fuzz_legacy_caldav_parity_v28_250(rng: random.Random) -> dict[str, Any]:
     return {"total": total, "failures": len(failures), "sample": failures[:5]}
 
 
+def _fuzz_v23_ranges_nhac_som_and_next_month_250(
+    rng: random.Random,
+    demo_events: list[CalendarEvent],
+) -> dict[str, Any]:
+    """250 randomized v23 rưỡi/kém ranges, nhắc sớm/báo sớm, relative-month dates & 'gì đó' guards."""
+    total = 250
+    failures: list[str] = []
+    max_ms = 0.0
+    rem_verbs = ["nhắc sớm", "báo sớm", "nhắc trước"]
+    range_templates = [
+        ("từ 14h30 tới 16h rưỡi", "14:30", "16:30"),
+        ("từ 14h kém 15 đến 15h30", "13:45", "15:30"),
+        ("từ 15h rưỡi đến 17h kém 15", "15:30", "16:45"),
+        ("từ 2 giờ rưỡi đến 4 giờ chiều", "14:30", "16:00"),
+    ]
+    for i in range(total):
+        mode = i % 4
+        if mode == 0:
+            r_txt, exp_s, exp_e = rng.choice(range_templates)
+            rem_v = rng.choice(rem_verbs)
+            rem_m = rng.choice([15, 30, 45, 60])
+            chat = f"Minh: Họp rà soát giao diện dời sang {r_txt} và {rem_v} {rem_m} phút nhé."
+            exp_kind = "RANGE"
+        elif mode == 1:
+            day_n = rng.randint(2, 10)
+            chat = f"Lan: Họp rà soát giao diện chuyển sang mùng {day_n} tháng sau lúc 15h nhé."
+            exp_s = f"2027-01-{day_n:02d}T15:00"
+            exp_e = ""
+            rem_m = 0
+            exp_kind = "NEXT_MONTH"
+        elif mode == 2:
+            hr = rng.choice([14, 15, 16, 19, 20])
+            chat = f"An: Họp rà soát giao diện dời sang tầm {hr}h gì đó nhé."
+            exp_s, exp_e, rem_m = "", "", 0
+            exp_kind = "APPROX_ASK"
+        else:
+            chat = "Huy: Ăn tối nhóm sản phẩm dời sang nửa đêm 12h nhé."
+            exp_s, exp_e, rem_m = "00:00", "", 0
+            exp_kind = "MIDNIGHT"
+
+        t0 = time.perf_counter()
+        prop = analyze_chat_against_calendar(
+            AnalyzeChatRequest(
+                chat_text=chat,
+                reference_date="2026-12-15",
+                timezone="Asia/Ho_Chi_Minh",
+            ),
+            demo_events,
+        )
+        max_ms = max(max_ms, (time.perf_counter() - t0) * 1000.0)
+        ch = {fc.field: str(fc.after or "") for fc in prop.field_changes if fc.kind.value == "CHANGE"}
+        if exp_kind == "RANGE":
+            if (
+                prop.outcome != ProposalOutcome.PROPOSE_UPDATE
+                or f"T{exp_s}" not in ch.get("start_at", "")
+                or f"T{exp_e}" not in ch.get("end_at", "")
+                or ch.get("relative_reminder_minutes") != str(rem_m)
+            ):
+                failures.append(f"v23_range_{i}: {prop.outcome.value} {ch}")
+        elif exp_kind == "NEXT_MONTH":
+            if prop.outcome != ProposalOutcome.PROPOSE_UPDATE or not ch.get("start_at", "").startswith(exp_s):
+                failures.append(f"v23_nextm_{i}: {prop.outcome.value} {ch}")
+        elif exp_kind == "APPROX_ASK":
+            if prop.outcome != ProposalOutcome.NEEDS_CLARIFICATION:
+                failures.append(f"v23_approx_{i}: got {prop.outcome.value}")
+        else:
+            if prop.outcome != ProposalOutcome.PROPOSE_UPDATE or "T00:00" not in ch.get("start_at", ""):
+                failures.append(f"v23_midnight_{i}: {prop.outcome.value} {ch}")
+    return {"total": total, "failures": len(failures), "max_ms": round(max_ms, 2), "sample": failures[:5]}
+
+
+def _fuzz_3provider_reminder_sync_250(rng: random.Random) -> dict[str, Any]:
+    """250 randomized Google/Outlook/CalDAV reminder parsing, diff, selective outbound & 3-way merge invariants."""
+    from slotmend.contracts import EventStatus
+    from slotmend.integrations.providers import (
+        _parse_google_item,
+        _parse_microsoft_graph_item,
+        build_selective_outbound_event,
+        compute_3way_remote_reconcile,
+        compute_outbound_diff,
+    )
+
+    total = 250
+    failures: list[str] = []
+    for i in range(total):
+        base_m = rng.choice([10, 15, 20, 30])
+        new_m = rng.choice([45, 60, 90, 120])
+        extra_m = rng.choice([720, 1440, 2880])
+        if i % 2 == 0:
+            g_item, g_issue = _parse_google_item(
+                {
+                    "id": f"fg-{i}",
+                    "iCalUID": f"fg-{i}@slotmend.local",
+                    "summary": f"Họp G29 {i}",
+                    "location": f"Phòng G {i}",
+                    "description": "Ghi chú gốc G",
+                    "start": {"dateTime": "2026-12-18T14:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+                    "end": {"dateTime": "2026-12-18T15:00:00+07:00", "timeZone": "Asia/Ho_Chi_Minh"},
+                    "reminders": {"useDefault": False, "overrides": [{"method": "popup", "minutes": base_m}]},
+                },
+                "http://127.0.0.1:9999/events",
+                "Asia/Ho_Chi_Minh",
+            )
+            if g_issue is not None or g_item is None or g_item.event.relative_reminder_minutes != base_m:
+                failures.append(f"g_parse_{i}")
+                continue
+            base_snap = g_item.event.mutable_snapshot()
+            local_ev = g_item.event.model_copy(
+                update={
+                    "relative_reminder_minutes": new_m,
+                    "extra_relative_reminders": [extra_m],
+                    "notes": "Nháp chưa duyệt",
+                }
+            )
+            diff_f = {str(d["field"]) for d in compute_outbound_diff(local_ev, base_snap)}
+            if not {"relative_reminder_minutes", "extra_relative_reminders_csv", "notes"}.issubset(diff_f):
+                failures.append(f"g_diff_{i}: {diff_f}")
+                continue
+            sel_ev, sel_fields = build_selective_outbound_event(
+                local_ev, base_snap, ["relative_reminder_minutes", "extra_relative_reminders_csv"]
+            )
+            if (
+                sel_ev.notes != "Ghi chú gốc G"
+                or sel_ev.relative_reminder_minutes != new_m
+                or sel_ev.extra_relative_reminders != [extra_m]
+                or set(sel_fields) != {"relative_reminder_minutes", "extra_relative_reminders_csv"}
+            ):
+                failures.append(f"g_sel_{i}")
+                continue
+            live_ev = g_item.event.model_copy(update={"summary": f"Họp G29 Remote {i}"})
+            rec = compute_3way_remote_reconcile(
+                base_snap, live_ev, local_ev, approved_fields=["relative_reminder_minutes"]
+            )
+            if rec["status"] != "SAFE_MERGE_AVAILABLE" or rec["merged_event"].relative_reminder_minutes != new_m:
+                failures.append(f"g_rec_{i}: {rec['status']}")
+        else:
+            ms_item, ms_issue = _parse_microsoft_graph_item(
+                {
+                    "id": f"fms-{i}",
+                    "iCalUId": f"fms-{i}@slotmend.local",
+                    "subject": f"Họp MS29 {i}",
+                    "location": {"displayName": f"Teams {i}"},
+                    "start": {"dateTime": "2026-12-18T14:00:00", "timeZone": "SE Asia Standard Time"},
+                    "end": {"dateTime": "2026-12-18T15:00:00", "timeZone": "SE Asia Standard Time"},
+                    "isReminderOn": True,
+                    "reminderMinutesBeforeStart": base_m,
+                },
+                "http://127.0.0.1:9999/me/events",
+                "Asia/Ho_Chi_Minh",
+            )
+            if ms_issue is not None or ms_item is None or ms_item.event.relative_reminder_minutes != base_m:
+                failures.append(f"ms_parse_{i}")
+                continue
+            base_snap = ms_item.event.mutable_snapshot()
+            live_ev = ms_item.event.model_copy(update={"relative_reminder_minutes": 5, "status": EventStatus.CONFIRMED})
+            local_ev = ms_item.event.model_copy(update={"relative_reminder_minutes": new_m})
+            rec = compute_3way_remote_reconcile(base_snap, live_ev, local_ev)
+            if rec["status"] != "CONFLICT_STOPPED" or "relative_reminder_minutes" not in rec["conflicting_fields"]:
+                failures.append(f"ms_conflict_{i}: {rec['status']} {rec['conflicting_fields']}")
+    return {"total": total, "failures": len(failures), "sample": failures[:5]}
+
+
 def run_property_fuzz() -> dict[str, Any]:
     rng = random.Random(SEED)
     demo_events, _ = parse_ics_bytes(load_demo_ics_bytes())
@@ -1437,6 +1599,8 @@ def run_property_fuzz() -> dict[str, Any]:
         "repull_etag_guard_v27_250": _fuzz_repull_etag_guard_v27_250(rng),
         "week_deltas_and_word_reminders_v22_250": _fuzz_week_deltas_and_word_reminders_v22_250(rng, demo_events),
         "legacy_caldav_parity_v28_250": _fuzz_legacy_caldav_parity_v28_250(rng),
+        "v23_ranges_nhac_som_and_next_month_250": _fuzz_v23_ranges_nhac_som_and_next_month_250(rng, demo_events),
+        "three_provider_reminder_sync_250": _fuzz_3provider_reminder_sync_250(rng),
     }
     total_cases = sum(s["total"] for s in sections.values())
     total_failures = sum(s["failures"] for s in sections.values())
