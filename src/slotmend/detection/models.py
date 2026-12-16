@@ -17,7 +17,7 @@ class ChatTurn:
 
 @dataclass(slots=True)
 class ExtractedDate:
-    kind: str  # "explicit" | "relative_days" | "weekday"
+    kind: str  # "explicit" | "relative_days" | "event_offset_days" | "relative_month_day" | "weekday"
     year: int | None = None
     month: int | None = None
     day: int | None = None
@@ -25,6 +25,7 @@ class ExtractedDate:
     stated_weekday: int | None = None  # Explicit weekday co-stated alongside DD/MM (for mismatch check)
     stated_weekday_phrase: str = ""
     offset_days: int | None = None
+    month_offset: int | None = None
     next_week: bool = False
     weeks_ahead: int = 0
     raw_phrase: str = ""

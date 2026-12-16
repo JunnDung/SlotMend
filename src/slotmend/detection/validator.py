@@ -87,6 +87,15 @@ def _resolve_date(
     if extracted.kind == "event_offset_days" and extracted.offset_days is not None:
         return current_event_date + timedelta(days=extracted.offset_days)
 
+    if extracted.kind == "relative_month_day" and extracted.day is not None and extracted.month_offset is not None:
+        total_month = (ref_date.month - 1) + extracted.month_offset
+        target_year = ref_date.year + (total_month // 12)
+        target_month = (total_month % 12) + 1
+        try:
+            return date(target_year, target_month, extracted.day)
+        except ValueError as exc:
+            raise _InvalidCalendarDateError(extracted.raw_phrase) from exc
+
     if extracted.kind == "relative_days" and extracted.offset_days is not None:
         if extracted.offset_days == 7 and "tuần sau" in extracted.raw_phrase.lower():
             return current_event_date + timedelta(days=7)
