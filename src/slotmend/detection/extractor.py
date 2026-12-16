@@ -63,8 +63,8 @@ VAGUE_TIME_OR_DATE_RE = re.compile(
     r"sau\s*giờ\s*làm|sau\s*gio\s*lam|(?:lúc\s*|luc\s*)?(?:giờ\s*|gio\s*)?tan\s*(?:làm|lam|tầm|tam)|"
     r"chiều\s*muộn|chieu\s*muon|cuối\s*ngày|cuoi\s*ngay|"
     r"xế\s*chiều|xe\s*chieu|tầm\s*(?:sáng|trưa|chiều|tối)|tam\s*(?:sang|trua|chieu|toi)|"
-    r"(?:đầu|dau)\s*giờ\s*(?:sáng|sang|chiều|chieu)|"
-    r"(?:cuối|cuoi)\s*giờ\s*(?:sáng|sang|chiều|chieu)|"
+    r"(?:đầu|dau)\s*(?:giờ|gio)\s*(?:sáng|sang|chiều|chieu)|"
+    r"(?:cuối|cuoi)\s*(?:giờ|gio)\s*(?:sáng|sang|chiều|chieu)|"
     r"sáng\s*sớm|sang\s*som|"
     r"(?:dời|đổi|chuyển|doi|chuyen)\s*(?:sang|qua)\s*(?:tuần\s*(?:sau|tới)\s*nữa|tuan\s*(?:sau|toi)\s*nua|(?:\d|hai|ba)\s*(?:tuần|tuan)\s*(?:nữa|nua)|tuần\s*sau|tuan\s*sau|tuần\s*tới|tuan\s*toi)(?=\s*(?:nhé|nha|đi|[,.;!?]|$)))\b",
     re.IGNORECASE,
@@ -749,7 +749,7 @@ def _parse_date_in_segment(text: str) -> ExtractedDate | None:
 
     weeks_ahead = 0
     m_multi_wk = re.search(
-        r"\b(?:tuần\s*(?:sau|tới)\s*nữa|tuan\s*(?:sau|toi)\s*nua|tuần\s*kia|tuan\s*kia|"
+        r"\b(?:tu[aầ]n\s*(?:sau|t[oớ]i)\s*n[uữ]a|tu[aầ]n\s*kia|"
         r"(?<!thứ\s)(?<!thu\s)([2-8]|hai|ba|bốn|bon)\s*(?:tuần|tuan)\s*(?:nữa|nua))\b",
         low,
     )
@@ -804,11 +804,11 @@ def _clean_location(raw_loc: str) -> str:
         r"(?:\d|hai|ba|bốn)\s*(?:tuần|tuan)\s*(?:nữa|nua)|"
         r"đầu\s*tuần\s*(?:sau|tới)|cuối\s*tuần(?:\s*này|\s*sau)?|"
         r"(?:đầu|giữa|cuối|dau|giua|cuoi)\s*(?:tháng|thang)(?:\s*này|\s*nay|\s*sau|\s*tới|\s*toi)?|"
-        r"sau\s*giờ\s*làm(?:\s+thứ\s*\w+)?|(?:lúc\s*|luc\s*)?(?:giờ\s*|gio\s*)?tan\s*(?:làm|lam|tầm|tam)(?:\s+thứ\s*\w+)?|"
-        r"chiều\s*muộn(?:\s+thứ\s*\w+)?|sáng\s*sớm(?:\s+thứ\s*\w+)?|cuối\s*ngày(?:\s+thứ\s*\w+)?|"
-        r"xế\s*chiều(?:\s+thứ\s*\w+)?|xe\s*chieu(?:\s+thu\s*\w+)?|"
-        r"tầm\s*(?:sáng|trưa|chiều|tối)(?:\s+thứ\s*\w+)?|tam\s*(?:sang|trua|chieu|toi)(?:\s+thu\s*\w+)?|"
-        r"(?:đầu|cuối|dau|cuoi)\s*giờ\s*(?:sáng|sang|chiều|chieu)(?:\s+thứ\s*\w+)?|"
+        r"sau\s*(?:giờ|gio)\s*(?:làm|lam)(?:\s+(?:thứ|thu)\s*\w+)?|(?:lúc\s*|luc\s*)?(?:giờ\s*|gio\s*)?tan\s*(?:làm|lam|tầm|tam)(?:\s+(?:thứ|thu)\s*\w+)?|"
+        r"chiều\s*muộn(?:\s+(?:thứ|thu)\s*\w+)?|sáng\s*sớm(?:\s+(?:thứ|thu)\s*\w+)?|cuối\s*ngày(?:\s+(?:thứ|thu)\s*\w+)?|"
+        r"xế\s*chiều(?:\s+(?:thứ|thu)\s*\w+)?|xe\s*chieu(?:\s+(?:thứ|thu)\s*\w+)?|"
+        r"tầm\s*(?:sáng|trưa|chiều|tối)(?:\s+(?:thứ|thu)\s*\w+)?|tam\s*(?:sang|trua|chieu|toi)(?:\s+(?:thứ|thu)\s*\w+)?|"
+        r"(?:đầu|cuối|dau|cuoi)\s*(?:giờ|gio)\s*(?:sáng|sang|chiều|chieu)(?:\s+(?:thứ|thu)\s*\w+)?|"
         r"giữa\s*trưa(?:\s+thứ\s*\w+)?|đúng\s*(?:trưa|ngọ)(?:\s+thứ\s*\w+)?|"
         r"(?:\d{1,2}|một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười)\s*ngày\s*nữa|"
         r"(?:quán|chỗ|phòng|địa\s*điểm|nơi)\s*cũ|"
@@ -1833,7 +1833,7 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
                         r"giờ\s*làm|gio\s*lam|tan\s*(?:làm|lam|tầm|tam)|cuối\s*ngày|cuoi\s*ngay|"
                         r"chiều\s*muộn|chieu\s*muon|sáng\s*sớm|sang\s*som|"
                         r"xế\s*chiều|xe\s*chieu|tầm\s*(?:sáng|trưa|chiều|tối)|tam\s*(?:sang|trua|chieu|toi)|"
-                        r"(?:đầu|cuối|dau|cuoi)\s*giờ\s*(?:sáng|sang|chiều|chieu)",
+                        r"(?:đầu|cuối|dau|cuoi)\s*(?:giờ|gio)\s*(?:sáng|sang|chiều|chieu)",
                         phrase,
                         re.IGNORECASE,
                     )
