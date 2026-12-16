@@ -353,6 +353,10 @@ def _format_http_error(provider_label: str, status_code: int, retry_after: str |
         secs = _sanitize_retry_after(retry_after)
         hint = f" — vui lòng thử lại sau {secs} giây" if secs else ""
         return f"{provider_label}: Vượt giới hạn tốc độ yêu cầu (HTTP 429){hint}."
+    if status_code == 503:
+        secs = _sanitize_retry_after(retry_after)
+        hint = f" (thử lại sau {secs} giây)" if secs else ""
+        return f"{provider_label}: Máy chủ tạm thời không khả dụng (HTTP 503){hint}. Dữ liệu cục bộ vẫn nguyên vẹn."
     return f"{provider_label} trả về mã HTTP {status_code}."
 
 
