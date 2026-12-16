@@ -202,11 +202,11 @@ def test_google_calendar_adapter_read_first_preview_and_etag_guarded_push(
 
 
 def test_microsoft_graph_and_unified_three_provider_benchmark() -> None:
-    """Verify CalDAV, Google Calendar, and Microsoft Graph pass all 90/90 safety, selective reconcile, dry-run, accept_remote+undo, REMOTE_DELETED 404, write-confirm & double-rollback idempotency invariants."""
+    """Verify CalDAV, Google Calendar, and Microsoft Graph pass all 96/96 safety, CalDAV lossless selective patching, dry-run, accept_remote+undo, REMOTE_DELETED 404, write-confirm, token_file zero-leak & double-rollback idempotency invariants."""
     from benchmarks.run_integrations_benchmark import run_benchmark
 
     summary = run_benchmark()
-    assert summary["passed"] == summary["total"] == 90, summary
+    assert summary["passed"] == summary["total"] == 96, summary
 
 
 def test_microsoft_graph_malformed_and_html_edge_cases() -> None:
@@ -252,3 +252,47 @@ def test_microsoft_graph_malformed_and_html_edge_cases() -> None:
     assert item3.event.timezone == "UTC"
     assert item3.event.start_at.endswith("+00:00")
     assert item3.remote_etag == 'W/"etag-c1"'
+
+
+def test_patch_ics_vevent_preserves_extra_properties_and_unapproved_fields() -> None:
+    from slotmend.calendar_core.ics_codec import patch_ics_vevent
+    from slotmend.contracts import CalendarEvent, EventStatus
+
+    raw_ics = (
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//SlotMend//Test//EN\r\n"
+        "BEGIN:VEVENT\r\n"
+        "UID:lossless-1@slotmend.local\r\n"
+        "SUMMARY:Họp ban đầu\r\n"
+        "DTSTART;TZID=Asia/Ho_Chi_Minh:20261218T140000\r\n"
+        "DTEND;TZID=Asia/Ho_Chi_Minh:20261218T150000\r\n"
+        "LOCATION:Phòng Cũ\r\n"
+        "DESCRIPTION:Nội dung riêng trên CalDAV\r\n"
+        "ORGANIZER;CN=Lead:mailto:lead@example.test\r\n"
+        "ATTENDEE;CN=Minh;PARTSTAT=ACCEPTED:mailto:minh@example.test\r\n"
+        "URL:https://meet.example.test/room-1\r\n"
+        "X-APPLE-TRAVEL-ADVISORY-BEHAVIOR:AUTOMATIC\r\n"
+        "END:VEVENT\r\nEND:VCALENDAR\r\n"
+    )
+    edited = CalendarEvent(
+        id="id-1",
+        uid="lossless-1@slotmend.local",
+        summary="Tiêu đề nháp không duyệt",
+        start_at="2026-12-18T16:00:00+07:00",
+        end_at="2026-12-18T17:00:00+07:00",
+        timezone="Asia/Ho_Chi_Minh",
+        location="Phòng 505 Đã Duyệt",
+        notes="Ghi chú nháp không duyệt",
+        status=EventStatus.CONFIRMED,
+        sequence=2,
+    )
+    patched = patch_ics_vevent(raw_ics, edited, approved_fields=["location"])
+    assert "Phòng 505 Đã Duyệt" in patched
+    assert "Họp ban đầu" in patched
+    assert "Tiêu đề nháp không duyệt" not in patched
+    assert "Nội dung riêng trên CalDAV" in patched
+    assert "Ghi chú nháp không duyệt" not in patched
+    assert "ORGANIZER" in patched and "lead@example.test" in patched
+    assert "ATTENDEE" in patched and "minh@example.test" in patched
+    assert "https://meet.example.test/room-1" in patched
+    assert "X-APPLE-TRAVEL-ADVISORY-BEHAVIOR:AUTOMATIC" in patched
+    assert "SEQUENCE:2" in patched

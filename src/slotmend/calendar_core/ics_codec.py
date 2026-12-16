@@ -552,3 +552,90 @@ def export_ics_copy(events: list[CalendarEvent]) -> ExportResult:
         event_count=len(events),
         warning=EXPORT_WARNING,
     )
+
+
+def patch_ics_vevent(
+    raw_ics: bytes | str,
+    event: CalendarEvent,
+    approved_fields: list[str] | None = None,
+) -> str:
+    """Losslessly patch a single VEVENT inside an existing VCALENDAR payload.
+
+    Preserves unknown/extra RFC 5545 properties (ORGANIZER, ATTENDEE, CATEGORIES, URL,
+    X-* extensions, VTIMEZONE) and any fields NOT listed in `approved_fields`.
+    Falls back cleanly to `export_ics_copy([event]).ics_content` if `raw_ics` cannot be parsed.
+    """
+    raw_bytes = raw_ics.encode("utf-8") if isinstance(raw_ics, str) else raw_ics
+    if not raw_bytes or b"BEGIN:VEVENT" not in raw_bytes:
+        return export_ics_copy([event]).ics_content
+
+    try:
+        cal = Calendar.from_ical(_preprocess_ics_bytes(raw_bytes))
+    except Exception:
+        return export_ics_copy([event]).ics_content
+
+    target_uid = event.parent_uid or event.uid
+    vevents = [c for c in cal.subcomponents if c.name == "VEVENT"]
+    if not vevents:
+        return export_ics_copy([event]).ics_content
+
+    target = next((c for c in vevents if str(c.get("uid", "")).strip() == target_uid), None)
+    if target is None:
+        if len(vevents) == 1:
+            target = vevents[0]
+        else:
+            return export_ics_copy([event]).ics_content
+
+    allowed = set(approved_fields) if approved_fields is not None else None
+
+    def _allow(field: str) -> bool:
+        return allowed is None or field in allowed
+
+    def _replace_prop(prop: str, value: object | None) -> None:
+        if prop in target:
+            target.pop(prop, None)
+        if value is not None and value != "":
+            target.add(prop, value)
+
+    if _allow("summary"):
+        _replace_prop("summary", event.summary)
+    if _allow("start_at"):
+        _replace_prop("dtstart", datetime.fromisoformat(event.start_at))
+    if _allow("end_at"):
+        _replace_prop("dtend", datetime.fromisoformat(event.end_at))
+    if _allow("location"):
+        _replace_prop("location", event.location or None)
+    if _allow("notes"):
+        _replace_prop("description", event.notes or None)
+    if _allow("status"):
+        _replace_prop("status", event.status.value)
+
+    existing_seq = 0
+    if "sequence" in target:
+        try:
+            existing_seq = int(target.get("sequence"))
+        except (TypeError, ValueError):
+            existing_seq = 0
+    _replace_prop("sequence", max(existing_seq, event.sequence))
+
+    if _allow("relative_reminder_minutes"):
+        target.subcomponents = [c for c in target.subcomponents if c.name != "VALARM"]
+        for rel_mins in event.all_relative_reminders():
+            alarm = Alarm()
+            alarm.add("action", "DISPLAY")
+            alarm.add("description", f"Nhắc trước {rel_mins} phút")
+            alarm.add("trigger", timedelta(minutes=-rel_mins))
+            target.add_component(alarm)
+        for fixed in event.fixed_reminders:
+            alarm = Alarm()
+            alarm.add("action", fixed.action)
+            if fixed.description:
+                alarm.add("description", fixed.description)
+            try:
+                parsed_trigger = vDDDTypes.from_ical(fixed.trigger)
+                alarm.add("trigger", parsed_trigger)
+            except Exception:
+                alarm.add("trigger", fixed.trigger, encode=False)
+            target.add_component(alarm)
+
+    return str(cal.to_ical().decode("utf-8"))
