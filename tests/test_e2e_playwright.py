@@ -1096,3 +1096,47 @@ def test_e2e_multipage_google_pull_and_401_expired_token_guard(
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+@pytest.mark.e2e
+def test_e2e_weekday_date_mismatch_guard_and_strict_csp_headers(
+    page: Page, live_url: str
+) -> None:
+    """Real browser E2E #19: Strict CSP/security headers with 0 console/page errors + weekday-vs-date mismatch guard blocks wrong-day save until corrected."""
+    page_errors: list[str] = []
+    console_errors: list[str] = []
+    page.on("pageerror", lambda err: page_errors.append(str(err)))
+    page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+
+    resp = page.goto(live_url, wait_until="networkidle")
+    assert resp is not None
+    hdrs = {k.lower(): v for k, v in resp.headers.items()}
+    assert "default-src 'self'" in hdrs.get("content-security-policy", "")
+    assert hdrs.get("x-frame-options", "").upper() == "DENY"
+    assert hdrs.get("x-content-type-options", "").lower() == "nosniff"
+    assert hdrs.get("referrer-policy", "").lower() == "no-referrer"
+
+    page.locator("#btn-load-demo").click()
+    page.locator("#event-list .event-item").first.wait_for(state="visible")
+
+    # 1. Contradictory weekday + date ("thứ Sáu ngày 19/12" — Dec 19, 2026 is Saturday!) MUST ask & hide Apply!
+    page.locator("#chat-textarea").fill("Minh: Ăn tối nhóm sản phẩm chốt dời sang thứ Sáu ngày 19/12 lúc 19h30 nhé.")
+    page.locator("#ref-date-input").fill("2026-12-15")
+    page.locator("#btn-analyze").click()
+    page.locator("#proposal-clarification").wait_for(state="visible")
+    clar_text = page.locator("#proposal-clarification").text_content() or ""
+    assert "Thứ Bảy" in clar_text and "Thứ Sáu" in clar_text
+    assert page.locator("#proposal-actions").is_hidden()
+
+    # 2. Correct to matching date ("thứ Sáu ngày 18/12") -> proposes update cleanly and saves!
+    page.locator("#chat-textarea").fill("Minh: Ăn tối nhóm sản phẩm chốt dời sang thứ Sáu ngày 18/12 lúc 19h30 nhé.")
+    page.locator("#btn-analyze").click()
+    page.wait_for_function(
+        "() => document.getElementById('field-changes-list').textContent.includes('19:30')"
+    )
+    page.locator("#btn-apply").click()
+    page.wait_for_function(
+        "() => document.getElementById('event-list').textContent.includes('19:30')"
+    )
+    assert page_errors == []
+    assert console_errors == []

@@ -1026,6 +1026,53 @@ def _audit_page(page: Page, base_url: str) -> list[A11yCheck]:
         )
     )
 
+    # Check 37: Weekday-vs-date mismatch clarification alert (role=alert) meets WCAG AA contrast in Light & Dark Mode
+    page.locator("#chat-textarea").fill("Minh: Ăn tối nhóm sản phẩm chốt dời sang thứ Sáu ngày 19/12 lúc 19h nhé.")
+    page.locator("#ref-date-input").fill("2026-12-15")
+    page.locator("#btn-analyze").click()
+    page.locator("#proposal-clarification").wait_for(state="visible")
+    clar_info = page.evaluate(
+        """() => {
+            const el = document.getElementById('proposal-clarification');
+            const actions = document.getElementById('proposal-actions');
+            return {
+                role: el ? el.getAttribute('role') : '',
+                text: el ? (el.textContent || '') : '',
+                applyHidden: actions ? actions.classList.contains('hidden') : false,
+            };
+        }"""
+    )
+    c_clar_light = page.evaluate(CONTRAST_JS)
+    page.keyboard.press("Alt+d")
+    c_clar_dark = page.evaluate(CONTRAST_JS)
+    checks.append(
+        A11yCheck(
+            "a11y_37_weekday_date_mismatch_alert_contrast_light_and_dark",
+            clar_info["role"] == "alert"
+            and "Thứ Bảy" in clar_info["text"]
+            and "Thứ Sáu" in clar_info["text"]
+            and clar_info["applyHidden"] is True
+            and len(c_clar_light["issues"]) == 0
+            and len(c_clar_dark["issues"]) == 0,
+            f"role={clar_info['role']} applyHidden={clar_info['applyHidden']} light={len(c_clar_light['issues'])} dark={len(c_clar_dark['issues'])}",
+        )
+    )
+
+    # Check 38: Live HTTP response carries strict local-only CSP, X-Frame-Options: DENY & X-Content-Type-Options: nosniff
+    resp_hdrs = httpx.get(f"{base_url}/", timeout=5.0, trust_env=False).headers
+    csp_val = resp_hdrs.get("content-security-policy", "")
+    checks.append(
+        A11yCheck(
+            "a11y_38_strict_local_csp_and_security_headers",
+            "default-src 'self'" in csp_val
+            and "script-src 'self'" in csp_val
+            and "connect-src 'self'" in csp_val
+            and resp_hdrs.get("x-frame-options", "").upper() == "DENY"
+            and resp_hdrs.get("x-content-type-options", "").lower() == "nosniff",
+            f"xfo={resp_hdrs.get('x-frame-options')} xcto={resp_hdrs.get('x-content-type-options')}",
+        )
+    )
+
     return checks
 
 

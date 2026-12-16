@@ -887,13 +887,59 @@ python -m benchmarks.run_benchmark --split eval --include-ollama
 | Phân trang lịch lớn & quét trôi dạt 3 chiều trang 2 (`0` ghi) | Chỉ đọc trang 1 | **Đọc đủ nhiều trang (`MAX_REMOTE_PAGES=20`) + chống vòng lặp + chặn SSRF khác nguồn gốc (`HTTP 400`)** |
 | Xử lý `HTTP 429 Retry-After`, `401/403` & JSON/XML hỏng | Thông báo chung | **Thông báo tiếng Việt có thời gian chờ / quyền hạn, bảo toàn lịch SQLite, `0` audit giả, `0` lộ secret** |
 
-## 75. Cải tiến hậu-1.0 #75 (Chốt Đợt 18) — Fuzz `2,500/2,500`, WCAG `36/36`, Chrome E2E `18/18` & Đóng gói `slotmend.exe` (`26/26` smoke, `20.04 MB`, `1.18s`) + `SHA256SUMS.txt`
+## 75. Cải tiến hậu-1.0 #75 (`fe570a5`, Chốt Đợt 18) — Fuzz `2,500/2,500`, WCAG `36/36`, Chrome E2E `18/18` & Đóng gói `slotmend.exe` (`26/26` smoke, `20.04 MB`, `1.18s`) + `SHA256SUMS.txt`
 
 - **Lệnh tái hiện:** `python -m benchmarks.run_property_fuzz`, `pytest tests/test_a11y_audit.py tests/test_e2e_playwright.py`, `.\scripts\prepare-release.ps1 -RebuildWindowsPortable`, và `python -m benchmarks.run_packaging_smoke`.
 - **Kết quả đo cuối Đợt 18:**
   - **Property-based & Fuzz (`seed=20261216`):** **`2,250/2,250 → 2,500/2,500 PASS (0 lỗi trong 2.58s)`** (thêm `250/250` ca phương ngữ/hẻm/hủy giả/mơ hồ `regional_social_v13_250`).
   - **Trình duyệt thật Chrome:** WCAG 2.1 AA **`34/34 → 36/36 PASS`** (kiểm thẻ tách nhiều lịch + chip giờ trống + toast `role="status"` `aria-live="polite"` trong cả Dark & Light Mode, `0` lỗi tương phản, `0px` tràn ngang `360px`); Playwright E2E **`17/17 → 18/18 PASS`** (ca #18 kéo lịch Google mock 2 trang qua `nextPageToken` → sửa sự kiện trang 2 → chặn `HTTP 401` token hết hạn với `0` audit giả).
-  - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.04 MB`** (`43.06 MB` giải nén, `668` tệp), khởi động lạnh trung vị **`~1.18s`**, **`26/26` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm `v13` phương ngữ + hẻm & kéo phân trang Google + chặn `HTTP 429`), xác minh `SHA256SUMS.txt` 100% (`privacy_scan_clean: true`).
+  - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.04 MB`** (`43.06 MB` giải nén, `668` tệp), khởi động lạnh trung vị **`1,182.5 ms`** (`1,156.2 ms` min), **`26/26` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm `v13` phương ngữ + hẻm & kéo phân trang Google + chặn `HTTP 429`), xác minh `SHA256SUMS.txt` 100% (`privacy_scan_clean: true`).
+
+## 76. Cải tiến hậu-1.0 #76 (`63aa6fa`) — Bộ đo lịch hẹn dịch vụ/y tế/bay/lớp học `v14_service_booking` (24 ca), Dịch giờ ghép & Khóa mâu thuẫn thứ-ngày `WEEKDAY_DATE_MISMATCH` + Đối đầu `qwen3:1.7b`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_benchmark --dataset benchmarks/dataset_v14_service_booking.json --split all --include-ollama` và `pytest tests/test_v14_service_booking.py`.
+- **Kết quả đo trước → sau (24 hội thoại đặt lịch/dịch vụ: `delay 1 tiếng 15 phút`, `trễ 1h20p`, `kéo dài thêm 1 tiếng 15 phút`, `nhắc trước 1 ngày`, `rời nhà trước 1 tiếng 15 phút`, `từ thứ Năm sang 19/12`, và phát hiện mâu thuẫn `thứ Sáu ngày 19/12` / `Chủ Nhật ngày 18/12` / `thứ Hai ngày 20/12`):**
+
+| Phương án | Chọn sai cuộc hẹn | Đổi sai trường | Hỏi đúng lúc | Giải quyết đủ thông tin | Accuracy / Macro-F1 | Độ trễ TB |
+|---|---:|---:|---:|---:|---:|---:|
+| `rules_engine` Trước (`fe570a5`) | 0/24 | 8/22 | 1/4 | 15/20 | `0.792 / 0.691` | `1.04 ms` |
+| `last_message_baseline` | 1/24 | 1/19 | 4/4 | 19/20 | `0.958 / 0.722` | `1.41 ms` |
+| `ollama_local` (`qwen3:1.7b`, `127.0.0.1:11434`) | 0/24 | 18/23 | 0/4 | 6/20 | `0.708 / 0.553` | `1,337.34 ms` |
+| **`rules_engine` Sau #76 (`63aa6fa`, Mặc định)** | **`0/24`** | **`0/19`** | **`4/4 (100%)`** | **`20/20 (100%)`** | **`1.000 / 1.000`** | **`0.78 ms`** |
+
+- **Quyết định:** `rules_engine` thắng áp đảo (`20/20` & `timely_ask=4/4` vs `6/20` & `0/4`, nhanh hơn **`1,715×`**; tổng 222 hội thoại khó đối đầu trên 9 tập: `rules_engine` `174/174` vs `qwen3:1.7b` `43/174`) → tiếp tục giữ `rules_engine` làm mặc định. Tổng **14 bộ NLP (`dev`..`v14`): `358/358 (100%, 0 hồi quy)`**.
+
+## 77. Cải tiến hậu-1.0 #77 (`ddcca03`) — Gia cố Bảo mật Localhost (CSP, Chống CSRF `Origin`/`Sec-Fetch-Site`, Chống DNS Rebinding `Host`) & Kiểm toán Bảo mật/Riêng tư `20/20`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_security_privacy_audit` và `pytest tests/test_security_privacy_audit.py`.
+- **Kết quả đo trước → sau:**
+
+| Chỉ số | Trước (`63aa6fa`) | Sau (`ddcca03`) |
+|---|---:|---:|
+| Kiểm toán Bảo mật & Riêng tư cục bộ | `6/20` (`DELETE /api/calendar/wipe` từ `Origin` lạ không bị chặn!) | **`20/20 (100%)`** |
+| Tiêu đề bảo mật HTTP (`CSP`, `X-Frame-Options`, `nosniff`, `no-referrer`, `no-store`) | Chưa đặt | **Đầy đủ trên 100% phản hồi HTML & `/api/*`, `0` lỗi console/CSP trên Chrome thật** |
+| Chặn `Origin` lạ / `null` / `Sec-Fetch-Site: cross-site` / `Host` DNS-rebinding | Không chặn | **Trả `HTTP 403`, bảo toàn 100% lịch cục bộ, `0` rò rỉ PII/secret vào log** |
+
+## 78. Cải tiến hậu-1.0 #78 (`d8e07f2`) — OCR cục bộ mở rộng 60 ảnh chụp cực khó (`54/54 → 60/60`: dịch giờ ghép, nền tối mờ `0.7px`, mâu thuẫn thứ-ngày từ ảnh, nhắc `1 ngày` & ảnh đơn 3 cuộc hẹn `MULTI_EVENT_3`)
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_ocr_benchmark` và `pytest tests/test_local_ocr.py`.
+- **Kết quả đo trước → sau (100% offline trên Windows WinRT OCR):**
+
+| Chỉ số | Trước (`ddcca03`) | Sau (`d8e07f2`) |
+|---|---:|---:|
+| Khớp đề xuất đầu cuối (60 ảnh) | `59/60` (`98.3%`) | **`60/60 (100%)`** |
+| Tập 52 ảnh khó | `51/52` (`98.1%`) | **`52/52 (100%)`** |
+| CER trung bình toàn tập / tập khó | `0.1487` / `0.1500` | **`0.1455` / `0.1464` (`751.3 ms`/ảnh — kỷ lục thấp nhất)** |
+| CER nền tối mờ `0.7px` (`ocr_56`) | `0.2759` | **`0.0862` (giảm `3.2×`)** |
+
+## 79. Cải tiến hậu-1.0 #79 (Chốt Đợt 19) — Ma trận 3 nhà cung cấp mock `72/72`, Hiệu năng API, WCAG `38/38`, Chrome E2E `19/19` & `slotmend.exe` (`28/28` smoke, `20.04 MB`) + `SHA256SUMS.txt`
+
+- **Lệnh tái hiện:** `python -m benchmarks.run_integrations_benchmark`, `python -m benchmarks.run_perf`, `pytest tests/test_a11y_audit.py tests/test_e2e_playwright.py`, `.\scripts\prepare-release.ps1 -RebuildWindowsPortable`, và `python -m benchmarks.run_packaging_smoke`.
+- **Kết quả đo cuối Đợt 19:**
+  - **Ma trận an toàn 3 nhà cung cấp mock cục bộ (`CalDAV` + `Google` + `Outlook`, `0` tài khoản thật):** **`66/66 → 72/72 (100%, 3,193.5 ms)`** — chứng minh đẩy chọn lọc từng trường bảo toàn tuyệt đối trường chưa duyệt trên cả 3 giao thức, chặn CSRF `HTTP 403` trên cả 4 route ghi lịch ngoài (`0` ghi HTTP), `CalDAV 429 Retry-After: 60` và `Google pull 401` trả `502` sạch bảo toàn lịch cục bộ.
+  - **Hiệu năng API với middleware bảo mật (`run_perf.py`):** `list_events` **`3.52 ms`**, `analyze` **`6.01 ms`**, `apply+undo` **`8.28 ms`**, `export` **`4.68 ms`** p50 (chi phí bảo mật `< 0.5 ms`).
+  - **Trình duyệt thật Chrome:** WCAG 2.1 AA **`36/36 → 38/38 PASS`** (kiểm cảnh báo mâu thuẫn thứ-ngày `role="alert"` trên cả Light & Dark Mode + xác minh tiêu đề CSP/XFO/nosniff); Playwright E2E **`18/18 → 19/19 PASS`** (`0` lỗi JS/CSP console).
+  - **Đóng gói Windows portable `v1.1.0` (`slotmend-windows-portable.zip`):** **`20.04 MB`**, **`28/28` smoke test PASS** trực tiếp trên `slotmend.exe` (thêm `v14` dịch giờ ghép + mâu thuẫn thứ-ngày & xác minh CSP/CSRF `403`), xác minh `SHA256SUMS.txt` 100% (`privacy_scan_clean: true`).
 
 
 

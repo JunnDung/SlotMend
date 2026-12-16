@@ -189,6 +189,7 @@ class _GoogleState:
         self.page_size = 0
         self.force_loop_token = False
         self.force_next_get_malformed = False
+        self.force_next_get_status = 0
 
 
 def _start_mock_google(state: _GoogleState) -> tuple[HTTPServer, str]:
@@ -198,6 +199,13 @@ def _start_mock_google(state: _GoogleState) -> tuple[HTTPServer, str]:
 
         def do_GET(self) -> None:  # noqa: N802
             state.get_count += 1
+            if state.force_next_get_status:
+                code = state.force_next_get_status
+                state.force_next_get_status = 0
+                self.send_response(code)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             if state.force_next_get_malformed:
                 state.force_next_get_malformed = False
                 bad = b'{"items": [{"id": "truncated"'
@@ -2354,6 +2362,119 @@ def run_benchmark() -> dict[str, Any]:
                                                                     ("auth_401_403_rejection_and_zero_secret_leak", m10_6),
                                                                     ("malformed_json_xml_safe_502_preserves_calendar", m10_7),
                                                                     ("multipage_queue_3way_drift_audit_page2_zero_writes", m10_8),
+                                                                ]:
+                                                                    results.append(_run_check(n, f))
+
+                                                                # ------------------------------------------------------
+                                                                # 11. Selective-Field Preservation, CSRF Sync Guards & 429/401 Pull (6 cases -> 72/72)
+                                                                # ------------------------------------------------------
+                                                                def m11_1() -> str:
+                                                                    # CalDAV selective approved_fields=['location'] preserves untouched remote notes
+                                                                    evs = {e["uid"]: e["id"] for e in c10.get("/api/events").json()}
+                                                                    cd_id = evs["cd-evt-1@slotmend.local"]
+                                                                    c10.patch(f"/api/events/{cd_id}", json={"location": "Quán Chọn Lọc CD", "notes": "Ghi chú riêng tư không đẩy"})
+                                                                    res = c10.post(
+                                                                        "/api/integrations/push",
+                                                                        json={
+                                                                            "event_id": cd_id,
+                                                                            "allow_write": True,
+                                                                            "confirm_push": True,
+                                                                            "approved_fields": ["location"],
+                                                                        },
+                                                                    ).json()
+                                                                    assert res["status"] == "APPLIED"
+                                                                    assert "Quán Chọn Lọc CD" in cd10_state.ics
+                                                                    assert "Ghi chú riêng tư không đẩy" not in cd10_state.ics
+                                                                    return "caldav_selective_field_preserves_notes=ok"
+
+                                                                def m11_2() -> str:
+                                                                    # Google selective approved_fields=['location'] preserves untouched remote description
+                                                                    evs = {e["uid"]: e["id"] for e in c10.get("/api/events").json()}
+                                                                    g_id = evs["g-evt-1@slotmend.local"]
+                                                                    c10.patch(f"/api/events/{g_id}", json={"location": "Quán Chọn Lọc G", "notes": "Ghi chú nội bộ Google"})
+                                                                    res = c10.post(
+                                                                        "/api/integrations/push",
+                                                                        json={
+                                                                            "event_id": g_id,
+                                                                            "allow_write": True,
+                                                                            "confirm_push": True,
+                                                                            "approved_fields": ["location"],
+                                                                            "bearer_token": "ya29.M11_SEL_G",
+                                                                        },
+                                                                    ).json()
+                                                                    assert res["status"] == "APPLIED"
+                                                                    assert g10_state.events["g-1"]["location"] == "Quán Chọn Lọc G"
+                                                                    assert g10_state.events["g-1"]["description"] == "Ghi chú gốc"
+                                                                    return "google_selective_field_preserves_description=ok"
+
+                                                                def m11_3() -> str:
+                                                                    # Outlook selective approved_fields=['location'] preserves untouched remote body
+                                                                    evs = {e["uid"]: e["id"] for e in c10.get("/api/events").json()}
+                                                                    ms_id = evs["ms-tokyo-01@slotmend.local"]
+                                                                    c10.patch(f"/api/events/{ms_id}", json={"location": "Teams Room Z", "notes": "Ghi chú riêng tư MS"})
+                                                                    res = c10.post(
+                                                                        "/api/integrations/push",
+                                                                        json={
+                                                                            "event_id": ms_id,
+                                                                            "allow_write": True,
+                                                                            "confirm_push": True,
+                                                                            "approved_fields": ["location"],
+                                                                            "bearer_token": "eyJ.M11_SEL_MS",
+                                                                        },
+                                                                    ).json()
+                                                                    assert res["status"] == "APPLIED"
+                                                                    assert ms10_state.events["ms-tokyo-1"]["location"]["displayName"] == "Teams Room Z"
+                                                                    assert ms10_state.events["ms-tokyo-1"]["body"]["content"] == "Agenda Q1"
+                                                                    return "outlook_selective_field_preserves_body=ok"
+
+                                                                def m11_4() -> str:
+                                                                    # Evil cross-origin Origin header blocked with 403 across all remote write endpoints (0 HTTP writes!)
+                                                                    puts_b, gp_b, msp_b = cd10_state.put_count, g10_state.patch_count, ms10_state.patch_count
+                                                                    evil = {"Origin": "https://evil-sync.example.com"}
+                                                                    r1 = c10.post("/api/integrations/push", headers=evil, json={"event_id": "x", "allow_write": True, "confirm_push": True})
+                                                                    r2 = c10.post("/api/integrations/queue/push", headers=evil, json={"items": [], "allow_write": True, "confirm_push": True})
+                                                                    r3 = c10.post("/api/integrations/push/rollback", headers=evil, json={"push_id": "x", "allow_write": True, "confirm_rollback": True})
+                                                                    r4 = c10.post("/api/integrations/queue/rollback", headers=evil, json={"batch_id": "x", "allow_write": True, "confirm_rollback": True})
+                                                                    assert {r1.status_code, r2.status_code, r3.status_code, r4.status_code} == {403}
+                                                                    assert (cd10_state.put_count, g10_state.patch_count, ms10_state.patch_count) == (puts_b, gp_b, msp_b)
+                                                                    return "csrf_403_blocks_all_4_sync_write_routes=0_writes"
+
+                                                                def m11_5() -> str:
+                                                                    # CalDAV HTTP 429 with Retry-After: 60 returns clean REJECTED & 0 false audit
+                                                                    evs = {e["uid"]: e["id"] for e in c10.get("/api/events").json()}
+                                                                    cd_id = evs["cd-evt-1@slotmend.local"]
+                                                                    aud_b = len(c10.get("/api/integrations/push/audit?provider=caldav").json())
+                                                                    c10.patch(f"/api/events/{cd_id}", json={"location": "Quán 429 CD"})
+                                                                    cd10_state.force_next_put_status = 429
+                                                                    cd10_state.force_next_put_retry_after = "60"
+                                                                    res = c10.post(
+                                                                        "/api/integrations/push",
+                                                                        json={"event_id": cd_id, "allow_write": True, "confirm_push": True},
+                                                                    ).json()
+                                                                    assert res["status"] == "REJECTED" and "429" in res["message"] and "60" in res["message"]
+                                                                    assert len(c10.get("/api/integrations/push/audit?provider=caldav").json()) == aud_b
+                                                                    return "caldav_429_retry_after_60_safe_reject=ok"
+
+                                                                def m11_6() -> str:
+                                                                    # Google pull HTTP 401 returns clean 502 with 401 guidance & preserves existing local calendar
+                                                                    cnt_b = len(c10.get("/api/events").json())
+                                                                    g10_state.force_next_get_status = 401
+                                                                    r = c10.post(
+                                                                        "/api/integrations/pull",
+                                                                        json={"provider": "google_calendar", "endpoint_url": g10_url, "bearer_token": "ya29.EXPIRED_PULL_99"},
+                                                                    )
+                                                                    assert r.status_code == 502 and "401" in r.json()["detail"]
+                                                                    assert len(c10.get("/api/events").json()) == cnt_b
+                                                                    assert "EXPIRED_PULL_99" not in "\n".join(log_records)
+                                                                    return "google_pull_401_safe_502_preserves_local=ok"
+
+                                                                for n, f in [
+                                                                    ("caldav_selective_field_push_preserves_remote_notes", m11_1),
+                                                                    ("google_selective_field_push_preserves_remote_description", m11_2),
+                                                                    ("outlook_selective_field_push_preserves_remote_body", m11_3),
+                                                                    ("csrf_cross_origin_403_blocks_all_sync_write_endpoints", m11_4),
+                                                                    ("caldav_429_retry_after_safe_reject_0_audit", m11_5),
+                                                                    ("google_pull_401_expired_token_safe_502_preserves_local", m11_6),
                                                                 ]:
                                                                     results.append(_run_check(n, f))
                                                         finally:
