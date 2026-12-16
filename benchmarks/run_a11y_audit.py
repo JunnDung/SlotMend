@@ -832,6 +832,151 @@ def _audit_page(page: Page, base_url: str) -> list[A11yCheck]:
         )
     )
 
+    # Check 31: Dark Mode toggle button meets >=36px target, updates aria-pressed & persists across reload
+    toggle_before = page.evaluate(
+        """() => {
+            const b = document.getElementById('btn-theme-toggle');
+            return {
+                exists: Boolean(b),
+                h: b ? Math.round(b.getBoundingClientRect().height) : 0,
+                pressed: b ? b.getAttribute('aria-pressed') : '',
+                theme: document.documentElement.dataset.theme || '',
+            };
+        }"""
+    )
+    page.locator("#btn-theme-toggle").click()
+    page.reload(wait_until="networkidle")
+    toggle_after_reload = page.evaluate(
+        """() => {
+            const b = document.getElementById('btn-theme-toggle');
+            const bg = getComputedStyle(document.body).backgroundColor;
+            return {
+                pressed: b ? b.getAttribute('aria-pressed') : '',
+                text: b ? b.textContent.trim() : '',
+                theme: document.documentElement.dataset.theme || '',
+                stored: window.localStorage.getItem('slotmend_theme') || '',
+                bg,
+            };
+        }"""
+    )
+    checks.append(
+        A11yCheck(
+            "a11y_31_dark_mode_toggle_aria_target_and_persistence",
+            toggle_before["exists"] is True
+            and toggle_before["h"] >= 36
+            and toggle_before["pressed"] == "false"
+            and toggle_after_reload["pressed"] == "true"
+            and toggle_after_reload["theme"] == "dark"
+            and toggle_after_reload["stored"] == "dark"
+            and toggle_after_reload["bg"] == "rgb(15, 23, 42)",
+            f"before={toggle_before} after_reload={toggle_after_reload}",
+        )
+    )
+
+    # Check 32: Dark Mode WCAG 2.1 AA contrast across full workspace (active proposal, conflict, free slots, drawers & audit)
+    page.locator("#event-list .event-item").first.wait_for(state="visible")
+    page.locator("#chat-textarea").fill(
+        "Minh: Chốt dời Ăn tối nhóm sản phẩm sang 20h30 tối thứ Sáu, đổi sang Quán Bếp Xanh nhé."
+    )
+    page.locator("#ref-date-input").fill("2026-12-15")
+    page.locator("#btn-analyze").click()
+    page.locator("#proposal-conflicts").wait_for(state="visible")
+    for drawer_sel in ("#stats-details summary", "#reminders-details summary", "#backup-details summary", "#caldav-details summary"):
+        page.locator(drawer_sel).click()
+    page.locator("#btn-remote-audit-history").click()
+    page.locator("#remote-audit-panel").wait_for(state="visible")
+    c_dark_full = page.evaluate(CONTRAST_JS)
+    checks.append(
+        A11yCheck(
+            "a11y_32_dark_mode_wcag_aa_contrast_full_workspace",
+            c_dark_full["checked"] >= 40 and len(c_dark_full["issues"]) == 0,
+            f"checked={c_dark_full['checked']} low_contrast={len(c_dark_full['issues'])} sample={c_dark_full['issues'][:3]}",
+        )
+    )
+
+    # Check 33: Dark Mode WCAG AA contrast inside edit dialog, 3-way merge table, shortcuts dialog & 0px overflow at 360px/375px
+    dinner_dark = page.locator("#event-list .event-item", has_text="Ăn tối nhóm sản phẩm")
+    dinner_dark.locator(".btn-edit-ev").click()
+    page.locator("#edit-dialog").wait_for(state="visible")
+    c_dark_edit = page.evaluate(CONTRAST_JS)
+    page.locator("#edit-notes").fill("Ghi chú Dark Mode A11y")
+    page.locator("#btn-save-manual-edit").click()
+    page.locator("#edit-dialog").wait_for(state="hidden")
+
+    page.locator("#btn-apply").click()
+    page.locator("#merge-panel").wait_for(state="visible")
+    c_dark_merge = page.evaluate(CONTRAST_JS)
+
+    dark_overflows: dict[str, int] = {}
+    for w in (360, 375):
+        page.set_viewport_size({"width": w, "height": 800})
+        page.wait_for_timeout(80)
+        dark_overflows[str(w)] = int(
+            page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth")
+        )
+    page.set_viewport_size({"width": 1280, "height": 860})
+    page.locator("#btn-cancel-merge").click()
+    page.locator("#merge-panel").wait_for(state="hidden")
+
+    page.locator("#btn-shortcuts-help").click()
+    page.locator("#shortcuts-dialog").wait_for(state="visible")
+    c_dark_shortcuts = page.evaluate(CONTRAST_JS)
+    has_alt_d_doc = "Alt" in (page.locator("#shortcuts-dialog").text_content() or "") and "Tối / Sáng" in (
+        page.locator("#shortcuts-dialog").text_content() or ""
+    )
+    page.keyboard.press("Escape")
+    page.locator("#shortcuts-dialog").wait_for(state="hidden")
+
+    total_dark_issues = len(c_dark_edit["issues"]) + len(c_dark_merge["issues"]) + len(c_dark_shortcuts["issues"])
+    checks.append(
+        A11yCheck(
+            "a11y_33_dark_mode_dialogs_merge_contrast_and_360px",
+            total_dark_issues == 0
+            and has_alt_d_doc
+            and all(v <= 0 for v in dark_overflows.values()),
+            (
+                f"edit_issues={c_dark_edit['issues'][:2]} merge_issues={c_dark_merge['issues'][:2]} "
+                f"shortcuts_issues={c_dark_shortcuts['issues'][:2]} overflow_px={dark_overflows} alt_d_doc={has_alt_d_doc}"
+            ),
+        )
+    )
+
+    # Check 34: Keyboard shortcut Alt+D toggles Dark <-> Light Mode & preserves >=2px :focus-visible outline in Dark Mode
+    page.keyboard.press("Alt+d")
+    after_alt_d_light = page.evaluate(
+        "() => ({ theme: document.documentElement.dataset.theme, stored: localStorage.getItem('slotmend_theme'), pressed: document.getElementById('btn-theme-toggle')?.getAttribute('aria-pressed') })"
+    )
+    page.keyboard.press("Alt+d")
+    page.locator("#btn-theme-toggle").focus()
+    page.keyboard.press("Tab")
+    after_alt_d_dark = page.evaluate(
+        """() => {
+            const el = document.activeElement;
+            const s = el ? getComputedStyle(el) : null;
+            return {
+                theme: document.documentElement.dataset.theme,
+                stored: localStorage.getItem('slotmend_theme'),
+                pressed: document.getElementById('btn-theme-toggle')?.getAttribute('aria-pressed'),
+                outlineStyle: s ? s.outlineStyle : 'none',
+                outlineWidth: s ? parseFloat(s.outlineWidth) || 0 : 0,
+            };
+        }"""
+    )
+    checks.append(
+        A11yCheck(
+            "a11y_34_dark_mode_alt_d_shortcut_and_focus_visible",
+            after_alt_d_light["theme"] == "light"
+            and after_alt_d_light["stored"] == "light"
+            and after_alt_d_light["pressed"] == "false"
+            and after_alt_d_dark["theme"] == "dark"
+            and after_alt_d_dark["stored"] == "dark"
+            and after_alt_d_dark["pressed"] == "true"
+            and after_alt_d_dark["outlineStyle"] != "none"
+            and after_alt_d_dark["outlineWidth"] >= 2.0,
+            f"light={after_alt_d_light} dark={after_alt_d_dark}",
+        )
+    )
+
     return checks
 
 
