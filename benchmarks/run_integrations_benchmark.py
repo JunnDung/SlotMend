@@ -2762,6 +2762,9 @@ def run_benchmark() -> dict[str, Any]:
     with tempfile.TemporaryDirectory() as tmp15:
         results.extend(_run_group15_checks(Path(tmp15)))
 
+    with tempfile.TemporaryDirectory() as tmp16:
+        results.extend(_run_group16_checks(Path(tmp16)))
+
     passed = sum(1 for r in results if r.passed)
     return {
         "passed": passed,
@@ -3618,6 +3621,329 @@ def _run_group15_checks(tmp_root: Path) -> list[CheckResult]:
         cd15_srv.server_close()
         ms15_srv.shutdown()
         ms15_srv.server_close()
+    return out
+
+
+def _run_group16_checks(tmp_root: Path) -> list[CheckResult]:
+    """Group 16 (#106): Selective-field remote rollback across Outlook (preserving HTML body),
+    CalDAV (preserving ORGANIZER/ATTENDEE/CATEGORIES/X-*/DESCRIPTION/VALARM), Google partial PATCH rollback,
+    multi-provider batch queue rollback by batch_id, and rollback 412 ETag conflict stop."""
+    out: list[CheckResult] = []
+    cd16 = _CalDavState()
+    cd16.resources = {
+        "/cal/evt-rb.ics": {
+            "etag": '"cd16-etag-1"',
+            "ics": (
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//SlotMend//MockCalDAV16//EN\r\n"
+                "BEGIN:VEVENT\r\n"
+                "UID:cd16-rb-1@slotmend.local\r\n"
+                "SUMMARY:Họp Rollback CalDAV\r\n"
+                "DTSTART;TZID=Asia/Ho_Chi_Minh:20261218T140000\r\n"
+                "DTEND;TZID=Asia/Ho_Chi_Minh:20261218T153000\r\n"
+                "LOCATION:Phòng 201 Gốc\r\n"
+                "DESCRIPTION:Biên bản CalDAV gốc không được ghi đè\r\n"
+                "ORGANIZER;CN=Lead:mailto:lead16@example.test\r\n"
+                "ATTENDEE;CN=An;PARTSTAT=ACCEPTED:mailto:an16@example.test\r\n"
+                "CATEGORIES:TEAM,SYNC16\r\n"
+                "X-SLOTMEND-ROOM-CODE:R-160\r\n"
+                "BEGIN:VALARM\r\n"
+                "ACTION:DISPLAY\r\n"
+                "DESCRIPTION:Nhắc gốc CalDAV 45p\r\n"
+                "TRIGGER:-PT45M\r\n"
+                "END:VALARM\r\n"
+                "END:VEVENT\r\nEND:VCALENDAR\r\n"
+            ),
+        },
+    }
+    cd16_srv, cd16_url = _start_mock_caldav(cd16)
+    g16 = _GoogleState()
+    g16_srv, g16_url = _start_mock_google(g16)
+    ms16 = _MsGraphState()
+    ms16_srv, ms16_url = _start_mock_msgraph(ms16)
+    try:
+        app16 = create_app(db_path=tmp_root / "g16.db")
+        with TestClient(app16) as c16:
+            assert (
+                c16.post(
+                    "/api/integrations/pull",
+                    json={"provider": "caldav", "endpoint_url": cd16_url},
+                ).status_code
+                == 200
+            )
+            assert (
+                c16.post(
+                    "/api/integrations/pull",
+                    json={
+                        "provider": "google_calendar",
+                        "endpoint_url": g16_url,
+                        "bearer_token": "ya29.M16_G",
+                    },
+                ).status_code
+                == 200
+            )
+            assert (
+                c16.post(
+                    "/api/integrations/pull",
+                    json={
+                        "provider": "microsoft_graph",
+                        "endpoint_url": ms16_url,
+                        "bearer_token": "eyJ.M16_MS",
+                    },
+                ).status_code
+                == 200
+            )
+
+            def m16_1() -> str:
+                evs = {e["uid"]: e for e in c16.get("/api/events").json()}
+                ev = evs["ms-dinner-01@slotmend.local"]
+                orig_loc = ms16.events["ms-evt-1"]["location"]["displayName"]
+                assert (
+                    c16.patch(
+                        f"/api/events/{ev['id']}",
+                        json={
+                            "location": "Quán Tạm Outlook 16",
+                            "notes": "Nháp riêng không duyệt",
+                            "expected_version": ev["version"],
+                        },
+                    ).status_code
+                    == 200
+                )
+                pushed = c16.post(
+                    "/api/integrations/push",
+                    json={
+                        "event_id": ev["id"],
+                        "allow_write": True,
+                        "confirm_push": True,
+                        "approved_fields": ["location"],
+                        "bearer_token": "eyJ.M16_MS",
+                    },
+                ).json()
+                assert pushed["status"] == "APPLIED"
+                assert "<b>tài liệu</b>" in ms16.events["ms-evt-1"]["body"]["content"]
+                rb = c16.post(
+                    "/api/integrations/push/rollback",
+                    json={
+                        "push_id": pushed["push_id"],
+                        "allow_write": True,
+                        "confirm_rollback": True,
+                        "bearer_token": "eyJ.M16_MS",
+                    },
+                ).json()
+                assert rb["status"] == "APPLIED"
+                assert ms16.events["ms-evt-1"]["location"]["displayName"] == orig_loc
+                assert "<b>tài liệu</b>" in ms16.events["ms-evt-1"]["body"]["content"]
+                return "outlook_selective_rollback_preserves_html_body"
+
+            def m16_2() -> str:
+                evs = {e["uid"]: e for e in c16.get("/api/events").json()}
+                ev = evs["cd16-rb-1@slotmend.local"]
+                assert (
+                    c16.patch(
+                        f"/api/events/{ev['id']}",
+                        json={
+                            "location": "Phòng Tạm CalDAV 16",
+                            "notes": "Ghi chú nháp CalDAV không duyệt",
+                            "expected_version": ev["version"],
+                        },
+                    ).status_code
+                    == 200
+                )
+                pushed = c16.post(
+                    "/api/integrations/push",
+                    json={
+                        "event_id": ev["id"],
+                        "allow_write": True,
+                        "confirm_push": True,
+                        "approved_fields": ["location"],
+                    },
+                ).json()
+                assert pushed["status"] == "APPLIED"
+                rb = c16.post(
+                    "/api/integrations/push/rollback",
+                    json={
+                        "push_id": pushed["push_id"],
+                        "allow_write": True,
+                        "confirm_rollback": True,
+                    },
+                ).json()
+                assert rb["status"] == "APPLIED"
+                assert cd16.resources is not None
+                raw_ics = cd16.resources["/cal/evt-rb.ics"]["ics"]
+                assert "Phòng 201 Gốc" in raw_ics
+                assert "Biên bản CalDAV gốc không được ghi đè" in raw_ics
+                assert "lead16@example.test" in raw_ics
+                assert "an16@example.test" in raw_ics
+                assert "CATEGORIES:TEAM,SYNC16" in raw_ics
+                assert "X-SLOTMEND-ROOM-CODE:R-160" in raw_ics
+                return "caldav_selective_rollback_preserves_extra_props_and_desc"
+
+            def m16_3() -> str:
+                evs = {e["uid"]: e for e in c16.get("/api/events").json()}
+                ev = evs["g-evt-1@slotmend.local"]
+                orig_loc = g16.events["g-1"]["location"]
+                assert (
+                    c16.patch(
+                        f"/api/events/{ev['id']}",
+                        json={
+                            "location": "Quán Tạm Google 16",
+                            "notes": "Ghi chú nháp Google không duyệt",
+                            "expected_version": ev["version"],
+                        },
+                    ).status_code
+                    == 200
+                )
+                pushed = c16.post(
+                    "/api/integrations/push",
+                    json={
+                        "event_id": ev["id"],
+                        "allow_write": True,
+                        "confirm_push": True,
+                        "approved_fields": ["location"],
+                        "bearer_token": "ya29.M16_G",
+                    },
+                ).json()
+                assert pushed["status"] == "APPLIED"
+                assert g16.events["g-1"]["description"] == "Ghi chú gốc"
+                rb = c16.post(
+                    "/api/integrations/push/rollback",
+                    json={
+                        "push_id": pushed["push_id"],
+                        "allow_write": True,
+                        "confirm_rollback": True,
+                        "bearer_token": "ya29.M16_G",
+                    },
+                ).json()
+                assert rb["status"] == "APPLIED"
+                assert g16.events["g-1"]["location"] == orig_loc
+                assert g16.events["g-1"]["description"] == "Ghi chú gốc"
+                return "google_selective_rollback_reverts_only_pushed_fields"
+
+            def m16_4() -> str:
+                evs = {e["uid"]: e for e in c16.get("/api/events").json()}
+                ev_ms = evs["ms-dinner-01@slotmend.local"]
+                ev_cd = evs["cd16-rb-1@slotmend.local"]
+                orig_ms_loc = ms16.events["ms-evt-1"]["location"]["displayName"]
+                assert (
+                    c16.patch(
+                        f"/api/events/{ev_ms['id']}",
+                        json={"location": "Quán Batch16 MS", "expected_version": ev_ms["version"]},
+                    ).status_code
+                    == 200
+                )
+                assert (
+                    c16.patch(
+                        f"/api/events/{ev_cd['id']}",
+                        json={"location": "Phòng Batch16 CD", "expected_version": ev_cd["version"]},
+                    ).status_code
+                    == 200
+                )
+                bp = c16.post(
+                    "/api/integrations/queue/reconcile-push",
+                    json={
+                        "items": [
+                            {
+                                "event_id": ev_ms["id"],
+                                "allow_safe_merge": True,
+                                "approved_fields": ["location"],
+                            },
+                            {
+                                "event_id": ev_cd["id"],
+                                "allow_safe_merge": True,
+                                "approved_fields": ["location"],
+                            },
+                        ],
+                        "allow_write": True,
+                        "confirm_merge": True,
+                        "bearer_token": "eyJ.M16_MS",
+                    },
+                ).json()
+                assert bp["pushed_count"] == 2 and bp["batch_id"]
+                brb = c16.post(
+                    "/api/integrations/queue/rollback",
+                    json={
+                        "batch_id": bp["batch_id"],
+                        "allow_write": True,
+                        "confirm_rollback": True,
+                        "bearer_token": "eyJ.M16_MS",
+                    },
+                ).json()
+                assert brb["rolled_back_count"] == 2
+                assert ms16.events["ms-evt-1"]["location"]["displayName"] == orig_ms_loc
+                assert "<b>tài liệu</b>" in ms16.events["ms-evt-1"]["body"]["content"]
+                assert cd16.resources is not None
+                raw_ics = cd16.resources["/cal/evt-rb.ics"]["ics"]
+                assert "Phòng 201 Gốc" in raw_ics
+                assert "lead16@example.test" in raw_ics and "X-SLOTMEND-ROOM-CODE:R-160" in raw_ics
+                return "multi_provider_batch_rollback_preserves_outlook_html_and_caldav_props"
+
+            def m16_5() -> str:
+                evs = {e["uid"]: e for e in c16.get("/api/events").json()}
+                ev = evs["g-evt-1@slotmend.local"]
+                assert (
+                    c16.patch(
+                        f"/api/events/{ev['id']}",
+                        json={"location": "Quán Trước Drift 16", "expected_version": ev["version"]},
+                    ).status_code
+                    == 200
+                )
+                pushed = c16.post(
+                    "/api/integrations/push",
+                    json={
+                        "event_id": ev["id"],
+                        "allow_write": True,
+                        "confirm_push": True,
+                        "approved_fields": ["location"],
+                        "bearer_token": "ya29.M16_G",
+                    },
+                ).json()
+                assert pushed["status"] == "APPLIED"
+                # Concurrent remote edit bumps ETag before rollback
+                g16.events["g-1"]["location"] = "Quán Server Mới Nhất"
+                g16.events["g-1"]["etag"] = '"g-etag-concurrent-rb16"'
+                rb = c16.post(
+                    "/api/integrations/push/rollback",
+                    json={
+                        "push_id": pushed["push_id"],
+                        "allow_write": True,
+                        "confirm_rollback": True,
+                        "bearer_token": "ya29.M16_G",
+                    },
+                ).json()
+                assert rb["status"] == "CONFLICT_STOPPED"
+                assert g16.events["g-1"]["location"] == "Quán Server Mới Nhất"
+                aud = [
+                    a
+                    for a in c16.get("/api/integrations/push/audit").json()
+                    if a["push_id"] == pushed["push_id"]
+                ]
+                assert len(aud) == 1 and aud[0]["rolled_back"] is False
+                return "rollback_412_conflict_stops_safely_preserves_server_and_audit_flag"
+
+            def m16_6() -> str:
+                # Verify CalDAV existing VALARM (-PT45M) survived selective location push + rollback untouched!
+                assert cd16.resources is not None
+                raw_ics = cd16.resources["/cal/evt-rb.ics"]["ics"]
+                assert "BEGIN:VALARM" in raw_ics
+                assert "-PT45M" in raw_ics
+                assert "Nhắc gốc CalDAV 45p" in raw_ics
+                return "caldav_existing_valarm_preserved_across_selective_push_and_rollback"
+
+            for name, fn in [
+                ("outlook_selective_push_rollback_preserves_html_body", m16_1),
+                ("caldav_selective_push_rollback_preserves_extra_props_and_desc", m16_2),
+                ("google_selective_push_rollback_partial_patch", m16_3),
+                ("multi_provider_batch_queue_rollback_preserves_html_and_caldav_props", m16_4),
+                ("rollback_412_conflict_stops_safely_preserves_audit_flag", m16_5),
+                ("caldav_existing_valarm_preserved_when_reminders_unapproved", m16_6),
+            ]:
+                out.append(_run_check(name, fn))
+    finally:
+        cd16_srv.shutdown()
+        cd16_srv.server_close()
+        g16_srv.shutdown()
+        g16_srv.server_close()
+        ms16_srv.shutdown()
+        ms16_srv.server_close()
     return out
 
 
