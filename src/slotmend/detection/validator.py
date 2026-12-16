@@ -597,6 +597,54 @@ def build_validated_proposal(
             )
         if extraction.date_intent.evidence:
             date_evidence.append(extraction.date_intent.evidence)
+        if (
+            extraction.date_intent.kind == "explicit"
+            and extraction.date_intent.stated_weekday is not None
+            and new_date.weekday() != extraction.date_intent.stated_weekday
+        ):
+            vn_wd = [
+                "Thứ Hai",
+                "Thứ Ba",
+                "Thứ Tư",
+                "Thứ Năm",
+                "Thứ Sáu",
+                "Thứ Bảy",
+                "Chủ Nhật",
+            ]
+            actual_wd_name = vn_wd[new_date.weekday()]
+            stated_wd_name = vn_wd[extraction.date_intent.stated_weekday]
+            date_str = f"{new_date.day:02d}/{new_date.month:02d}/{new_date.year}"
+            q = (
+                f"Ngày {date_str} thực tế là {actual_wd_name}, không phải {stated_wd_name} "
+                f"như trong tin nhắn ('{extraction.date_intent.stated_weekday_phrase} {extraction.date_intent.raw_phrase}'). "
+                f"Bạn muốn dời sang {stated_wd_name} hay {actual_wd_name} {date_str}?"
+            )
+            return Proposal(
+                proposal_id=proposal_id,
+                proposal_fingerprint=f"ask-wd-mismatch-{target.uid}-{date_str}",
+                outcome=ProposalOutcome.NEEDS_CLARIFICATION,
+                engine_mode=engine_mode,
+                target_event_id=target.id,
+                target_event_uid=target.uid,
+                target_summary=target.summary,
+                base_version=target.version,
+                base_snapshot=base_snap,
+                candidates=match.candidates,
+                field_changes=[
+                    FieldChange(
+                        field="start_at",
+                        kind=FieldKind.ASK,
+                        before=target.start_at,
+                        display_before=format_vn_datetime(target.start_at),
+                        display_after=f"Mâu thuẫn thứ ({stated_wd_name}) & ngày ({date_str} là {actual_wd_name})",
+                        evidence=date_evidence,
+                        reason=q,
+                    )
+                ],
+                clarification_question=q,
+                clarification_reasons=["WEEKDAY_DATE_MISMATCH"],
+                warnings=warnings,
+            )
     elif (
         extraction.date_intent is not None
         and extraction.date_intent.is_keep

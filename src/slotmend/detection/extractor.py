@@ -70,7 +70,7 @@ VAGUE_TIME_OR_DATE_RE = re.compile(
 
 REMINDER_BILINGUAL_RE = re.compile(
     r"(?:remind(?:\s*me|\s*us)?|nhắc(?:\s*nhở|\s*mình|\s*tui|\s*em|\s*lịch|\s*nhóm)?|nhac(?:\s*nho|\s*minh|\s*tui|\s*em|\s*lich|\s*nhom)?)\s+"
-    r"(\d{1,3})\s*(mins?|minutes?|m\b|phút|phut|p\b|hrs?|hours?|tiếng|tieng|giờ|gio|h\b)\s*"
+    r"(\d{1,3})\s*(mins?|minutes?|m\b|phút|phut|p\b|hrs?|hours?|tiếng|tieng|giờ|gio|h\b|ngày|ngay|days?)\s*"
     r"(?:before|trước|truoc|trc)\b",
     re.IGNORECASE,
 )
@@ -82,8 +82,8 @@ REMINDER_RE = re.compile(
     r"(?:lại\s*|lai\s*)?(?:trước|truoc|trc)\s*"
     r"(?:(nửa|nua)\s*(tiếng|tieng|giờ|gio)|"
     r"(\d{1,2})\s*(?:tiếng|tieng|giờ|gio)\s*(rưỡi|ruoi)|"
-    r"(\d{1,2})\s*(?:h|giờ|gio|tiếng|tieng)\s*(\d{1,2})\b|"
-    r"(\d{1,3})\s*(phút|phut|p\b|tiếng|tieng|giờ|gio|h\b))",
+    r"(\d{1,2})\s*(?:h|giờ|gio|tiếng|tieng)\s*(\d{1,2})(?:\s*(?:phút|phut|p\b))?|"
+    r"(\d{1,3})\s*(phút|phut|p\b|tiếng|tieng|giờ|gio|h\b|ngày|ngay|days?))",
     re.IGNORECASE,
 )
 
@@ -117,6 +117,7 @@ DURATION_DELTA_EXTEND_RE = re.compile(
     r"(?:k[eé]o\s*d[aà]i\s*th[eêé]m|extend(?:\s*(?:th[eêé]m|by))?)\s*"
     r"(?:(n[uử]a)\s*(ti[eếé]ng|gi[oờ])|"
     r"(\d{1,2})\s*(?:ti[eếé]ng|gi[oờ])\s*(r[uư][oỡ]i)|"
+    r"(\d{1,2})\s*(?:ti[eếé]ng|gi[oờ]|h|hrs?|hours?)\s*(\d{1,2})\s*(?:ph[uú]t|p\b|mins?|minutes?|m\b)?|"
     r"(\d{1,3})\s*(ph[uú]t|p\b|mins?|minutes?|m\b|ti[eếé]ng|gi[oờ]|h\b|hrs?|hours?))",
     re.IGNORECASE,
 )
@@ -125,6 +126,7 @@ DURATION_DELTA_SHORTEN_RE = re.compile(
     r"(?:r[uú]t\s*ng[aắ]n\s*(?:b[oớ]t|đ[i]|di|xu[oố]ng)|shorten(?:\s*by)?)\s*"
     r"(?:(n[uử]a)\s*(ti[eếé]ng|gi[oờ])|"
     r"(\d{1,2})\s*(?:ti[eếé]ng|gi[oờ])\s*(r[uư][oỡ]i)|"
+    r"(\d{1,2})\s*(?:ti[eếé]ng|gi[oờ]|h|hrs?|hours?)\s*(\d{1,2})\s*(?:ph[uú]t|p\b|mins?|minutes?|m\b)?|"
     r"(\d{1,3})\s*(ph[uú]t|p\b|mins?|minutes?|m\b|ti[eếé]ng|gi[oờ]|h\b|hrs?|hours?))",
     re.IGNORECASE,
 )
@@ -171,6 +173,7 @@ TIME_DELTA_DELAY_RE = re.compile(
     r"(?:(?:lại|lai|thêm|them|hơn|hon|sau|by)\s*)?)"
     r"(?:(nửa|nua)\s*(tiếng|tieng|giờ|gio)|"
     r"(\d{1,2})\s*(?:tiếng|tieng|giờ|gio)\s*(rưỡi|ruoi)|"
+    r"(\d{1,2})\s*(?:tiếng|tieng|giờ|gio|h|hrs?|hours?)\s*(\d{1,2})\s*(?:phút|phut|p\b|mins?|minutes?|m\b)?|"
     r"(\d{1,3})\s*(phút|phut|p\b|mins?|minutes?|m\b|tiếng|tieng|giờ|gio|h\b|hrs?|hours?))",
     re.IGNORECASE,
 )
@@ -181,6 +184,7 @@ TIME_DELTA_EARLY_RE = re.compile(
     r"(?:(?:hơn|hon|lại|lai|lên|len|trước|truoc|by)\s*)?"
     r"(?:(nửa|nua)\s*(tiếng|tieng|giờ|gio)|"
     r"(\d{1,2})\s*(?:tiếng|tieng|giờ|gio)\s*(rưỡi|ruoi)|"
+    r"(\d{1,2})\s*(?:tiếng|tieng|giờ|gio|h|hrs?|hours?)\s*(\d{1,2})\s*(?:phút|phut|p\b|mins?|minutes?|m\b)?|"
     r"(\d{1,3})\s*(phút|phut|p\b|mins?|minutes?|m\b|tiếng|tieng|giờ|gio|h\b|hrs?|hours?))",
     re.IGNORECASE,
 )
@@ -569,11 +573,36 @@ def _parse_date_in_segment(text: str) -> ExtractedDate | None:
         month = int(m_exp.group(2))
         year = int(m_exp.group(3)) if m_exp.group(3) else None
         if 1 <= day <= 31 and 1 <= month <= 12:
+            stated_wd: int | None = None
+            stated_wd_phrase = ""
+            # Check adjacent window for co-stated weekday (e.g. "thứ Sáu ngày 19/12" or "19/12 (thứ Sáu)")
+            # without crossing a transition preposition ("từ thứ Năm sang 19/12").
+            before_win = stripped[max(0, m_exp.start() - 28) : m_exp.start()]
+            after_win = stripped[m_exp.end() : m_exp.end() + 28]
+            for win, is_before in ((before_win, True), (after_win, False)):
+                for pat, wd in WEEKDAY_PATTERNS:
+                    m_wd_adj = pat.search(win)
+                    if not m_wd_adj:
+                        continue
+                    between = win[m_wd_adj.end() :] if is_before else win[: m_wd_adj.start()]
+                    if re.search(
+                        r"\b(?:sang|qua|thành|thanh|về|ve|đến|den|tới|toi|to|hay|hoặc|hoac)\b|->|→",
+                        between,
+                        re.IGNORECASE,
+                    ):
+                        continue
+                    stated_wd = wd
+                    stated_wd_phrase = m_wd_adj.group(0).strip()
+                    break
+                if stated_wd is not None:
+                    break
             return ExtractedDate(
                 kind="explicit",
                 year=year,
                 month=month,
                 day=day,
+                stated_weekday=stated_wd,
+                stated_weekday_phrase=stated_wd_phrase,
                 raw_phrase=m_exp.group(0).strip(),
             )
 
@@ -703,8 +732,10 @@ def _parse_vn_duration_groups(m: re.Match[str]) -> int:
     if m.group(3):
         return int(m.group(3)) * 60 + 30
     if m.group(5) and m.group(6):
-        val = int(m.group(5))
-        unit = m.group(6).lower()
+        return int(m.group(5)) * 60 + int(m.group(6))
+    if m.group(7) and m.group(8):
+        val = int(m.group(7))
+        unit = m.group(8).lower()
         return val * 60 if unit in ("tiếng", "tieng", "giờ", "gio", "h", "hr", "hrs", "hour", "hours") else val
     return 0
 
@@ -760,10 +791,15 @@ def _extract_reminder(text: str, evidence: ChatEvidence, confirmed: bool) -> Ext
             mins = int(m.group(3)) * 60 + 30
         elif m.group(5) and m.group(6):  # "1h15" / "1 giờ 15"
             mins = int(m.group(5)) * 60 + int(m.group(6))
-        elif m.group(7) and m.group(8):  # standard "30 phút" / "2 tiếng"
+        elif m.group(7) and m.group(8):  # standard "30 phút" / "2 tiếng" / "1 ngày"
             val = int(m.group(7))
             unit = m.group(8).lower()
-            mins = val * 60 if unit in ("tiếng", "tieng", "giờ", "gio", "h") else val
+            if unit in ("ngày", "ngay", "day", "days"):
+                mins = val * 1440
+            elif unit in ("tiếng", "tieng", "giờ", "gio", "h"):
+                mins = val * 60
+            else:
+                mins = val
         else:
             continue
         if 0 < mins <= 1440:
@@ -788,7 +824,12 @@ def _extract_reminder(text: str, evidence: ChatEvidence, confirmed: bool) -> Ext
             continue
         val = int(m_bi.group(1))
         unit = m_bi.group(2).lower()
-        mins = val * 60 if unit in ("tiếng", "tieng", "giờ", "gio", "h", "hr", "hrs", "hour", "hours") else val
+        if unit in ("ngày", "ngay", "day", "days"):
+            mins = val * 1440
+        elif unit in ("tiếng", "tieng", "giờ", "gio", "h", "hr", "hrs", "hour", "hours"):
+            mins = val * 60
+        else:
+            mins = val
         if 0 < mins <= 1440:
             found.append((m_bi.start(), mins, m_bi.group(0).strip()))
 

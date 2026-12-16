@@ -22,6 +22,8 @@ class ExtractedDate:
     month: int | None = None
     day: int | None = None
     weekday: int | None = None  # Monday=0 .. Sunday=6
+    stated_weekday: int | None = None  # Explicit weekday co-stated alongside DD/MM (for mismatch check)
+    stated_weekday_phrase: str = ""
     offset_days: int | None = None
     next_week: bool = False
     raw_phrase: str = ""
