@@ -624,6 +624,7 @@ def push_remote_event(
             allow_write=True,
             username=username,
             password=password,
+            approved_fields=approved_fields,
             timeout_s=timeout_s,
         )
 

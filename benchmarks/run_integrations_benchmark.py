@@ -107,6 +107,30 @@ def _start_mock_caldav(state: _CalDavState) -> tuple[HTTPServer, str]:
             self.end_headers()
             self.wfile.write(xml)
 
+        def do_GET(self) -> None:  # noqa: N802
+            if state.resources is not None:
+                res = state.resources.get(self.path)
+                if res is None:
+                    self.send_response(404)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                raw = res["ics"].encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/calendar; charset=utf-8")
+                self.send_header("ETag", res["etag"])
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+                return
+            raw = state.ics.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/calendar; charset=utf-8")
+            self.send_header("ETag", state.etag)
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
         def do_PUT(self) -> None:  # noqa: N802
             length = int(self.headers.get("Content-Length", "0"))
             raw = self.rfile.read(length) if length > 0 else b""
@@ -2735,6 +2759,9 @@ def run_benchmark() -> dict[str, Any]:
     with tempfile.TemporaryDirectory() as tmp14:
         results.extend(_run_group14_checks(Path(tmp14)))
 
+    with tempfile.TemporaryDirectory() as tmp15:
+        results.extend(_run_group15_checks(Path(tmp15)))
+
     passed = sum(1 for r in results if r.passed)
     return {
         "passed": passed,
@@ -3315,6 +3342,282 @@ def _run_group14_checks(tmp_root: Path) -> list[CheckResult]:
         g14_srv.server_close()
         ms14_srv.shutdown()
         ms14_srv.server_close()
+    return out
+
+
+def _run_group15_checks(tmp_root: Path) -> list[CheckResult]:
+    """Group 15 (#102): CalDAV lossless selective VEVENT patching (preserving ORGANIZER, ATTENDEE,
+    CATEGORIES, X-* & unapproved DESCRIPTION), CalDAV & Outlook REMOTE_DELETED (404), Outlook batch
+    partial approved_fields preserving HTML body, CalDAV 412 -> SAFE_MERGE preserving extra properties,
+    and token_file missing/malformed HTTP 400 zero-leak guard."""
+    out: list[CheckResult] = []
+    cd15 = _CalDavState()
+    cd15.resources = {
+        "/cal/evt-rich.ics": {
+            "etag": '"cd15-etag-1"',
+            "ics": (
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//SlotMend//MockCalDAV15//EN\r\n"
+                "BEGIN:VEVENT\r\n"
+                "UID:cd15-rich-1@slotmend.local\r\n"
+                "SUMMARY:Họp dự án CalDAV\r\n"
+                "DTSTART;TZID=Asia/Ho_Chi_Minh:20261218T140000\r\n"
+                "DTEND;TZID=Asia/Ho_Chi_Minh:20261218T153000\r\n"
+                "LOCATION:Phòng 201\r\n"
+                "DESCRIPTION:Biên bản gốc trên CalDAV\r\n"
+                "ORGANIZER;CN=Lead:mailto:lead@example.test\r\n"
+                "ATTENDEE;CN=An;PARTSTAT=ACCEPTED:mailto:an@example.test\r\n"
+                "CATEGORIES:TEAM,PLANNING\r\n"
+                "X-SLOTMEND-ROOM-CODE:R-201\r\n"
+                "END:VEVENT\r\nEND:VCALENDAR\r\n"
+            ),
+        },
+        "/cal/evt-del.ics": {
+            "etag": '"cd15-del-1"',
+            "ics": (
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//SlotMend//MockCalDAV15//EN\r\n"
+                "BEGIN:VEVENT\r\n"
+                "UID:cd15-del-1@slotmend.local\r\n"
+                "SUMMARY:Lịch sắp xóa CalDAV\r\n"
+                "DTSTART;TZID=Asia/Ho_Chi_Minh:20261219T100000\r\n"
+                "DTEND;TZID=Asia/Ho_Chi_Minh:20261219T110000\r\n"
+                "LOCATION:Phòng 301\r\n"
+                "END:VEVENT\r\nEND:VCALENDAR\r\n"
+            ),
+        },
+    }
+    cd15_srv, cd15_url = _start_mock_caldav(cd15)
+    ms15 = _MsGraphState()
+    ms15_srv, ms15_url = _start_mock_msgraph(ms15)
+    log_records: list[str] = []
+
+    class _MemHandler(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            log_records.append(self.format(record))
+
+    mem_h = _MemHandler()
+    root_log = logging.getLogger()
+    root_log.addHandler(mem_h)
+    try:
+        app15 = create_app(db_path=tmp_root / "g15.db")
+        with TestClient(app15) as c15:
+            assert (
+                c15.post(
+                    "/api/integrations/pull",
+                    json={"provider": "caldav", "endpoint_url": cd15_url},
+                ).status_code
+                == 200
+            )
+            assert (
+                c15.post(
+                    "/api/integrations/pull",
+                    json={
+                        "provider": "microsoft_graph",
+                        "endpoint_url": ms15_url,
+                        "bearer_token": "eyJ.M15_MS",
+                    },
+                ).status_code
+                == 200
+            )
+
+            def m15_1() -> str:
+                evs = {e["uid"]: e for e in c15.get("/api/events").json()}
+                ev = evs["cd15-rich-1@slotmend.local"]
+                assert (
+                    c15.patch(
+                        f"/api/events/{ev['id']}",
+                        json={
+                            "location": "Phòng 505 Mới",
+                            "notes": "Ghi chú nháp CHƯA duyệt",
+                            "expected_version": ev["version"],
+                        },
+                    ).status_code
+                    == 200
+                )
+                res = c15.post(
+                    "/api/integrations/push",
+                    json={
+                        "event_id": ev["id"],
+                        "allow_write": True,
+                        "confirm_push": True,
+                        "approved_fields": ["location"],
+                    },
+                ).json()
+                assert res["status"] == "APPLIED"
+                assert cd15.resources is not None
+                raw_ics = cd15.resources["/cal/evt-rich.ics"]["ics"]
+                assert "Phòng 505 Mới" in raw_ics
+                assert "Biên bản gốc trên CalDAV" in raw_ics
+                assert "Ghi chú nháp CHƯA duyệt" not in raw_ics
+                assert "ORGANIZER" in raw_ics and "lead@example.test" in raw_ics
+                assert "ATTENDEE" in raw_ics and "an@example.test" in raw_ics
+                assert "CATEGORIES:TEAM,PLANNING" in raw_ics
+                assert "X-SLOTMEND-ROOM-CODE:R-201" in raw_ics
+                return "caldav_lossless_selective_put_preserves_organizer_attendee_and_unapproved_desc"
+
+            def m15_2() -> str:
+                evs = {e["uid"]: e for e in c15.get("/api/events").json()}
+                ev = evs["cd15-del-1@slotmend.local"]
+                assert cd15.resources is not None
+                del cd15.resources["/cal/evt-del.ics"]
+                puts_b = cd15.put_count
+                prev = c15.post(
+                    "/api/integrations/push/reconcile",
+                    json={"event_id": ev["id"], "resolution": "preview"},
+                ).json()
+                assert prev["status"] == "REMOTE_DELETED"
+                assert cd15.put_count == puts_b
+                return "caldav_remote_deleted_404_detected_0_writes"
+
+            def m15_3() -> str:
+                evs = {e["uid"]: e for e in c15.get("/api/events").json()}
+                ev = evs["ms-dinner-01@slotmend.local"]
+                assert (
+                    c15.patch(
+                        f"/api/events/{ev['id']}",
+                        json={
+                            "location": "Quán Batch Partial Outlook",
+                            "notes": "Nháp Outlook CHƯA duyệt",
+                            "expected_version": ev["version"],
+                        },
+                    ).status_code
+                    == 200
+                )
+                res = c15.post(
+                    "/api/integrations/queue/reconcile-push",
+                    json={
+                        "items": [
+                            {
+                                "event_id": ev["id"],
+                                "allow_safe_merge": True,
+                                "approved_fields": ["location"],
+                            }
+                        ],
+                        "allow_write": True,
+                        "confirm_merge": True,
+                        "bearer_token": "eyJ.M15_MS",
+                    },
+                ).json()
+                assert res["pushed_count"] == 1
+                assert ms15.events["ms-evt-1"]["location"]["displayName"] == "Quán Batch Partial Outlook"
+                assert "<b>tài liệu</b>" in ms15.events["ms-evt-1"]["body"]["content"]
+                assert "Nháp Outlook CHƯA duyệt" not in ms15.events["ms-evt-1"]["body"]["content"]
+                return "outlook_batch_reconcile_partial_fields_preserves_html_body"
+
+            def m15_4() -> str:
+                evs = {e["uid"]: e for e in c15.get("/api/events").json()}
+                ev = evs["ms-dinner-01@slotmend.local"]
+                del ms15.events["ms-evt-1"]
+                patches_b = ms15.patch_count
+                prev = c15.post(
+                    "/api/integrations/push/reconcile",
+                    json={
+                        "event_id": ev["id"],
+                        "resolution": "preview",
+                        "bearer_token": "eyJ.M15_MS",
+                    },
+                ).json()
+                assert prev["status"] == "REMOTE_DELETED"
+                assert ms15.patch_count == patches_b
+                return "outlook_remote_deleted_404_detected_0_writes"
+
+            def m15_5() -> str:
+                evs = {e["uid"]: e for e in c15.get("/api/events").json()}
+                ev = evs["cd15-rich-1@slotmend.local"]
+                assert cd15.resources is not None
+                cd15.resources["/cal/evt-rich.ics"]["ics"] = cd15.resources["/cal/evt-rich.ics"][
+                    "ics"
+                ].replace("Họp dự án CalDAV", "Họp dự án CalDAV (Server sửa)")
+                cd15.resources["/cal/evt-rich.ics"]["etag"] = '"cd15-etag-drift"'
+                assert (
+                    c15.patch(
+                        f"/api/events/{ev['id']}",
+                        json={
+                            "location": "Phòng 606 Sau Merge",
+                            "expected_version": ev["version"],
+                        },
+                    ).status_code
+                    == 200
+                )
+                c412 = c15.post(
+                    "/api/integrations/push",
+                    json={
+                        "event_id": ev["id"],
+                        "allow_write": True,
+                        "confirm_push": True,
+                        "approved_fields": ["location"],
+                    },
+                ).json()
+                assert c412["status"] == "CONFLICT_STOPPED"
+                prev = c15.post(
+                    "/api/integrations/push/reconcile",
+                    json={
+                        "event_id": ev["id"],
+                        "resolution": "preview",
+                        "approved_fields": ["location"],
+                    },
+                ).json()
+                assert prev["status"] == "SAFE_MERGE_AVAILABLE"
+                merged = c15.post(
+                    "/api/integrations/push/reconcile",
+                    json={
+                        "event_id": ev["id"],
+                        "resolution": "merge_and_push",
+                        "allow_write": True,
+                        "confirm_merge": True,
+                        "expected_live_etag": prev["live_remote_etag"],
+                        "approved_fields": ["location"],
+                    },
+                ).json()
+                assert merged["status"] == "MERGED_AND_PUSHED"
+                raw_ics = cd15.resources["/cal/evt-rich.ics"]["ics"]
+                assert "Phòng 606 Sau Merge" in raw_ics
+                assert "Họp dự án CalDAV (Server sửa)" in raw_ics
+                assert "ORGANIZER" in raw_ics and "lead@example.test" in raw_ics
+                assert "ATTENDEE" in raw_ics and "an@example.test" in raw_ics
+                assert "X-SLOTMEND-ROOM-CODE:R-201" in raw_ics
+                return "caldav_412_safe_merge_preserves_server_summary_organizer_attendee"
+
+            def m15_6() -> str:
+                missing_tok = str(tmp_root / "does_not_exist.json")
+                bad_tok = tmp_root / "broken_secret.json"
+                bad_tok.write_text('{"bearer_token": "SECRET_MALFORMED_TOKEN_DO_NOT_LEAK"', encoding="utf-8")
+                r_miss = c15.post(
+                    "/api/integrations/pull",
+                    json={
+                        "provider": "google_calendar",
+                        "endpoint_url": "http://127.0.0.1:1/never-called",
+                        "token_file": missing_tok,
+                    },
+                )
+                assert r_miss.status_code == 400
+                r_bad = c15.post(
+                    "/api/integrations/pull",
+                    json={
+                        "provider": "google_calendar",
+                        "endpoint_url": "http://127.0.0.1:1/never-called",
+                        "token_file": str(bad_tok),
+                    },
+                )
+                assert r_bad.status_code == 400
+                assert "SECRET_MALFORMED_TOKEN_DO_NOT_LEAK" not in r_bad.text
+                assert "SECRET_MALFORMED_TOKEN_DO_NOT_LEAK" not in "\n".join(log_records)
+                return "token_file_missing_and_malformed_400_zero_secret_leak"
+
+            for name, fn in [
+                ("caldav_lossless_selective_put_extra_props", m15_1),
+                ("caldav_remote_deleted_404_guard", m15_2),
+                ("outlook_batch_reconcile_partial_html_preserve", m15_3),
+                ("outlook_remote_deleted_404_guard", m15_4),
+                ("caldav_412_safe_merge_preserves_extra_props", m15_5),
+                ("token_file_missing_and_malformed_zero_leak", m15_6),
+            ]:
+                out.append(_run_check(name, fn))
+    finally:
+        root_log.removeHandler(mem_h)
+        cd15_srv.shutdown()
+        cd15_srv.server_close()
+        ms15_srv.shutdown()
+        ms15_srv.server_close()
     return out
 
 

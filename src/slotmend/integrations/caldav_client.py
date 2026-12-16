@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from urllib.parse import urljoin, urlparse
 
-from slotmend.calendar_core.ics_codec import export_ics_copy, parse_ics_bytes
+from slotmend.calendar_core.ics_codec import export_ics_copy, parse_ics_bytes, patch_ics_vevent
 from slotmend.contracts import CalendarEvent, ImportIssue
 
 CALDAV_REPORT_BODY = """<?xml version="1.0" encoding="utf-8" ?>
@@ -155,9 +155,15 @@ def push_event_to_caldav(
     allow_write: bool,
     username: str | None = None,
     password: str | None = None,
+    approved_fields: list[str] | None = None,
     timeout_s: float = 15.0,
 ) -> CalDavPushOutput:
-    """Phase 2 (Write-Second): Explicitly push a single approved event with ETag If-Match locking."""
+    """Phase 2 (Write-Second): Explicitly push a single approved event with ETag If-Match locking.
+
+    Attempts a read-only preflight GET on `remote_href` to losslessly preserve unknown RFC 5545
+    properties (ORGANIZER, ATTENDEE, CATEGORIES, X-*) and unapproved fields when `approved_fields`
+    is set; `If-Match` still strictly enforces ETag optimistic locking on PUT.
+    """
     if not allow_write:
         return CalDavPushOutput(
             status="REJECTED",
@@ -170,7 +176,6 @@ def push_event_to_caldav(
         )
 
     href = validate_caldav_url(remote_href)
-    ics_export = export_ics_copy([event])
     headers: dict[str, str] = {"Content-Type": "text/calendar; charset=utf-8"}
     if remote_etag:
         headers["If-Match"] = remote_etag
@@ -179,9 +184,22 @@ def push_event_to_caldav(
     import httpx
 
     with httpx.Client(trust_env=False, timeout=timeout_s, auth=auth, follow_redirects=False) as client:
+        ics_payload_str: str | None = None
+        try:
+            get_resp = client.get(href)
+            if get_resp.status_code == 200 and b"BEGIN:VEVENT" in get_resp.content:
+                ics_payload_str = patch_ics_vevent(
+                    get_resp.content,
+                    event,
+                    approved_fields=approved_fields,
+                )
+        except Exception:
+            ics_payload_str = None
+        if ics_payload_str is None:
+            ics_payload_str = export_ics_copy([event]).ics_content
         resp = client.put(
             href,
-            content=ics_export.ics_content.encode("utf-8"),
+            content=ics_payload_str.encode("utf-8"),
             headers=headers,
         )
 
