@@ -909,6 +909,7 @@ def create_app(
             password=password,
             bearer_token=bearer_token,
             allow_insecure_http=allow_insecure_http,
+            approved_fields=approved_fields,
         )
         push_id: str | None = None
         if out.status == "APPLIED" and out.new_etag is not None:
@@ -1361,6 +1362,7 @@ def create_app(
             password=pwd,
             bearer_token=bearer,
             allow_insecure_http=req.allow_insecure_http,
+            approved_fields=req.approved_fields,
         )
         if out.status == "CONFLICT_STOPPED":
             return RemoteReconcileResult(
@@ -1801,6 +1803,7 @@ def create_app(
                 password=pwd,
                 bearer_token=bearer,
                 allow_insecure_http=req.allow_insecure_http,
+                approved_fields=it.approved_fields,
             )
             if out.status == "CONFLICT_STOPPED":
                 cf_n += 1
