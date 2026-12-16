@@ -60,11 +60,13 @@ EXACT_NOON_RE = re.compile(
 VAGUE_TIME_OR_DATE_RE = re.compile(
     r"\b(cuối\s*tuần(?:\s*này|\s*sau)?|cuoi\s*tuan(?:\s*nay|\s*sau)?|"
     r"(?:đầu|giữa|cuối|dau|giua|cuoi)\s*(?:tháng|thang)(?:\s*này|\s*nay|\s*sau|\s*tới|\s*toi)?|"
-    r"sau\s*giờ\s*làm|sau\s*gio\s*lam|chiều\s*muộn|chieu\s*muon|"
+    r"sau\s*giờ\s*làm|sau\s*gio\s*lam|(?:lúc\s*|luc\s*)?(?:giờ\s*|gio\s*)?tan\s*(?:làm|lam|tầm|tam)|"
+    r"chiều\s*muộn|chieu\s*muon|cuối\s*ngày|cuoi\s*ngay|"
     r"xế\s*chiều|xe\s*chieu|tầm\s*(?:sáng|trưa|chiều|tối)|tam\s*(?:sang|trua|chieu|toi)|"
-    r"cuối\s*giờ\s*chiều|cuoi\s*gio\s*chieu|"
+    r"(?:đầu|dau)\s*giờ\s*(?:sáng|sang|chiều|chieu)|"
+    r"(?:cuối|cuoi)\s*giờ\s*(?:sáng|sang|chiều|chieu)|"
     r"sáng\s*sớm|sang\s*som|"
-    r"(?:dời|đổi|chuyển|doi|chuyen)\s*(?:sang|qua)\s*(?:tuần\s*sau|tuan\s*sau|tuần\s*tới|tuan\s*toi)(?=\s*(?:nhé|nha|đi|[,.;!?]|$)))\b",
+    r"(?:dời|đổi|chuyển|doi|chuyen)\s*(?:sang|qua)\s*(?:tuần\s*(?:sau|tới)\s*nữa|tuan\s*(?:sau|toi)\s*nua|(?:\d|hai|ba)\s*(?:tuần|tuan)\s*(?:nữa|nua)|tuần\s*sau|tuan\s*sau|tuần\s*tới|tuan\s*toi)(?=\s*(?:nhé|nha|đi|[,.;!?]|$)))\b",
     re.IGNORECASE,
 )
 
@@ -210,6 +212,10 @@ LOCATION_PATTERNS: list[re.Pattern[str]] = [
         r"((?:quán|quan|phòng|phong|khách\s*sạn|khach\s*san|tiệm|tiem|nhà\s*hàng|nha\s*hang|cà\s*phê|ca\s*phe|cafe|tòa|toà|toa|tầng|tang|lầu|lau|sảnh|sanh|cơ\s*sở|hẻm|hem|ngõ|ngo|sân|san|cổng|cong)\b[^.,;!?\n]+"
         r"(?:,\s*(?:quận|quan|q\.?\s*\d|phường|phuong|p\.?\s*\d|tòa|toà|toa|tầng|tang|lầu|lau|khu|tp\.?|thành\s*phố|hà\s*nội|hcm)[^.,;!?\n]*)?)",
         re.IGNORECASE,
+    ),
+    re.compile(
+        r"(?i:\d{1,2}\s*(?:(?::|h|g)\d{0,2}|(?:giờ|gio)\s*(?:rưỡi|ruoi|\d{0,2})|rưỡi|ruoi)\s*(?:trưa|trua|sáng|sang|chiều|chieu|tối|toi|am|pm)?\s+(?:ở|o|tại|tai)\s+)"
+        r"([A-ZÀ-Ỹ][A-Za-zÀ-ỹ0-9&'\- ]{2,60}(?:,\s*(?i:quận|quan|q\.?\s*\d|phường|phuong|p\.?\s*\d|tòa|toà|toa|tầng|tang|lầu|lau|khu|tp\.?|thành\s*phố|hà\s*nội|hcm)[^.,;!?\n]*)?)",
     ),
 ]
 
@@ -528,6 +534,21 @@ def _infer_period_from_context(text: str, match_start: int) -> str | None:
         window,
     ):
         return "morning"
+    # Handle extended weekday-prefixed period (e.g. "sáng thứ Hai tuần sau nữa lúc 9h")
+    ext_before = text[max(0, match_start - 42) : match_start].lower()
+    m_wd_period = re.search(
+        r"\b(sáng|trưa|chiều|tối|sang|trua|chieu|toi)\s+(?:thứ\s*\w+|thu\s*\w+|t[2-7]|chủ\s*nhật|chu\s*nhat|cn)\b",
+        ext_before,
+    )
+    if m_wd_period:
+        tok = m_wd_period.group(1)
+        if tok in ("tối", "toi"):
+            return "evening"
+        if tok in ("chiều", "chieu"):
+            return "afternoon"
+        if tok in ("trưa", "trua"):
+            return "noon"
+        return "morning"
     return None
 
 
@@ -682,8 +703,40 @@ def _parse_date_in_segment(text: str) -> ExtractedDate | None:
             return ExtractedDate(
                 kind="relative_days", offset_days=days, raw_phrase=m_in_days.group(0).strip()
             )
+    _vn_day_words: dict[str, int] = {
+        "một": 1,
+        "mot": 1,
+        "hai": 2,
+        "ba": 3,
+        "bốn": 4,
+        "bon": 4,
+        "tư": 4,
+        "năm": 5,
+        "nam": 5,
+        "sáu": 6,
+        "sau": 6,
+        "bảy": 7,
+        "bay": 7,
+        "tám": 8,
+        "tam": 8,
+        "chín": 9,
+        "chin": 9,
+        "mười": 10,
+        "muoi": 10,
+    }
+    m_vn_days = re.search(
+        r"\b(một|mot|hai|ba|bốn|bon|tư|năm|nam|sáu|sau|bảy|bay|tám|tam|chín|chin|mười|muoi)\s+(?:ngày|ngay)\s*(?:nữa|nua)\b",
+        low,
+    )
+    if m_vn_days:
+        w_days = _vn_day_words[m_vn_days.group(1)]
+        return ExtractedDate(
+            kind="relative_days", offset_days=w_days, raw_phrase=m_vn_days.group(0).strip()
+        )
     if re.search(r"\b(?:đầu|dau)\s*(?:tuần\s*sau|tuan\s*sau|tuần\s*tới|tuan\s*toi)\b", low):
-        return ExtractedDate(kind="weekday", weekday=0, next_week=True, raw_phrase="đầu tuần sau")
+        return ExtractedDate(
+            kind="weekday", weekday=0, next_week=True, weeks_ahead=1, raw_phrase="đầu tuần sau"
+        )
     if re.search(r"\b(?:ngày\s*mốt|ngay\s*mot|ngày\s*kia|ngay\s*kia|\bmốt\b)\b", low):
         return ExtractedDate(kind="relative_days", offset_days=2, raw_phrase="ngày mốt")
     if (
@@ -694,20 +747,42 @@ def _parse_date_in_segment(text: str) -> ExtractedDate | None:
     if re.search(r"\b(?:hôm\s*nay|hom\s*nay|hnay|today|(?:sáng|sang|trưa|trua|chiều|chieu|tối|toi)\s*nay)\b", low):
         return ExtractedDate(kind="relative_days", offset_days=0, raw_phrase="hôm nay")
 
-    next_week = bool(
+    weeks_ahead = 0
+    m_multi_wk = re.search(
+        r"\b(?:tuần\s*(?:sau|tới)\s*nữa|tuan\s*(?:sau|toi)\s*nua|tuần\s*kia|tuan\s*kia|"
+        r"(?<!thứ\s)(?<!thu\s)([2-8]|hai|ba|bốn|bon)\s*(?:tuần|tuan)\s*(?:nữa|nua))\b",
+        low,
+    )
+    if m_multi_wk:
+        wk_tok = m_multi_wk.group(1)
+        if wk_tok is None:
+            weeks_ahead = 2
+        elif wk_tok.isdigit():
+            weeks_ahead = max(1, min(8, int(wk_tok)))
+        else:
+            weeks_ahead = _vn_day_words.get(wk_tok, 2)
+    next_week = weeks_ahead >= 1 or bool(
         re.search(
             r"\b(?:tuần\s*sau|tuan\s*sau|tuần\s*tới|tuan\s*toi|next\s+(?:week|monday|mon|tuesday|tues|tue|wednesday|wed|thursday|thurs|thu|friday|fri|saturday|sat|sunday|sun))\b",
             low,
         )
     )
+    if next_week and weeks_ahead == 0:
+        weeks_ahead = 1
     for pat, wd in WEEKDAY_PATTERNS:
         m_wd = pat.search(stripped)
         if m_wd:
+            suffix = (
+                f" {weeks_ahead} tuần nữa"
+                if weeks_ahead >= 2
+                else (" tuần sau" if next_week else "")
+            )
             return ExtractedDate(
                 kind="weekday",
                 weekday=wd,
                 next_week=next_week,
-                raw_phrase=m_wd.group(0).strip() + (" tuần sau" if next_week else ""),
+                weeks_ahead=weeks_ahead,
+                raw_phrase=m_wd.group(0).strip() + suffix,
             )
     return None
 
@@ -725,15 +800,17 @@ def _clean_location(raw_loc: str) -> str:
         return ""
     if re.fullmatch(
         r"(?:\d{1,2}\s*(?::|h|g|giờ|rưỡi|r)\s*\d{0,2}\s*(?:sáng|trưa|chiều|tối|am|pm)?|"
-        r"thứ\s*\w+|t[2-7]|chủ\s*nhật|cn|mai|ngày\s*mai|mốt|ngày\s*mốt|tuần\s*sau|tuần\s*tới|"
+        r"thứ\s*\w+|t[2-7]|chủ\s*nhật|cn|mai|ngày\s*mai|mốt|ngày\s*mốt|tuần\s*sau(?:\s*nữa)?|tuần\s*tới(?:\s*nữa)?|"
+        r"(?:\d|hai|ba|bốn)\s*(?:tuần|tuan)\s*(?:nữa|nua)|"
         r"đầu\s*tuần\s*(?:sau|tới)|cuối\s*tuần(?:\s*này|\s*sau)?|"
         r"(?:đầu|giữa|cuối|dau|giua|cuoi)\s*(?:tháng|thang)(?:\s*này|\s*nay|\s*sau|\s*tới|\s*toi)?|"
-        r"sau\s*giờ\s*làm|chiều\s*muộn(?:\s+thứ\s*\w+)?|sáng\s*sớm(?:\s+thứ\s*\w+)?|"
+        r"sau\s*giờ\s*làm(?:\s+thứ\s*\w+)?|(?:lúc\s*|luc\s*)?(?:giờ\s*|gio\s*)?tan\s*(?:làm|lam|tầm|tam)(?:\s+thứ\s*\w+)?|"
+        r"chiều\s*muộn(?:\s+thứ\s*\w+)?|sáng\s*sớm(?:\s+thứ\s*\w+)?|cuối\s*ngày(?:\s+thứ\s*\w+)?|"
         r"xế\s*chiều(?:\s+thứ\s*\w+)?|xe\s*chieu(?:\s+thu\s*\w+)?|"
         r"tầm\s*(?:sáng|trưa|chiều|tối)(?:\s+thứ\s*\w+)?|tam\s*(?:sang|trua|chieu|toi)(?:\s+thu\s*\w+)?|"
-        r"cuối\s*giờ\s*chiều(?:\s+thứ\s*\w+)?|cuoi\s*gio\s*chieu(?:\s+thu\s*\w+)?|"
+        r"(?:đầu|cuối|dau|cuoi)\s*giờ\s*(?:sáng|sang|chiều|chieu)(?:\s+thứ\s*\w+)?|"
         r"giữa\s*trưa(?:\s+thứ\s*\w+)?|đúng\s*(?:trưa|ngọ)(?:\s+thứ\s*\w+)?|"
-        r"\d{1,2}\s*ngày\s*nữa|"
+        r"(?:\d{1,2}|một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười)\s*ngày\s*nữa|"
         r"(?:quán|chỗ|phòng|địa\s*điểm|nơi)\s*cũ|"
         r"\d{1,2}/\d{1,2}(?:/\d{4})?)",
         loc,
@@ -1107,8 +1184,14 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
         if CANCEL_NEG_RE.search(text):
             c_neg = ExtractedCancel(cancelled=False, confirmed=True, evidence=ev)
             confirmed_cancels.append(c_neg)
-            extraction.explicit_no_change = True
-            extraction.no_change_evidence = ev
+            # Only treat negated-cancel as explicit_no_change when the turn isn't ALSO proposing a reschedule/shift
+            if not re.search(
+                r"\b(?:đổi|doi|dời|zời|chuyển|chuyen|lùi|lui|đẩy|day|kéo\s*dài|rút\s*ngắn|sang|qua)\b",
+                text,
+                re.IGNORECASE,
+            ):
+                extraction.explicit_no_change = True
+                extraction.no_change_evidence = ev
 
         if GLOBAL_NO_CHANGE_RE.search(text):
             extraction.explicit_no_change = True
@@ -1398,7 +1481,10 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
         return len(uniq) >= 2
 
     def _has_distinct_date_conflict(items: list[ExtractedDate]) -> bool:
-        uniq = {(x.kind, x.year, x.month, x.day, x.weekday, x.offset_days, x.next_week) for x in items}
+        uniq = {
+            (x.kind, x.year, x.month, x.day, x.weekday, x.offset_days, x.next_week, x.weeks_ahead)
+            for x in items
+        }
         return len(uniq) >= 2
 
     def _has_distinct_loc_conflict(items: list[ExtractedLocation]) -> bool:
@@ -1744,9 +1830,10 @@ def extract_chat_intent(chat_text: str) -> ChatExtraction:
                 # If a specific date WAS already resolved (e.g. "chiều muộn thứ Sáu"), only ask when phrase is a vague time idiom
                 is_vague_time = bool(
                     re.search(
-                        r"giờ\s*làm|gio\s*lam|chiều\s*muộn|chieu\s*muon|sáng\s*sớm|sang\s*som|"
+                        r"giờ\s*làm|gio\s*lam|tan\s*(?:làm|lam|tầm|tam)|cuối\s*ngày|cuoi\s*ngay|"
+                        r"chiều\s*muộn|chieu\s*muon|sáng\s*sớm|sang\s*som|"
                         r"xế\s*chiều|xe\s*chieu|tầm\s*(?:sáng|trưa|chiều|tối)|tam\s*(?:sang|trua|chieu|toi)|"
-                        r"cuối\s*giờ\s*chiều|cuoi\s*gio\s*chieu",
+                        r"(?:đầu|cuối|dau|cuoi)\s*giờ\s*(?:sáng|sang|chiều|chieu)",
                         phrase,
                         re.IGNORECASE,
                     )
