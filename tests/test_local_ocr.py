@@ -454,3 +454,21 @@ def test_ocr_repairs_written_time_gid_giff_voi_and_shorthand_glitches() -> None:
     assert "45 phut với 15 phut" in cleaned
     assert "t6 16h" in cleaned
     assert "chốt luôn" in cleaned
+
+
+def test_ocr_repairs_oaxem_thif_lii_dlrgc_and_doi_gid_glitches() -> None:
+    from slotmend.ocr.vision_ocr import _merge_wrapped_chat_lines
+
+    noisy = [
+        "09:41 5G 98%",
+        "Nhóm Sản Phẩm",
+        "Minh: An toi chot đổi sang thif Bay 18h30 nhé. 1640 Oaxem",
+        "Lan: Ok chot lii 2 tiếng 15 phut, dl-rgc khong anh?",
+        "Quan: Hop khong đổi gid nUa, chi đổi qua Phong 601.",
+    ]
+    cleaned = _merge_wrapped_chat_lines(noisy)
+    assert "Oaxem" not in cleaned
+    assert "thứ Bay 18h30" in cleaned
+    assert "lùi 2 tiếng 15 phut" in cleaned
+    assert "được khong" in cleaned
+    assert "đổi giờ nữa" in cleaned
