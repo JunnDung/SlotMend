@@ -304,9 +304,10 @@ CONFIRM_MARKERS = (
 )
 
 STANDALONE_CONFIRM_RE = re.compile(
-    r"^(?:(?:ok|oke|okay|okla|okie|uki|ukie|ô\s*kê|ừ|uh|vâng|dạ|sounds\s+good|works\s+for\s+me)\s*[,!]?\s*)?"
+    r"^(?:\+1[!.\s]*$|"
+    r"(?:(?:ok|oke|okay|okla|okie|uki|ukie|ô\s*kê|ừ|uh|vâng|dạ|sounds\s+good|works\s+for\s+me)\s*[,!]?\s*)?"
     r"(?:ok|oke|okay|okla|okie|uki|ukie|ô\s*kê|chốt|chot|đồng\s*ý|dong\s*y|nhất\s*trí|vậy|cứ\s*vậy|duyệt|confirmed|sounds\s+good|works\s+for\s+me|chuẩn\s*rồi|được|đc|dc)"
-    r"(?:\s+(?:vậy|chốt|chot|nhé|nha|nhá|đi|luôn|rồi|mọi\s*người|mn|team))*[!.,\s]*$",
+    r"(?:\s+(?:vậy|chốt|chot|nhé|nha|nhá|đi|luôn|rồi|mọi\s*người|mn|team))*[!.,\s]*$)",
     re.IGNORECASE,
 )
 

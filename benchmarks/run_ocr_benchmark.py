@@ -761,6 +761,87 @@ CASES: list[SyntheticOcrCase] = [
         expected_field_contains={},
         expected_multi_count=3,
     ),
+    SyntheticOcrCase(
+        case_id="ocr_61_dark_self_correction_asterisk_and_venue",
+        header_title="Nhóm Sản Phẩm",
+        reaction_pill="❤️ 2",
+        messages=[
+            ("An", "Ăn tối nhóm sản phẩm dời sang 18h30 tại Quán Mây Xanh nhé.", "17:01"),
+            ("An", "*19h30, nhầm quán, ý mình là Quán Mây Trắng nha.", "17:02"),
+            ("Lan", "Ok chốt 19h30 tại Quán Mây Trắng.", "17:04"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T19:30", "location": "Mây Trắng"},
+        theme="dark",
+        jpeg_quality=32,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_62_written_vietnamese_time_tilted_messenger",
+        header_title="Nhóm Sản Phẩm",
+        messages=[
+            ("Minh", "Ăn tối nhóm sản phẩm chốt dời sang tám giờ tối nhé mọi người.", "15:10"),
+            ("Lan", "Ok chốt tám giờ tối.", "15:12"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T20:00"},
+        theme="messenger_mixed",
+        rotate_deg=3.5,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_63_shorthand_t6_16h_low_jpeg_watermark",
+        header_title="Họp Giao Diện",
+        messages=[
+            ("An", "Họp rà soát giao diện chốt t6 16h nhé mn.", "10:15"),
+            ("Huy", "Ok chốt t6 16h.", "10:16"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T16:00"},
+        jpeg_quality=24,
+        watermark=True,
+        compact=True,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_64_group_vote_plus1_cross_turn_ampm_nightshift",
+        header_title="Kỹ Thuật",
+        messages=[
+            ("Minh", "Họp rà soát giao diện dời sang 8h30 sáng thứ Sáu nhé?", "09:10"),
+            ("Lan", "+1", "09:11"),
+            ("Huy", "Ai cũng ok 8h30 rồi, chốt luôn nha.", "09:12"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={"start_at": "2026-12-18T08:30"},
+        theme="night_shift",
+        bottom_input_bar=True,
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_65_hybrid_google_meet_and_voi_multitier_slack",
+        header_title="#product-sync",
+        messages=[
+            ("Thảo", "Họp rà soát giao diện giữ 14h nhưng chuyển qua họp online Google Meet, nhắc trước 45 phút với 15 phút nha.", "13:05"),
+            ("Nam", "Ok chốt Google Meet.", "13:07"),
+        ],
+        expected_outcome="PROPOSE_UPDATE",
+        expected_field_contains={
+            "location": "Google Meet",
+            "relative_reminder_minutes": "15",
+            "extra_relative_reminders_csv": "45",
+        },
+        theme="slack_dark",
+    ),
+    SyntheticOcrCase(
+        case_id="ocr_66_recalled_mid_thread_and_written_ambiguous_ask",
+        header_title="Nhóm Dự Án",
+        date_divider="Thứ Ba, 15/12/2026",
+        recalled_after_first=True,
+        messages=[
+            ("An", "Ăn tối nhóm sản phẩm dời sang bảy giờ nhé.", "16:20"),
+            ("Bình", "Khoan, 7h sáng hay 7h tối vậy bạn?", "16:22"),
+        ],
+        expected_outcome="NEEDS_CLARIFICATION",
+        expected_field_contains={},
+        theme="dark",
+        shadow_vignette=True,
+    ),
 ]
 
 
