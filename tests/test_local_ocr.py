@@ -573,3 +573,22 @@ def test_ocr_repairs_v22_116m_hom_thc_bang_and_colonless_timestamp_di() -> None:
     assert "thứ Sau" in cleaned
     assert "1105 Di" not in cleaned
 
+
+def test_ocr_repairs_v23_rudi_tdi_den_and_gi_d6() -> None:
+    from slotmend.ocr.vision_ocr import _merge_wrapped_chat_lines
+
+    noisy = [
+        "09:41 5G 98%",
+        "Nhóm Giao Diện",
+        "Minh: Hop ra soat giao diện đổi sang 14h30 tdi 16h rudi nhé.",
+        "Linh: Hop ra soat giao diện đổi sang 14h kém 15 dén 15h30 nhé.",
+        "Huy: An tối nhóm san pham đổi sang 19h rudi - 21h rudi va đổi sang Quan Bếp Viet nha.",
+        "Lan: Hop ra soat giao diện đổi sang tam 15h gi d6 nhé.",
+    ]
+    cleaned = _merge_wrapped_chat_lines(noisy)
+    assert "14h30 tới 16h rưỡi" in cleaned
+    assert "14h kém 15 đến 15h30" in cleaned
+    assert "19h rưỡi - 21h rưỡi" in cleaned
+    assert "Bếp Việt" in cleaned
+    assert "gì đó" in cleaned
+

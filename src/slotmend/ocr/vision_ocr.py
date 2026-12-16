@@ -478,6 +478,17 @@ _OCR_GLITCH_REPLACEMENTS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\b(sớm)\s+hdn\b", re.IGNORECASE), r"\1 hơn"),
     (re.compile(r"\bddi\s+l[eéê]n\b", re.IGNORECASE), "dời lên"),
     (re.compile(r"\b(?:11|ll|h)6m(?=\s+(?:tr[uư][oớ]c|sau|nay)\b)", re.IGNORECASE), "hôm"),
+    (re.compile(r"\b(\d{1,2}\s*(?:h|g|giờ|gio)?)\s+rudi\b", re.IGNORECASE), r"\1 rưỡi"),
+    (
+        re.compile(
+            r"\b(\d{1,2}(?:h|g|:)\d{0,2}|\d{1,2}\s*(?:giờ|gio|rưỡi|ruoi))\s+tdi(?=\s+\d)",
+            re.IGNORECASE,
+        ),
+        r"\1 tới",
+    ),
+    (re.compile(r"\bdén(?=\s+\d)", re.IGNORECASE), "đến"),
+    (re.compile(r"\bgi\s+d6\b", re.IGNORECASE), "gì đó"),
+    (re.compile(r"\b(Bếp|Tre)\s+Viet\b"), r"\1 Việt"),
 ]
 
 
