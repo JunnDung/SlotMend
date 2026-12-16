@@ -1172,6 +1172,9 @@ def test_e2e_batch_tablist_keyboard_nav_and_copy_proposal_summary(
 
     # 2. Copy first proposal summary via button click
     page.locator("#btn-copy-proposal-summary").click()
+    page.wait_for_function(
+        "() => (document.getElementById('status-toast').textContent || '').includes('Đã sao chép tóm tắt cục bộ')"
+    )
     copied_1 = str(page.evaluate("() => window.__slotmendLastCopiedSummary || ''"))
     assert "Quán Gió Mới" in copied_1
     assert "Đã sao chép tóm tắt cục bộ" in (page.locator("#status-toast").text_content() or "")

@@ -1139,6 +1139,9 @@ def _audit_page(page: Page, base_url: str) -> list[A11yCheck]:
     )
     c_copy_dark = page.evaluate(CONTRAST_JS)
     page.keyboard.press("Alt+c")
+    page.wait_for_function(
+        "() => (document.getElementById('status-toast').textContent || '').includes('Đã sao chép tóm tắt cục bộ')"
+    )
     copied_summary = str(page.evaluate("() => window.__slotmendLastCopiedSummary || ''"))
     toast_copy_text = page.locator("#status-toast").text_content() or ""
     # Switch back to Light Mode to verify contrast in Light Mode as well
